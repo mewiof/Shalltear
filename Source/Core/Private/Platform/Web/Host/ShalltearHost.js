@@ -137,16 +137,35 @@ addToLibrary({
 		}, timeout);
 	}),
 
-	ShalltearHostOpenContent__proxy: "sync",
-	ShalltearHostOpenContent__deps: ["$UTF8ToString", "$stringToUTF8", "$lengthBytesUTF8", "$setValue"],
-	ShalltearHostOpenContent: (path, address, capacity, size) => {
-		const entry = Module["shalltearContent"]?.[UTF8ToString(path)];
-		if (!entry) {
-			return 0;
+	ShalltearHostContentSize__proxy: "sync",
+	ShalltearHostContentSize__deps: ["$UTF8ToString"],
+	ShalltearHostContentSize: (path) => Module["shalltearContent"]?.[UTF8ToString(path)]?.size ?? -1,
+
+	$shalltearReadContent: async (name, offset, out, size) => {
+		const bytes = await Module["shalltearContent"][name].slice(offset, offset + size).arrayBuffer();
+		if (bytes.byteLength !== size) {
+			throw new Error(`${bytes.byteLength} of ${size} B`);
 		}
-		stringToUTF8(entry.url, address, capacity);
-		setValue(size, entry.size, "double");
-		return lengthBytesUTF8(entry.url);
+		new Uint8Array(wasmMemory.buffer, out, size).set(new Uint8Array(bytes));
+	},
+
+	// damn Chrome won't free Blob slices of a blocked thread
+	ShalltearHostReadContent__proxy: "async",
+	// or pointers above 2 GB arrive negative
+	ShalltearHostReadContent__sig: "vpdpip",
+	ShalltearHostReadContent__deps: ["$UTF8ToString", "$shalltearReadContent"],
+	// parts must match ContentParts in WebFile.cpp
+	ShalltearHostReadContent: (path, offset, out, size, parts) => {
+		const name = UTF8ToString(path);
+		shalltearReadContent(name, offset, out, size).then(() => 0, (error) => {
+			err(`couldn't read ${name} (${error})`);
+			return 1;
+		}).then((failed) => {
+			const words = new Int32Array(wasmMemory.buffer, parts, 2);
+			Atomics.add(words, 1, failed);
+			Atomics.sub(words, 0, 1);
+			Atomics.notify(words, 0);
+		});
 	},
 
 	ShalltearHostTracing__proxy: "sync",
@@ -163,33 +182,5 @@ addToLibrary({
 		if (started) {
 			performance.measure(started[0], { start: started[1], end: performance.now() });
 		}
-	},
-
-	$shalltearContentBlobs: {},
-	// Blobs not shared between threads, 1 fetched per thread by address
-	ShalltearHostReadContent__deps: ["$UTF8ToString", "$shalltearContentBlobs"],
-	ShalltearHostReadContent: (address, offset, out, size) => {
-		const url = UTF8ToString(address);
-		let blob = shalltearContentBlobs[url];
-		if (!blob) {
-			const request = new XMLHttpRequest();
-			request.open("GET", url, false);
-			request.responseType = "blob";
-			try {
-				request.send();
-			} catch {
-				return 0;
-			}
-			if (request.status !== 200 || !(request.response instanceof Blob)) {
-				return 0;
-			}
-			blob = shalltearContentBlobs[url] = request.response;
-		}
-		const bytes = new FileReaderSync().readAsArrayBuffer(blob.slice(offset, offset + size));
-		if (bytes.byteLength !== size) {
-			return 0;
-		}
-		new Uint8Array(wasmMemory.buffer, out, size).set(new Uint8Array(bytes));
-		return 1;
 	},
 });

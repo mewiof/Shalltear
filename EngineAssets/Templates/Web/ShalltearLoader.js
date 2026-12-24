@@ -225,7 +225,7 @@
 		store(blob);
 	}
 
-	const content = { "Data/Content.slpak": { url: URL.createObjectURL(blob), size: blob.size } };
+	const content = { "Data/Content.slpak": blob };
 	const script = document.createElement("script");
 	script.src = new URL(`${config.module}.js`, folder).href;
 	script.onload = () => ShalltearModule({

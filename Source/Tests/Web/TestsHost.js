@@ -128,19 +128,44 @@ addToLibrary({
 	ShalltearTestsAddContent__proxy: "sync",
 	ShalltearTestsAddContent__deps: ["$UTF8ToString"],
 	ShalltearTestsAddContent: (path, bytes, size) => {
-		const blob = new Blob([new Uint8Array(wasmMemory.buffer, bytes, size).slice()]);
-		(Module["shalltearContent"] ??= {})[UTF8ToString(path)] = { url: URL.createObjectURL(blob), size: blob.size };
+		(Module["shalltearContent"] ??= {})[UTF8ToString(path)] = new Blob([new Uint8Array(wasmMemory.buffer, bytes, size).slice()]);
 	},
 
 	ShalltearTestsRemoveContent__proxy: "sync",
 	ShalltearTestsRemoveContent__deps: ["$UTF8ToString"],
 	ShalltearTestsRemoveContent: (path) => {
-		const name = UTF8ToString(path);
-		const entry = Module["shalltearContent"]?.[name];
-		if (entry) {
-			URL.revokeObjectURL(entry.url);
-			delete Module["shalltearContent"][name];
+		delete Module["shalltearContent"]?.[UTF8ToString(path)];
+	},
+
+	$shalltearTestsReads: null,
+	ShalltearTestsPeakReads__proxy: "sync",
+	ShalltearTestsPeakReads__deps: ["$shalltearTestsReads"],
+	ShalltearTestsPeakReads: () => {
+		if (!shalltearTestsReads) {
+			shalltearTestsReads = { open: 0, peak: 0 };
+			const read = Blob.prototype.arrayBuffer;
+			Blob.prototype.arrayBuffer = function () {
+				shalltearTestsReads.open += 1;
+				shalltearTestsReads.peak = Math.max(shalltearTestsReads.peak, shalltearTestsReads.open);
+				return read.call(this).finally(() => {
+					shalltearTestsReads.open -= 1;
+				});
+			};
 		}
+		const peak = shalltearTestsReads.peak;
+		shalltearTestsReads.peak = 0;
+		return peak;
+	},
+
+	$shalltearTestsThreadBlobs: null,
+	ShalltearTestsRefuseThreadBlobs__deps: ["$shalltearTestsThreadBlobs"],
+	ShalltearTestsRefuseThreadBlobs: (refuse) => {
+		shalltearTestsThreadBlobs ??= { request: self.XMLHttpRequest, slice: Blob.prototype.slice };
+		const thrown = () => {
+			throw new Error("a Blob on an engine thread");
+		};
+		self.XMLHttpRequest = refuse ? class { open() {} send() { thrown(); } } : shalltearTestsThreadBlobs.request;
+		Blob.prototype.slice = refuse ? thrown : shalltearTestsThreadBlobs.slice;
 	},
 
 	ShalltearTestsWrittenBack__proxy: "sync",

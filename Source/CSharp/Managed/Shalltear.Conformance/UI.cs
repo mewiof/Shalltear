@@ -336,6 +336,43 @@ static class UITests {
 	}
 
 	[ConformanceTest]
+	internal static void StyleSelectorsCross() {
+		using UIStyleSheet sheet = new();
+		sheet.Parse(".menu .title, .card > .title:hover { opacity: 0.5; }\n.bad + .worse { opacity: 0.1; }", out UIStyleSheetError[] errors);
+		Check.Equal(1, errors.Length);
+		Check.Equal(2u, errors[0].Line);
+		Check.Equal(".bad + .worse", errors[0].Selector);
+		Check.Equal("unexpected '+'", errors[0].Reason);
+		Check.Equal(2, sheet.Rules.Length);
+		UIStyleRule inMenu = sheet.Rules[0];
+		UIStyleRule hoveredInCard = sheet.Rules[1];
+		Check.Equal(20, inMenu.Specificity);
+		Check.Equal(30, hoveredInCard.Specificity);
+		Check.Equal(new StringHash("title"), hoveredInCard.Target.Classes[0]);
+		Check.Equal(default, hoveredInCard.Target.Classes[1]);
+		Check.Equal(UI.PSEUDO_HOVER, hoveredInCard.Target.PseudoStates);
+		Check.True(hoveredInCard.Ancestors[0].IsParent && !inMenu.Ancestors[0].IsParent, "only '>' asks for the parent");
+
+		uint surface = UISystem.CreateSurface(new Vec2I(100, 100), 1f);
+		UIContext context = UISystem.GetSurfaceContext(surface)!;
+		UIElementHandle card = context.CreateElement();
+		UIElementHandle title = context.CreateElement();
+		context.AppendChild(context.Root, card);
+		context.AppendChild(card, title);
+		context.AddClass(card, "card");
+		context.AddClass(title, "title");
+		context.GetStylePath(title, out UIStyleSelectorPart[] path);
+		UISystem.DestroySurface(surface);
+		Check.Equal(3, path.Length);
+		Check.Equal(new StringHash("card"), path[1].Classes[0]);
+		Check.True(!UIStyleSheet.Matches(hoveredInCard, path) && !UIStyleSheet.Matches(inMenu, path), "not hovered, no menu");
+		path[0].PseudoStates = UI.PSEUDO_HOVER;
+		Check.True(UIStyleSheet.Matches(hoveredInCard, path), "hovered in card");
+		path[2].Classes = [new StringHash("menu")];
+		Check.True(UIStyleSheet.Matches(inMenu, path), "in menu");
+	}
+
+	[ConformanceTest]
 	internal static void TextSpritesCross() {
 		ulong sheetId = BindingProbe.MakeAsset("TextureAsset");
 		Texture sheet = ObjectCache.Find<Texture>(sheetId)!;

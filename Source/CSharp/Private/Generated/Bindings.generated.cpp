@@ -414,7 +414,9 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillUIStylePropertyBindings(SltBindings& table);
 	void FillUIStyleRuleBindings(SltBindings& table);
 	void FillUIStyleRuleSourceBindings(SltBindings& table);
+	void FillUIStyleSelectorPartBindings(SltBindings& table);
 	void FillUIStyleSheetBindings(SltBindings& table);
+	void FillUIStyleSheetErrorBindings(SltBindings& table);
 	void FillUIStyleVarDescBindings(SltBindings& table);
 	void FillUIStyleVarsBindings(SltBindings& table);
 	void FillUISubmitInfoBindings(SltBindings& table);
@@ -819,7 +821,9 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillUIStylePropertyBindings(table);
 		FillUIStyleRuleBindings(table);
 		FillUIStyleRuleSourceBindings(table);
+		FillUIStyleSelectorPartBindings(table);
 		FillUIStyleSheetBindings(table);
+		FillUIStyleSheetErrorBindings(table);
 		FillUIStyleVarDescBindings(table);
 		FillUIStyleVarsBindings(table);
 		FillUISubmitInfoBindings(table);

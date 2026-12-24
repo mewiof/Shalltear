@@ -26,9 +26,9 @@ TEST(UIStyleTest, ParsesSelectorsAndSortsBySpecificity) {
 	)css");
 	const auto& rules = sheet.GetRules();
 	ASSERT_EQ(rules.size(), 3u);
-	EXPECT_EQ(rules[0].targetTag, "button"_hash);
-	EXPECT_EQ(rules[1].targetClass, "wide"_hash);
-	EXPECT_EQ(rules[2].targetId, "main"_hash);
+	EXPECT_EQ(rules[0].target.tag, "button"_hash);
+	EXPECT_EQ(rules[1].target.classes[0], "wide"_hash);
+	EXPECT_EQ(rules[2].target.id, "main"_hash);
 }
 
 TEST(UIStyleTest, AppliesPropertiesToMatchingElements) {
@@ -733,8 +733,8 @@ panel.card { width: 10px; ; broken; height: 2px; }
 
 		const UI::StyleRule* match = nullptr;
 		for (const UI::StyleRule& candidate : parsed.GetRules()) {
-			if (candidate.targetTag == probe.targetTag && candidate.targetClass == probe.targetClass &&
-				candidate.targetId == probe.targetId && candidate.pseudoState == probe.pseudoState) {
+			if (candidate.target.tag == probe.target.tag && candidate.target.classes[0] == probe.target.classes[0] &&
+				candidate.target.id == probe.target.id && candidate.target.pseudoStates == probe.target.pseudoStates) {
 				match = &candidate;
 			}
 		}
@@ -772,19 +772,20 @@ TEST(UIStyleTest, RuleBodyMatchesDeclarationWalk) {
 	EXPECT_LE(split[2].body.data() + split[2].body.size(), Source.data() + Source.size());
 }
 
-TEST(UIStyleTest, CommentBraceOpensRule) {
+TEST(UIStyleTest, CommentBraceOpensNoRule) {
 	constexpr std::string_view Source = ".row /* { */ { width: 10px; }";
 
 	Vector<UI::StyleRuleSource> split{GetMemoryResource(MemTag::Debug)};
 	UI::StyleSheet::SplitSource(Source, split);
 	ASSERT_EQ(split.size(), 1u);
-	EXPECT_EQ(split[0].selector, ".row /*");
-	EXPECT_EQ(split[0].body, " */ { width: 10px; ");
+	EXPECT_EQ(split[0].selector, ".row /* { */");
+	EXPECT_EQ(split[0].body, " width: 10px; ");
 
 	UI::StyleSheet parsed;
 	parsed.Parse(Source);
 	ASSERT_EQ(parsed.GetRules().size(), 1u);
-	EXPECT_NE(parsed.GetRules()[0].targetClass, StringHash("row"));
+	EXPECT_EQ(parsed.GetRules()[0].target.classes[0], StringHash("row"));
+	EXPECT_EQ(parsed.GetRules()[0].properties.size(), 1u);
 }
 
 TEST(UIStyleTest, DeclarationRunSpansTextIncludingSemicolon) {

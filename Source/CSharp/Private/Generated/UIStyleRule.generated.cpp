@@ -4,69 +4,38 @@
 #include "SlotSupport.h"
 
 #include "Shalltear/Core/UI/Style.h"
-#include "Shalltear/Core/StringHash.h"
 
 namespace Shalltear::CSharpImpl::Generated {
 
 	namespace {
 
-		int32_t UIStyleRuleGetTargetTag(const uint64_t* arguments, uint64_t* results) noexcept {
+		int32_t UIStyleRuleGetTarget(const uint64_t* arguments, uint64_t* results) noexcept {
 			return ScriptRuntime::Guard([&] {
 				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				Slots::StructOut<::Shalltear::StringHash>(results[0], self->targetTag);
+				results[0] = Slots::Pointer<::Shalltear::UI::StyleSelectorPart>(&self->target);
 			});
 		}
 
-		int32_t UIStyleRuleSetTargetTag(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+		int32_t UIStyleRuleSetTarget(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			return ScriptRuntime::Guard([&] {
 				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				const ::Shalltear::StringHash value = Slots::Struct<::Shalltear::StringHash>(arguments[1]);
-				self->targetTag = value;
+				::Shalltear::UI::StyleSelectorPart* const value = reinterpret_cast<::Shalltear::UI::StyleSelectorPart*>(static_cast<uintptr_t>(arguments[1]));
+				self->target = *value;
 			});
 		}
 
-		int32_t UIStyleRuleGetTargetClass(const uint64_t* arguments, uint64_t* results) noexcept {
+		int32_t UIStyleRuleGetAncestors(const uint64_t* arguments, uint64_t* results) noexcept {
 			return ScriptRuntime::Guard([&] {
 				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				Slots::StructOut<::Shalltear::StringHash>(results[0], self->targetClass);
+				Slots::KeepPointers(results, self->ancestors);
 			});
 		}
 
-		int32_t UIStyleRuleSetTargetClass(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+		int32_t UIStyleRuleSetAncestors(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			return ScriptRuntime::Guard([&] {
 				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				const ::Shalltear::StringHash value = Slots::Struct<::Shalltear::StringHash>(arguments[1]);
-				self->targetClass = value;
-			});
-		}
-
-		int32_t UIStyleRuleGetTargetId(const uint64_t* arguments, uint64_t* results) noexcept {
-			return ScriptRuntime::Guard([&] {
-				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				Slots::StructOut<::Shalltear::StringHash>(results[0], self->targetId);
-			});
-		}
-
-		int32_t UIStyleRuleSetTargetId(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			return ScriptRuntime::Guard([&] {
-				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				const ::Shalltear::StringHash value = Slots::Struct<::Shalltear::StringHash>(arguments[1]);
-				self->targetId = value;
-			});
-		}
-
-		int32_t UIStyleRuleGetPseudoState(const uint64_t* arguments, uint64_t* results) noexcept {
-			return ScriptRuntime::Guard([&] {
-				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				results[0] = static_cast<uint64_t>((static_cast<uint8_t>(self->pseudoState)));
-			});
-		}
-
-		int32_t UIStyleRuleSetPseudoState(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			return ScriptRuntime::Guard([&] {
-				::Shalltear::UI::StyleRule* const self = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
-				const uint8_t value = static_cast<uint8_t>(arguments[1]);
-				self->pseudoState = value;
+				const std::span<::Shalltear::UI::StyleSelectorPart* const> value(reinterpret_cast<::Shalltear::UI::StyleSelectorPart* const*>(static_cast<uintptr_t>(arguments[1])), static_cast<size_t>(arguments[2]));
+				self->ancestors = Slots::Copies<::Shalltear::Vector<::Shalltear::UI::StyleSelectorPart>>(value);
 			});
 		}
 
@@ -103,14 +72,10 @@ namespace Shalltear::CSharpImpl::Generated {
 	} // anonymous namespace
 
 	void FillUIStyleRuleBindings(SltBindings& table) {
-		table.uiStyleRuleGetTargetTag = &UIStyleRuleGetTargetTag;
-		table.uiStyleRuleSetTargetTag = &UIStyleRuleSetTargetTag;
-		table.uiStyleRuleGetTargetClass = &UIStyleRuleGetTargetClass;
-		table.uiStyleRuleSetTargetClass = &UIStyleRuleSetTargetClass;
-		table.uiStyleRuleGetTargetId = &UIStyleRuleGetTargetId;
-		table.uiStyleRuleSetTargetId = &UIStyleRuleSetTargetId;
-		table.uiStyleRuleGetPseudoState = &UIStyleRuleGetPseudoState;
-		table.uiStyleRuleSetPseudoState = &UIStyleRuleSetPseudoState;
+		table.uiStyleRuleGetTarget = &UIStyleRuleGetTarget;
+		table.uiStyleRuleSetTarget = &UIStyleRuleSetTarget;
+		table.uiStyleRuleGetAncestors = &UIStyleRuleGetAncestors;
+		table.uiStyleRuleSetAncestors = &UIStyleRuleSetAncestors;
 		table.uiStyleRuleGetSpecificity = &UIStyleRuleGetSpecificity;
 		table.uiStyleRuleSetSpecificity = &UIStyleRuleSetSpecificity;
 		table.uiStyleRuleGetProperties = &UIStyleRuleGetProperties;

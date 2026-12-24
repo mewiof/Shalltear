@@ -10,6 +10,8 @@
 #include "Shalltear/Editor/EditorTheme.h"
 #include "Shalltear/Editor/UIBuilderOps.h"
 
+#include "StyleSelectorMatch.h"
+
 #include <charconv>
 #include <format>
 #include <functional>
@@ -465,7 +467,7 @@ namespace Shalltear {
 			}
 			for (const UIDebugOps::Match& match : _matches) {
 				UI::ElementHandle row = Row(context, body);
-				Label(context, row, match.selector, match.applies ? Text() : TextDim(), RowFont(), 2.0f);
+				Label(context, row, EditorInternal::SelectorLabel(match.selector), match.applies ? Text() : TextDim(), RowFont(), 2.0f);
 				Label(context, row, match.sheet, TextFaint(), TinyFont(), 1.0f);
 				Label(context, row, std::to_string(match.specificity), TextFaint(), TinyFont(), 0.4f);
 				if (!match.applies) {

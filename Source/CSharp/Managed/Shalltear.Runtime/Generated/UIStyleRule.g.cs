@@ -10,95 +10,47 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 public unsafe partial class UIStyleRule {
-	public StringHash TargetTag {
+	public UIStyleSelectorPart Target {
 		get {
 			ulong* slots = stackalloc ulong[2];
 			slots[0] = Pointer;
-			StringHash result = default;
-			slots[1] = (ulong)&result;
-			int status = Bindings.table.uiStyleRuleGetTargetTag(slots, slots + 1);
+			int status = Bindings.table.uiStyleRuleGetTarget(slots, slots + 1);
 			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetTag");
+				throw Bridge.Failure(status, "UIStyleRule.Target");
 			}
-			return result;
+			return NativeObject.Wrap(slots[1], false, static (pointer, owned) => new UIStyleSelectorPart(pointer, owned), this)!;
 		}
 		set {
-			StringHash valueCopy = value;
+			ArgumentNullException.ThrowIfNull(value);
 			ulong* slots = stackalloc ulong[2];
 			slots[0] = Pointer;
-			slots[1] = (ulong)&valueCopy;
-			int status = Bindings.table.uiStyleRuleSetTargetTag(slots, slots + 2);
+			slots[1] = value.Pointer;
+			int status = Bindings.table.uiStyleRuleSetTarget(slots, slots + 2);
 			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetTag");
+				throw Bridge.Failure(status, "UIStyleRule.Target");
 			}
 		}
 	}
 
-	public StringHash TargetClass {
+	public UIStyleSelectorPart[] Ancestors {
 		get {
-			ulong* slots = stackalloc ulong[2];
+			ulong* slots = stackalloc ulong[3];
 			slots[0] = Pointer;
-			StringHash result = default;
-			slots[1] = (ulong)&result;
-			int status = Bindings.table.uiStyleRuleGetTargetClass(slots, slots + 1);
+			int status = Bindings.table.uiStyleRuleGetAncestors(slots, slots + 1);
 			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetClass");
+				throw Bridge.Failure(status, "UIStyleRule.Ancestors");
 			}
-			return result;
+			return SlotValues.Natives(slots + 1, static (pointer, owned) => new UIStyleSelectorPart(pointer, owned), false, this);
 		}
 		set {
-			StringHash valueCopy = value;
-			ulong* slots = stackalloc ulong[2];
+			using SlotList valueList = SlotList.OfNatives(value);
+			ulong* slots = stackalloc ulong[3];
 			slots[0] = Pointer;
-			slots[1] = (ulong)&valueCopy;
-			int status = Bindings.table.uiStyleRuleSetTargetClass(slots, slots + 2);
+			slots[1] = (ulong)valueList.Data;
+			slots[2] = (ulong)value.Length;
+			int status = Bindings.table.uiStyleRuleSetAncestors(slots, slots + 3);
 			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetClass");
-			}
-		}
-	}
-
-	public StringHash TargetId {
-		get {
-			ulong* slots = stackalloc ulong[2];
-			slots[0] = Pointer;
-			StringHash result = default;
-			slots[1] = (ulong)&result;
-			int status = Bindings.table.uiStyleRuleGetTargetId(slots, slots + 1);
-			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetId");
-			}
-			return result;
-		}
-		set {
-			StringHash valueCopy = value;
-			ulong* slots = stackalloc ulong[2];
-			slots[0] = Pointer;
-			slots[1] = (ulong)&valueCopy;
-			int status = Bindings.table.uiStyleRuleSetTargetId(slots, slots + 2);
-			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.TargetId");
-			}
-		}
-	}
-
-	public byte PseudoState {
-		get {
-			ulong* slots = stackalloc ulong[2];
-			slots[0] = Pointer;
-			int status = Bindings.table.uiStyleRuleGetPseudoState(slots, slots + 1);
-			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.PseudoState");
-			}
-			return (byte)slots[1];
-		}
-		set {
-			ulong* slots = stackalloc ulong[2];
-			slots[0] = Pointer;
-			slots[1] = (ulong)value;
-			int status = Bindings.table.uiStyleRuleSetPseudoState(slots, slots + 2);
-			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "UIStyleRule.PseudoState");
+				throw Bridge.Failure(status, "UIStyleRule.Ancestors");
 			}
 		}
 	}

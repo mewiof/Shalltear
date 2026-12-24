@@ -1,0 +1,53 @@
+{
+	"area": "UIStyleSheetError",
+	"slots": true,
+	"include": [
+		"Shalltear/Core/UI/Style.h"
+	],
+	"class": "Shalltear.UIStyleSheetError",
+	"instance": "UIStyleSheetError",
+	"functions": [
+		{
+			"id": "GetLine",
+			"cpp": "self->line",
+			"returns": "u32",
+			"params": [],
+			"csharp": { "member": "Line", "kind": "getter" }
+		},
+		{
+			"id": "SetLine",
+			"cpp": "self->line = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "u32" }],
+			"csharp": { "member": "Line", "kind": "setter" }
+		},
+		{
+			"id": "GetSelector",
+			"cpp": "self->selector",
+			"returns": "string",
+			"params": [],
+			"csharp": { "member": "Selector", "kind": "getter" }
+		},
+		{
+			"id": "SetSelector",
+			"cpp": "self->selector = str(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "string" }],
+			"csharp": { "member": "Selector", "kind": "setter" }
+		},
+		{
+			"id": "GetReason",
+			"cpp": "self->reason",
+			"returns": "string",
+			"params": [],
+			"csharp": { "member": "Reason", "kind": "getter" }
+		},
+		{
+			"id": "SetReason",
+			"cpp": "self->reason = str(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "string" }],
+			"csharp": { "member": "Reason", "kind": "setter" }
+		}
+	]
+}

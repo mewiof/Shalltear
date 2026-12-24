@@ -965,6 +965,46 @@ public sealed unsafe partial class UIStyleRule : NativeObject {
 	}
 }
 
+public sealed unsafe partial class UIStyleSelectorPart : NativeObject {
+	internal UIStyleSelectorPart(nint pointer, bool owned) : base(pointer, owned ? Bindings.table.uiSlotsUIStyleSelectorPartDelete : null) {}
+
+	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
+	public static UIStyleSelectorPart? FromAddress(ulong address) {
+		return address == 0 ? null : new UIStyleSelectorPart((nint)address, false);
+	}
+
+	public UIStyleSelectorPart() : this(Create(), true) {}
+
+	static nint Create() {
+		ulong* slots = stackalloc ulong[1];
+		int status = Bindings.table.uiSlotsUIStyleSelectorPartNew(slots, slots);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UIStyleSelectorPart");
+		}
+		return (nint)slots[0];
+	}
+}
+
+public sealed unsafe partial class UIStyleSheetError : NativeObject {
+	internal UIStyleSheetError(nint pointer, bool owned) : base(pointer, owned ? Bindings.table.uiSlotsUIStyleSheetErrorDelete : null) {}
+
+	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
+	public static UIStyleSheetError? FromAddress(ulong address) {
+		return address == 0 ? null : new UIStyleSheetError((nint)address, false);
+	}
+
+	public UIStyleSheetError() : this(Create(), true) {}
+
+	static nint Create() {
+		ulong* slots = stackalloc ulong[1];
+		int status = Bindings.table.uiSlotsUIStyleSheetErrorNew(slots, slots);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UIStyleSheetError");
+		}
+		return (nint)slots[0];
+	}
+}
+
 public sealed unsafe partial class UIAtlasBackend : NativeObject {
 	internal UIAtlasBackend(nint pointer, bool owned) : base(pointer, null) {}
 
@@ -1080,8 +1120,8 @@ public static unsafe partial class UI {
 	public const byte PSEUDO_NONE = 0;
 	public const byte PSEUDO_HOVER = 1;
 	public const byte PSEUDO_ACTIVE = 2;
-	public const byte PSEUDO_FOCUS = 3;
-	public const byte PSEUDO_DROP = 4;
+	public const byte PSEUDO_FOCUS = 4;
+	public const byte PSEUDO_DROP = 8;
 	public const uint INVALID_UI_INDEX = 4294967295;
 	public const uint MAX_ICON_SLOTS = 4;
 	public const float MAX_ICON_PX = 512f;

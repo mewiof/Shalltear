@@ -3050,6 +3050,7 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextSetStyle;
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextGetStyle;
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextGetComputedStyle;
+	public delegate* unmanaged<ulong*, ulong*, int> uiContextGetStylePath;
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextSetStyleVar;
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextSetStyleVars;
 	public delegate* unmanaged<ulong*, ulong*, int> uiContextSetStyleFont;
@@ -3608,6 +3609,10 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleDeclarationSourceNew;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleRuleDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleRuleNew;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleSelectorPartDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleSelectorPartNew;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleSheetErrorDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIStyleSheetErrorNew;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIIconQueryDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIIconQueryNew;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSlotsUIContextDescDelete;
@@ -3737,14 +3742,10 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiStylePropertySetValue;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStylePropertyGetHasVar;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStylePropertySetHasVar;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetTargetTag;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetTargetTag;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetTargetClass;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetTargetClass;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetTargetId;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetTargetId;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetPseudoState;
-	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetPseudoState;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetTarget;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetTarget;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetAncestors;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetAncestors;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetSpecificity;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSetSpecificity;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleGetProperties;
@@ -3755,12 +3756,30 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSourceSetBody;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSourceGetDeclarations;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleRuleSourceSetDeclarations;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartGetTag;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartSetTag;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartGetId;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartSetId;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartGetClasses;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartSetClasses;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartGetPseudoStates;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartSetPseudoStates;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartGetIsParent;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSelectorPartSetIsParent;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetParse;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetParse2;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetClear;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetSplitSource;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetSplitDeclarations;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetGetRules;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetMatches;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetApplyRule;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorGetLine;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorSetLine;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorGetSelector;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorSetSelector;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorGetReason;
+	public delegate* unmanaged<ulong*, ulong*, int> uiStyleSheetErrorSetReason;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleVarDescGetName;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleVarDescSetName;
 	public delegate* unmanaged<ulong*, ulong*, int> uiStyleVarDescGetValue;
@@ -4534,7 +4553,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xc2f3a5d8694ac4c0;
+	internal const ulong LAYOUT_HASH = 0x906b3376296fa081;
 
 	internal static SltBindings table;
 

@@ -11,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <regex>
 
 using namespace Shalltear;
 
@@ -132,22 +133,41 @@ TEST(UIStyleSheetTest, ShadowCapHoldsInSheet) {
 	EXPECT_TRUE(twoRules.ok) << twoRules.error;
 }
 
-TEST(UIStyleSheetTest, CombinatorsStillAcceptedWrongly) {
-	Parsed descendant(".a .b { width: 10px; }");
-	ASSERT_TRUE(descendant.ok) << descendant.error;
+TEST(UIStyleSheetTest, UnsupportedSelectorsRefused) {
+	ExpectRefused(".fine {}\n.a:disabled { width: 1px; }",
+				  "<stylesheet>: '.a:disabled' on line 2 isn't supported (unknown pseudo-class ':disabled', use :hover/:active/:focus/:drop)");
+	ExpectRefused(".a + .b {}\n.c ~ .d {}\n#e#f {}", "'.a + .b' on line 1 isn't supported (unexpected '+') + 2 more");
 
-	UI::StyleSheet sheet;
-	sheet.Parse(descendant.sheet.source);
-	ASSERT_EQ(sheet.GetRules().size(), 1u);
-	EXPECT_EQ(sheet.GetRules()[0].targetClass, StringHash("b"));
-	EXPECT_EQ(sheet.GetRules()[0].specificity, 20);
+	Parsed supported(".a .b, .c > .d.e:hover { width: 10px; }");
+	EXPECT_TRUE(supported.ok) << supported.error;
+}
 
-	Parsed list(".a, .b { width: 10px; }");
-	ASSERT_TRUE(list.ok) << list.error;
-	UI::StyleSheet listSheet;
-	listSheet.Parse(list.sheet.source);
-	ASSERT_EQ(listSheet.GetRules().size(), 1u);
-	EXPECT_EQ(listSheet.GetRules()[0].targetClass, StringHash("b"));
+TEST(UIStyleSheetTest, SyntaxAgreesOnSelectors) {
+	std::filesystem::path grammarPath = RepoDir("EngineAssets/Schemas/slss.tmLanguage.json");
+	if (grammarPath.empty()) {
+		GTEST_SKIP() << "EngineAssets not found";
+	}
+	str text = FileSystem::ReadTextFile(Path(grammarPath.generic_string()), MemTag::Core);
+	LinearAllocator arena(text.size() + 64, MemTag::Core);
+	JSONValue root = JSONParse(text, arena);
+	const JSONValue& patterns = root["repository"]["selector"]["patterns"];
+	ASSERT_TRUE(patterns.IsArray());
+	auto isMarkedInvalid = [&patterns](const std::string& selector) {
+		for (size_t i = 0; i < patterns.Size(); ++i) {
+			const std::regex pattern(std::string(patterns[i]["match"].AsString()));
+			if (std::regex_search(selector, pattern, std::regex_constants::match_continuous)) {
+				return patterns[i]["name"].AsString().starts_with("invalid");
+			}
+		}
+		return false;
+	};
+	for (const char* piece : {",", ">", " .b", "+", "~", ":hover", ":active", ":focus", ":drop", ":disabled", "*", ".b", "#b", "b"}) {
+		UI::StyleSheet sheet;
+		Vector<UI::StyleSheetError> errors{GetMemoryResource(MemTag::Debug)};
+		sheet.Parse(str(".a") + piece + (std::string_view(",>+~").find(piece) == std::string_view::npos ? "{}" : ".c{}"), &errors);
+		const bool startsTag = std::string_view(piece) == "b" || std::string_view(piece) == "*";
+		EXPECT_EQ(isMarkedInvalid(piece), !errors.empty() && !startsTag) << piece;
+	}
 }
 
 TEST(UIStyleSheetTest, SyntaxKnowsVocabulary) {

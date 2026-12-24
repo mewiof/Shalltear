@@ -19,6 +19,18 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t UIStyleSheetParse2(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::StyleSheet* const self = reinterpret_cast<::Shalltear::UI::StyleSheet*>(static_cast<uintptr_t>(arguments[0]));
+				const std::string_view source = Slots::View(arguments + 1);
+				::Shalltear::Vector<::Shalltear::UI::StyleSheetError> outErrors{};
+				self->Parse(source, &outErrors);
+				Slots::KeepBoxes<::Shalltear::UI::StyleSheetError>(results, outErrors);
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UIStyleSheetClear(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::UI::StyleSheet* const self = reinterpret_cast<::Shalltear::UI::StyleSheet*>(static_cast<uintptr_t>(arguments[0]));
@@ -59,6 +71,16 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t UIStyleSheetMatches(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::StyleRule* const rule = reinterpret_cast<::Shalltear::UI::StyleRule*>(static_cast<uintptr_t>(arguments[0]));
+				const std::span<::Shalltear::UI::StyleSelectorPart* const> path(reinterpret_cast<::Shalltear::UI::StyleSelectorPart* const*>(static_cast<uintptr_t>(arguments[1])), static_cast<size_t>(arguments[2]));
+				results[0] = (::Shalltear::UI::StyleSheet::Matches(*rule, Slots::Copies<::Shalltear::Vector<::Shalltear::UI::StyleSelectorPart>>(path))) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UIStyleSheetApplyRule(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::UI::Style* const style = reinterpret_cast<::Shalltear::UI::Style*>(static_cast<uintptr_t>(arguments[0]));
@@ -74,10 +96,12 @@ namespace Shalltear::CSharpImpl::Generated {
 
 	void FillUIStyleSheetBindings(SltBindings& table) {
 		table.uiStyleSheetParse = &UIStyleSheetParse;
+		table.uiStyleSheetParse2 = &UIStyleSheetParse2;
 		table.uiStyleSheetClear = &UIStyleSheetClear;
 		table.uiStyleSheetSplitSource = &UIStyleSheetSplitSource;
 		table.uiStyleSheetSplitDeclarations = &UIStyleSheetSplitDeclarations;
 		table.uiStyleSheetGetRules = &UIStyleSheetGetRules;
+		table.uiStyleSheetMatches = &UIStyleSheetMatches;
 		table.uiStyleSheetApplyRule = &UIStyleSheetApplyRule;
 	}
 

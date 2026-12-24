@@ -170,6 +170,59 @@ TEST(EditorThemeTest, DefinesEveryTokenTheShippedSheetsReference) {
 	EXPECT_FALSE(ThemeDefines("--ed-not-a-real-token"));
 }
 
+TEST(EditorThemeTest, SkinSelectorsAreSupported) {
+	for (std::string_view source : {UI::Widgets::GetDefaultSkinSource(), UI::DockManager::GetDefaultSkinSource(), EditorTheme::GetSheetSource()}) {
+		UI::StyleSheet sheet;
+		Vector<UI::StyleSheetError> errors{GetMemoryResource(MemTag::Debug)};
+		sheet.Parse(source, &errors);
+		EXPECT_GT(sheet.GetRules().size(), 5u);
+		for (const UI::StyleSheetError& error : errors) {
+			ADD_FAILURE() << error.selector << " on line " << error.line << ", " << error.reason;
+		}
+	}
+}
+
+TEST(EditorThemeTest, SelectionFillBeatsHoverAndPress) {
+	UI::Context context(UI::ContextDesc{}, nullptr);
+	EditorTheme::ApplyToContext(context);
+	UI::StyleSheet widgets;
+	widgets.Parse(UI::Widgets::GetDefaultSkinSource());
+	UI::StyleSheet editor;
+	editor.Parse(UI::Widgets::GetDefaultSkinSource());
+	editor.Parse(UI::DockManager::GetDefaultSkinSource());
+	editor.Parse(EditorTheme::GetSheetSource());
+	auto fill = [&context](const UI::StyleSheet& sheet, std::initializer_list<const char*> classes, u8 state) {
+		UI::StyleSelectorPart element;
+		std::transform(classes.begin(), classes.end(), std::begin(element.classes), [](const char* name) { return StringHash(name); });
+		element.pseudoStates = state;
+		UI::Style style;
+		for (const UI::StyleRule& rule : sheet.GetRules()) {
+			if (UI::StyleSheet::Matches(rule, {&element, 1})) {
+				UI::StyleSheet::ApplyRule(style, rule, &context.GetStyleVars());
+			}
+		}
+		return style.background;
+	};
+	auto token = [](EditorTheme::ColorToken color) { return UI::Brush::SolidColor(EditorTheme::GetColor(color)); };
+	const UI::Brush selected = token(EditorTheme::ColorToken::Selected);
+	const UI::Brush pressed = token(EditorTheme::ColorToken::SelectedActive);
+	const UI::Brush drop = token(EditorTheme::ColorToken::Drop);
+
+	for (const char* other : {"slt-tree-row", "slt-menu-item", "ed-asset-cell-well", "ed-asset-cell-label", "ed-label-red", "ed-section-card", "ed-clickable"}) {
+		EXPECT_TRUE(UITest::SameBrush(fill(editor, {other, "slt-selected"}, UI::PSEUDO_NONE), selected)) << other;
+		EXPECT_TRUE(UITest::SameBrush(fill(editor, {other, "slt-selected"}, UI::PSEUDO_HOVER), selected)) << other;
+		EXPECT_TRUE(UITest::SameBrush(fill(editor, {other, "slt-selected"}, UI::PSEUDO_ACTIVE), pressed)) << other;
+		EXPECT_TRUE(UITest::SameBrush(fill(editor, {other, "slt-selected"}, UI::PSEUDO_DROP), drop)) << other;
+	}
+	for (const char* other : {"ed-row-ping", "slt-selected"}) {
+		EXPECT_FALSE(UITest::SameBrush(fill(editor, {"ed-asset-cell", other}, UI::PSEUDO_NONE), selected)) << other;
+		EXPECT_FALSE(UITest::SameBrush(fill(editor, {"ed-asset-cell", other}, UI::PSEUDO_ACTIVE), pressed)) << other;
+		EXPECT_TRUE(UITest::SameBrush(fill(editor, {"ed-asset-cell", other}, UI::PSEUDO_DROP), drop)) << other;
+	}
+	EXPECT_TRUE(UITest::SameBrush(fill(widgets, {"slt-menu-item", "slt-selected"}, UI::PSEUDO_ACTIVE), pressed));
+	EXPECT_TRUE(UITest::SameBrush(fill(widgets, {"slt-tree-row", "slt-selected"}, UI::PSEUDO_ACTIVE), pressed));
+}
+
 TEST(EditorThemeTest, EverySwatchClassResolvesToDefinedToken) {
 	u32 count = EditorTheme::Class::GetLabelClassCount();
 	ASSERT_GT(count, 0u);
@@ -186,7 +239,7 @@ TEST(EditorThemeTest, EverySwatchClassResolvesToDefinedToken) {
 	for (const char* name : {"ed-label-red", "ed-label-orange", "ed-label-yellow", "ed-label-green",
 							 "ed-label-teal", "ed-label-blue", "ed-label-purple", "ed-label-pink"}) {
 		str base = str(".") + name + " {";
-		str hover = str(".slt-tree-row.") + name + ":hover {";
+		str hover = str(".") + name + ":hover {";
 		EXPECT_NE(sheet.find(base), std::string_view::npos) << name;
 		EXPECT_NE(sheet.find(hover), std::string_view::npos) << name;
 	}

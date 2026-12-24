@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Shalltear/Core/StringHash.h"
 #include "Shalltear/Core/Types.h"
 #include "Shalltear/Core/UI/Style.h"
 
@@ -9,55 +8,20 @@
 
 namespace Shalltear::EditorInternal {
 
-	struct ParsedSelector {
-		StringHash tag;
-		StringHash id;
-		StringHash klass;
-		u8 pseudo = UI::PSEUDO_NONE;
+	struct SelectorMatch {
 		i32 specificity = 0;
-		bool valid = false;
+		u8 pseudoStates = UI::PSEUDO_NONE;
+		// states aside
+		bool matches = false;
+		bool applies = false;
 	};
 
-	inline ParsedSelector ParseSelectorText(std::string_view selector) {
-		ParsedSelector out;
-		if (selector.empty()) {
-			return out;
-		}
-		UI::StyleSheet probe;
-		probe.Parse(str(selector) + "{}");
-		if (probe.GetRules().size() != 1) {
-			return out;
-		}
-		const UI::StyleRule& parsed = probe.GetRules()[0];
-		out.tag = parsed.targetTag;
-		out.id = parsed.targetId;
-		out.klass = parsed.targetClass;
-		out.pseudo = parsed.pseudoState;
-		out.specificity = parsed.specificity;
-		out.valid = true;
-		return out;
-	}
+	SelectorMatch MatchSelectors(std::string_view selectors, std::span<const UI::StyleSelectorPart> path);
 
-	inline bool SelectorMatchesIdentity(const ParsedSelector& selector, StringHash tag, StringHash id,
-										std::span<const StringHash> classes) {
-		if (!selector.valid) {
-			return false;
-		}
-		if (selector.tag.GetValue() != 0 && selector.tag != tag) {
-			return false;
-		}
-		if (selector.id.GetValue() != 0 && selector.id != id) {
-			return false;
-		}
-		if (selector.klass.GetValue() != 0) {
-			for (StringHash klass : classes) {
-				if (klass == selector.klass) {
-					return true;
-				}
-			}
-			return false;
-		}
-		return true;
-	}
+	str GetSelectorError(std::string_view selectors);
+
+	bool IsClassName(std::string_view text);
+
+	str SelectorLabel(std::string_view selectors);
 
 } // namespace Shalltear::EditorInternal

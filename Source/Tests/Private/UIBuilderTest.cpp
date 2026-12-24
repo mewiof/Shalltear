@@ -1126,6 +1126,27 @@ TEST_F(UIBuilderOpsTest, PseudoStateIsToken) {
 	EXPECT_EQ(rows[2].pseudo, ":hover");
 }
 
+TEST_F(UIBuilderOpsTest, StateTokenComesFromLastPart) {
+	WiredSheet wired(R"(<ui version="1"><sheet src="s"/><panel id="root"/></ui>)",
+					 ".a .b:hover {}\n.a:hover > .b {}\n.a:hover, .b:focus {}\n.c:hover:active {}\n.d:hover.e {}\n.f:hover > label {}\n");
+
+	Vector<UIBuilderOps::SheetRow> rows{GetMemoryResource(MemTag::Debug)};
+	UIBuilderOps::BuildSheetRows(*wired.document, rows);
+	ASSERT_EQ(rows.size(), 7u);
+	EXPECT_EQ(rows[1].selector, ".a .b");
+	EXPECT_EQ(rows[1].pseudo, ":hover");
+	EXPECT_EQ(rows[2].selector, ".a:hover > .b");
+	EXPECT_TRUE(rows[2].pseudo.empty());
+	EXPECT_EQ(rows[3].selector, ".a:hover, .b:focus");
+	EXPECT_TRUE(rows[3].pseudo.empty());
+	EXPECT_EQ(rows[4].selector, ".c");
+	EXPECT_EQ(rows[4].pseudo, ":hover:active");
+	EXPECT_EQ(rows[5].selector, ".d:hover.e");
+	EXPECT_TRUE(rows[5].pseudo.empty());
+	EXPECT_EQ(rows[6].selector, ".f:hover > label");
+	EXPECT_TRUE(rows[6].pseudo.empty());
+}
+
 TEST_F(UIBuilderOpsTest, SheetThatNeverResolvedStillGetsRow) {
 	UIDocumentAsset* document = New<UIDocumentAsset>(MemTag::Asset);
 	str error;
@@ -1167,6 +1188,36 @@ TEST_F(UIBuilderOpsTest, MatchingSelectorsInCascadeOrder) {
 		sawHover = sawHover || match.selector == ".card:hover";
 	}
 	EXPECT_TRUE(sawHover);
+}
+
+TEST_F(UIBuilderOpsTest, MatchingSelectorsFollowDocumentTree) {
+	WiredSheet wired(
+		R"(<ui version="1"><sheet src="s"/><panel id="hud" class="card"><panel class="row"><label class="title"/></panel></panel></ui>)",
+		".card .title {}\n.card > .title {}\n#hud > .row:hover > label {}\n.other, .card label {}\n.row.title {}\n.card .row {}\n");
+	const UIDocumentNode& row = wired.document->root.children[0];
+
+	Vector<UIBuilderOps::MatchingSelector> matching{GetMemoryResource(MemTag::Debug)};
+	UIBuilderOps::BuildMatchingSelectors(*wired.document, row.children[0], matching);
+	ASSERT_EQ(matching.size(), 3u);
+	EXPECT_EQ(matching[0].selector, ".other, .card label");
+	EXPECT_EQ(matching[0].specificity, 11);
+	EXPECT_EQ(matching[1].selector, ".card .title");
+	EXPECT_EQ(matching[1].specificity, 20);
+	EXPECT_EQ(matching[2].selector, "#hud > .row:hover > label");
+	EXPECT_EQ(matching[2].specificity, 121);
+
+	UIBuilderOps::BuildMatchingSelectors(*wired.document, row, matching);
+	ASSERT_EQ(matching.size(), 1u);
+	EXPECT_EQ(matching[0].selector, ".card .row");
+
+	UIDocumentNode loose;
+	loose.tag = "panel";
+	loose.classes[0] = "row";
+	loose.classes[1] = "title";
+	loose.classCount = 2;
+	UIBuilderOps::BuildMatchingSelectors(*wired.document, loose, matching);
+	ASSERT_EQ(matching.size(), 1u);
+	EXPECT_EQ(matching[0].selector, ".row.title");
 }
 
 TEST_F(UIBuilderPanelFixture, ElementShowsStylesAndSelectors) {
@@ -2342,6 +2393,86 @@ TEST_F(UIBuilderPanelFixture, DuplicateSelectorRefused) {
 	UI::StyleSheet::SplitSource(sheet->source, rules);
 	EXPECT_EQ(rules.size(), 2u) << sheet->source;
 	AssetDatabase::UnloadAsset(sheetAsset);
+}
+
+TEST_F(UIBuilderPanelFixture, UnsupportedSelectorRefused) {
+	WriteSheet("project://Assets/Main.slss", ".card,\n#hud:hover { color: red; }\n");
+	FileSystem::WriteTextFile(FileSystem::Resolve(Path("project://Assets/Screen.slxml")),
+							  str("<ui version=\"1\">\n\t<sheet src=\"project://Assets/Main.slss\"/>\n"
+								  "\t<panel id=\"root\"/>\n</ui>"));
+
+	Handle<EditorPanel> panel = OpenBuilder();
+	ASSERT_TRUE(panel.IsValid());
+	UI::Context& context = PanelContext();
+	UI::ElementHandle root = BuildPanelInto(context, *panel.Get());
+	ASSERT_TRUE(UIBuilderOps::OpenDocumentInBuilder("project://Assets/Screen.slxml"));
+	Frame(*panel.Get());
+	EXPECT_TRUE(FirstDescendantWithText(context, PaneNamed(context, root, "StyleSheets"), ".card, #hud:hover").IsValid());
+
+	Asset* sheetAsset = AssetDatabase::LoadAsset(Path("project://Assets/Main.slss"));
+	ASSERT_NE(sheetAsset, nullptr);
+	StyleSheetAsset* sheet = static_cast<StyleSheetAsset*>(sheetAsset);
+	const str before = sheet->source;
+	UI::ElementHandle field = FirstByClass(context, PaneNamed(context, root, "StyleSheets"), StringHash("slt-textfield"));
+	ASSERT_TRUE(context.IsAlive(field));
+	const struct {
+		std::string_view typed;
+		std::string_view status;
+	} refusals[] = {
+		{".a:disabled", "'.a:disabled' isn't supported (unknown pseudo-class ':disabled', use :hover/:active/:focus/:drop)"},
+		{".a { width: 1px", "'.a { width: 1px' isn't supported (unexpected '{')"},
+		{".a } .b", "'.a } .b' isn't supported (unexpected '}')"},
+		{".a /* b", "'.a /* b' isn't supported (unexpected '/')"},
+	};
+	for (const auto& refusal : refusals) {
+		TypeInto(context, field, refusal.typed);
+		EXPECT_EQ(sheet->source, before) << refusal.typed;
+		EXPECT_TRUE(FirstDescendantWithText(context, root, refusal.status).IsValid()) << refusal.typed;
+	}
+	EXPECT_EQ(UndoSystem::GetUndoDepth(), 0u);
+
+	TypeInto(context, field, ".a > .b, .c");
+	Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Debug)};
+	UI::StyleSheet::SplitSource(sheet->source, rules);
+	ASSERT_EQ(rules.size(), 2u) << sheet->source;
+	EXPECT_EQ(rules[1].selector, ".a > .b, .c");
+	EXPECT_FALSE(FirstDescendantWithText(context, root, refusals[3].status).IsValid());
+	EXPECT_TRUE(FirstDescendantWithText(context, root, "project://Assets/Screen.slxml").IsValid());
+	AssetDatabase::UnloadAsset(sheetAsset);
+}
+
+TEST_F(UIBuilderPanelFixture, ExtractUsesTagForOddId) {
+	WriteSheet("project://Assets/Main.slss", ".other { color: red; }\n");
+	FileSystem::WriteTextFile(FileSystem::Resolve(Path("project://Assets/Screen.slxml")),
+							  str("<ui version=\"1\">\n\t<sheet src=\"project://Assets/Main.slss\"/>\n"
+								  "\t<panel id=\"main menu\" style=\"width: 9px\"/>\n</ui>"));
+
+	Handle<EditorPanel> panel = OpenBuilder();
+	ASSERT_TRUE(panel.IsValid());
+	UI::Context& context = PanelContext();
+	UI::ElementHandle root = BuildPanelInto(context, *panel.Get());
+	ASSERT_TRUE(UIBuilderOps::OpenDocumentInBuilder("project://Assets/Screen.slxml"));
+	Frame(*panel.Get());
+	Asset* asset = AssetDatabase::LoadAsset(Path("project://Assets/Screen.slxml"));
+	ASSERT_NE(asset, nullptr);
+	UIDocumentAsset* document = static_cast<UIDocumentAsset*>(asset);
+
+	ClickAt(context, CenterOf(context, RowLabelled(context, root, "#main menu")));
+	UI::ElementHandle button =
+		FirstDescendantWithText(context, PaneNamed(context, root, "Inspector"), "Extract Inlined Styles to New Class");
+	ASSERT_TRUE(context.IsAlive(button));
+	ClickAt(context, CenterOf(context, button));
+
+	ASSERT_EQ(document->root.classCount, 1u);
+	EXPECT_EQ(document->root.classes[0], "panel");
+	Asset* sheetAsset = AssetDatabase::LoadAsset(Path("project://Assets/Main.slss"));
+	ASSERT_NE(sheetAsset, nullptr);
+	Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Debug)};
+	UI::StyleSheet::SplitSource(static_cast<StyleSheetAsset*>(sheetAsset)->source, rules);
+	ASSERT_EQ(rules.size(), 2u);
+	EXPECT_EQ(rules[1].selector, ".panel");
+	AssetDatabase::UnloadAsset(sheetAsset);
+	AssetDatabase::UnloadAsset(asset);
 }
 
 TEST_F(UIBuilderPanelFixture, StructuralEditDropsSelection) {

@@ -598,6 +598,104 @@ namespace {
 		EXPECT_TRUE(matches[1].applies);
 	}
 
+	TEST_F(UIDebuggerTest, NestedRuleFollowsAncestorState) {
+		MockFontSystem fonts;
+		UI::ContextDesc desc;
+		desc.sizePx = {400, 300};
+		UI::Context context(desc, &fonts);
+		UIDebugOps::NameDictionary names;
+		LoadProbeSheet(context, names, "probe",
+					   ".card .title { opacity: 0.9; } .card:hover > .title { opacity: 0.5; } .other .title { opacity: 0.1; } .absent, #t, .title:focus { z-index: 1; }");
+		UI::ElementHandle card = Child(context, context.GetRoot());
+		context.AddClass(card, StringHash("card"));
+		context.SetStyle(card, FixedBox(100.0f, 40.0f));
+		UI::ElementHandle title = Child(context, card);
+		context.AddClass(title, StringHash("title"));
+		context.SetId(title, StringHash("t"));
+		context.SetHoverable(title, false);
+		context.Update();
+		names.Rebuild(context);
+
+		Vector<UIDebugOps::Match> matches{GetMemoryResource(MemTag::Editor)};
+		UIDebugOps::BuildMatches(context, title, names, matches);
+		ASSERT_EQ(matches.size(), 3u);
+		EXPECT_EQ(matches[0].selector, ".card .title");
+		EXPECT_TRUE(matches[0].applies);
+		EXPECT_EQ(matches[1].selector, ".card:hover > .title");
+		EXPECT_EQ(matches[1].pseudo, UI::PSEUDO_NONE);
+		EXPECT_FALSE(matches[1].applies);
+		EXPECT_EQ(matches[2].selector, ".absent, #t, .title:focus");
+		EXPECT_EQ(matches[2].specificity, 100);
+		EXPECT_TRUE(matches[2].applies);
+
+		InputEvent move{};
+		move.type = InputEventType::MouseMove;
+		move.mousePosPx = {20, 20};
+		context.InjectInput(move);
+		context.Update();
+		ASSERT_EQ(context.GetHovered(), card);
+		UIDebugOps::BuildMatches(context, title, names, matches);
+		ASSERT_EQ(matches.size(), 3u);
+		EXPECT_TRUE(matches[1].applies);
+
+		for (const char* name : {"card", "title", "other", "absent", "t"}) {
+			EXPECT_EQ(names.Lookup(StringHash(name)), name);
+		}
+		EXPECT_TRUE(names.Lookup(StringHash("hover")).empty());
+		EXPECT_TRUE(names.Lookup(StringHash("focus")).empty());
+	}
+
+	TEST_F(UIDebuggerTest, ListKeepsApplyingSelector) {
+		MockFontSystem fonts;
+		UI::ContextDesc desc;
+		desc.sizePx = {400, 300};
+		UI::Context context(desc, &fonts);
+		UIDebugOps::NameDictionary names;
+		LoadProbeSheet(context, names, "probe", ".btn, .btn:hover { opacity: 0.5; } .btn:hover, #go:active { opacity: 0.1; }");
+		UI::ElementHandle element = Child(context, context.GetRoot());
+		context.AddClass(element, StringHash("btn"));
+		context.SetId(element, StringHash("go"));
+		names.Rebuild(context);
+
+		Vector<UIDebugOps::Match> matches{GetMemoryResource(MemTag::Editor)};
+		UIDebugOps::BuildMatches(context, element, names, matches);
+		ASSERT_EQ(matches.size(), 2u);
+		EXPECT_EQ(matches[0].specificity, 10);
+		EXPECT_TRUE(matches[0].applies);
+		EXPECT_EQ(matches[1].specificity, 110);
+		EXPECT_EQ(matches[1].pseudo, UI::PSEUDO_ACTIVE);
+		EXPECT_FALSE(matches[1].applies);
+	}
+
+	TEST_F(UIDebuggerTest, InheritedHoverMarksRuleApplied) {
+		MockFontSystem fonts;
+		UI::ContextDesc desc;
+		desc.sizePx = {400, 300};
+		UI::Context context(desc, &fonts);
+		UIDebugOps::NameDictionary names;
+		LoadProbeSheet(context, names, "probe", ".part:hover { opacity: 0.5; }");
+		UI::ElementHandle control = Child(context, context.GetRoot());
+		context.SetStyle(control, FixedBox(100.0f, 40.0f));
+		UI::ElementHandle part = Child(context, control);
+		context.AddClass(part, StringHash("part"));
+		context.SetHoverable(part, false);
+		context.SetInheritsPointerState(part, true);
+		context.Update();
+		names.Rebuild(context);
+
+		InputEvent move{};
+		move.type = InputEventType::MouseMove;
+		move.mousePosPx = {20, 20};
+		context.InjectInput(move);
+		context.Update();
+		ASSERT_EQ(context.GetHovered(), control);
+		Vector<UIDebugOps::Match> matches{GetMemoryResource(MemTag::Editor)};
+		UIDebugOps::BuildMatches(context, part, names, matches);
+		ASSERT_EQ(matches.size(), 1u);
+		EXPECT_TRUE(matches[0].applies);
+		EXPECT_FLOAT_EQ(context.GetComputedStyle(part).opacity, 0.5f);
+	}
+
 	TEST_F(UIDebuggerTest, SourceColumnShowsOrigin) {
 		MockFontSystem fonts;
 		UI::ContextDesc desc;

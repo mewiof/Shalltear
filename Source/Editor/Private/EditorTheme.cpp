@@ -11,10 +11,10 @@ namespace Shalltear::EditorTheme {
 
 	namespace {
 
-#define SLT_LABEL_RULE(name, cls)                                                                 \
-	"." cls " { background: linear-gradient(var(--" cls "), transparent); }\n"                    \
-	".slt-tree-row." cls ":hover { background: linear-gradient(var(--" cls "), transparent); }\n" \
-	".slt-tree-row." cls ":active { background: linear-gradient(var(--" cls "), var(--slt-row-active)); }\n"
+#define SLT_LABEL_RULE(name, cls)                                                    \
+	"." cls " { background: linear-gradient(var(--" cls "), transparent); }\n"       \
+	"." cls ":hover { background: linear-gradient(var(--" cls "), transparent); }\n" \
+	"." cls ":active { background: linear-gradient(var(--" cls "), var(--slt-row-active)); }\n"
 
 		constexpr const char* EDITOR_SKIN = R"css(
 * { text-outline-width: var(--ed-text-stroke-width); text-outline-color: var(--ed-text-stroke); }
@@ -123,14 +123,14 @@ namespace Shalltear::EditorTheme {
 .ed-browser-slider { flex-direction: row; align-items: center; flex-grow: 0; flex-shrink: 0; }
 )css" SLT_THEME_LABEL_CLASSES(SLT_LABEL_RULE)
 			R"css(
-.slt-tree-row.slt-selected { background-color: var(--slt-selected); }
-.slt-tree-row.slt-selected:hover { background-color: var(--slt-selected); }
-.slt-tree-row.slt-selected:active { background-color: var(--slt-selected-active); }
-.slt-tree-row.slt-selected:drop { background-color: var(--slt-drop); }
-.slt-selected.ed-asset-cell { background-color: transparent; box-shadow: none; }
-.slt-selected.ed-asset-cell:hover { background-color: transparent; }
-.slt-selected.ed-asset-cell:active { background-color: transparent; }
-.slt-selected.ed-asset-cell:drop { background-color: var(--slt-drop); }
+.slt-selected { background-color: var(--slt-selected); }
+.slt-selected:hover { background-color: var(--slt-selected); }
+.slt-selected:active { background-color: var(--slt-selected-active); }
+.slt-selected:drop { background-color: var(--slt-drop); }
+.ed-asset-cell { background-color: transparent; box-shadow: none; }
+.ed-asset-cell:hover { background-color: transparent; }
+.ed-asset-cell:active { background-color: transparent; }
+.ed-asset-cell:drop { background-color: var(--slt-drop); }
 .ed-play-tint { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 20000; pointer-events: none; background-color: var(--ed-play-tint); }
 )css";
 

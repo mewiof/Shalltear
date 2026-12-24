@@ -15,6 +15,16 @@
 			"csharp": { "member": "Parse", "kind": "method" }
 		},
 		{
+			"id": "Parse2",
+			"cpp": "self->Parse(source, &outErrors)",
+			"returns": "void",
+			"params": [
+				{ "name": "source", "type": "string" },
+				{ "name": "outErrors", "type": "list<UIStyleSheetError>", "out": true, "cpp": "::Shalltear::Vector<::Shalltear::UI::StyleSheetError>" }
+			],
+			"csharp": { "member": "Parse", "kind": "method" }
+		},
+		{
 			"id": "Clear",
 			"cpp": "self->Clear()",
 			"returns": "void",
@@ -49,6 +59,18 @@
 			"returns": "list<UIStyleRule>",
 			"params": [],
 			"csharp": { "member": "Rules", "kind": "getter" }
+		},
+		{
+			"id": "Matches",
+			"cpp": "::Shalltear::UI::StyleSheet::Matches(*rule, Slots::Copies<::Shalltear::Vector<::Shalltear::UI::StyleSelectorPart>>(path))",
+			"returns": "bool",
+			"params": [
+				{ "name": "rule", "type": "UIStyleRule" },
+				{ "name": "path", "type": "list<UIStyleSelectorPart>" }
+			],
+			"csharp": { "member": "Matches", "kind": "method" },
+			"static": true,
+			"doc": "True when rule applies to the element in path (element 1st, then its parents)."
 		},
 		{
 			"id": "ApplyRule",

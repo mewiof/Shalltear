@@ -26,6 +26,23 @@ public unsafe partial class UIStyleSheet {
 		}
 	}
 
+	[System.Runtime.CompilerServices.SkipLocalsInit]
+	public void Parse(string source, out UIStyleSheetError[] outErrors) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("UIStyleSheet.Parse");
+		}
+		using UTF8Scratch sourceText = new(source, stackalloc byte[UTF8Scratch.STACK_BYTES]);
+		ulong* slots = stackalloc ulong[5];
+		slots[0] = Pointer;
+		slots[1] = (ulong)sourceText.Text.ptr;
+		slots[2] = (ulong)sourceText.Text.length;
+		int status = Bindings.table.uiStyleSheetParse2(slots, slots + 3);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UIStyleSheet.Parse");
+		}
+		outErrors = SlotValues.Natives(slots + 3, static (pointer, owned) => new UIStyleSheetError(pointer, owned), true, null);
+	}
+
 	public void Clear() {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("UIStyleSheet.Clear");
@@ -83,6 +100,24 @@ public unsafe partial class UIStyleSheet {
 			}
 			return SlotValues.Natives(slots + 1, static (pointer, owned) => new UIStyleRule(pointer, owned), false, this);
 		}
+	}
+
+	/// <summary>True when rule applies to the element in path (element 1st, then its parents).</summary>
+	public static bool Matches(UIStyleRule rule, ReadOnlySpan<UIStyleSelectorPart> path) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("UIStyleSheet.Matches");
+		}
+		ArgumentNullException.ThrowIfNull(rule);
+		using SlotList pathList = SlotList.OfNatives(path);
+		ulong* slots = stackalloc ulong[4];
+		slots[0] = rule.Pointer;
+		slots[1] = (ulong)pathList.Data;
+		slots[2] = (ulong)path.Length;
+		int status = Bindings.table.uiStyleSheetMatches(slots, slots + 3);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UIStyleSheet.Matches");
+		}
+		return slots[3] != 0;
 	}
 
 	public static void ApplyRule(UIStyle style, UIStyleRule rule, UIStyleVars? vars = null) {

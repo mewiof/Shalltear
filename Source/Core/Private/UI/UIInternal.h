@@ -352,6 +352,9 @@ namespace Shalltear::UI {
 		u32 root = 0;
 
 		StyleSheet styleSheet;
+		// indices into styleSheet's rules, stale until OnSheetChanged
+		Vector<u32> nestedRules{GetMemoryResource(MemTag::UI)};
+		Vector<u32> affectedRules{GetMemoryResource(MemTag::UI)};
 		StyleVars styleVars;
 
 		Vector<TextComponent> texts{GetMemoryResource(MemTag::UI)};
@@ -499,8 +502,18 @@ namespace Shalltear::UI {
 		void InvalidatePaintInkUpwards(u32 index);
 
 		void RecalcStyle(u32 index);
+		void RecalcState(u32 index);
 		void RecalcPointerState(u32 index);
 		void RecalcAllStyles();
+		void OnSheetChanged();
+		enum class IdentityChange : u8 {
+			Class,
+			Id,
+			Tag,
+			States,
+		};
+		void RestyleDescendants(u32 index, IdentityChange change, StringHash klass = {});
+		void RestyleTargets(u32 top, std::span<const u32> rules, bool withTop);
 		void DrainStyle(u32 index);
 		u8 ComposeStyle(u32 index);
 
@@ -513,7 +526,7 @@ namespace Shalltear::UI {
 		void FillInherited(u32 index);
 		u8 ResolveInherited(u32 index);
 		void PropagateInherited(u32 index);
-		u8 CurrentPseudo(const Element& element) const;
+		StyleSelectorPart IdentityOf(u32 index) const;
 
 		TextComponent& AcquireText(u32 elementIndex);
 		void ReleaseText(u32 elementIndex);

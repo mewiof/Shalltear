@@ -22,16 +22,16 @@
 			"patterns": [
 				{
 					"match": ",",
-					"name": "invalid.illegal.selector-list.slss"
+					"name": "punctuation.separator.list.slss"
 				},
 				{
-					"//": "CSS's child/adjacent/general-sibling combinators (none of which the parser models)",
-					"match": "[>+~]",
+					"match": ">",
+					"name": "keyword.operator.combinator.slss"
+				},
+				{
+					"//": "CSS's adjacent/general-sibling combinators (not in the parser)",
+					"match": "[+~]",
 					"name": "invalid.illegal.combinator.slss"
-				},
-				{
-					"match": "(?<=[A-Za-z0-9_*\\-\\]])[ \\t]+(?=[.#*A-Za-z])",
-					"name": "invalid.illegal.descendant-combinator.slss"
 				},
 				{
 					"match": ":(hover|active|focus|drop)\\b",

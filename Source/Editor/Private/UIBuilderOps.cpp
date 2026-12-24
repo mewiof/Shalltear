@@ -54,6 +54,23 @@ namespace Shalltear::UIBuilderOps {
 			return found;
 		}
 
+		bool BuildStylePath(const UIDocumentNode& from, const UIDocumentNode& node, Vector<UI::StyleSelectorPart>& out) {
+			bool found = &from == &node;
+			for (size_t i = 0; !found && i < from.children.size(); ++i) {
+				found = BuildStylePath(from.children[i], node, out);
+			}
+			if (found) {
+				UI::StyleSelectorPart part;
+				part.tag = StringHash(from.tag);
+				part.id = StringHash(from.id);
+				for (u8 i = 0; i < from.classCount; ++i) {
+					part.classes[i] = StringHash(from.classes[i]);
+				}
+				out.push_back(part);
+			}
+			return found;
+		}
+
 	} // anonymous namespace
 
 	bool OpenDocumentInBuilder(std::string_view virtualPath) {
@@ -187,7 +204,9 @@ namespace Shalltear::UIBuilderOps {
 			for (u32 rule = 0; rule < static_cast<u32>(rules.size()); ++rule) {
 				std::string_view selector = rules[rule].selector;
 				std::string_view pseudo;
-				if (size_t colon = selector.find(':'); colon != std::string_view::npos) {
+				const size_t lastPart = selector.find_last_of(" \t\r\n,>") + 1;
+				const size_t colon = selector.find(':', lastPart);
+				if (colon != std::string_view::npos && selector.find(',') == std::string_view::npos && selector.find_first_of(".#", colon) == std::string_view::npos) {
 					pseudo = selector.substr(colon);
 					selector = selector.substr(0, colon);
 				}
@@ -213,6 +232,10 @@ namespace Shalltear::UIBuilderOps {
 	void BuildMatchingSelectors(const UIDocumentAsset& document, const UIDocumentNode& node,
 								Vector<MatchingSelector>& out) {
 		out.clear();
+		Vector<UI::StyleSelectorPart> path{GetMemoryResource(MemTag::Editor)};
+		if (!BuildStylePath(document.root, node, path)) {
+			BuildStylePath(node, node, path);
+		}
 		Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Editor)};
 		for (const UIDocumentSheet& sheet : document.sheets) {
 			const StyleSheetAsset* asset = sheet.sheet.Get();
@@ -220,17 +243,11 @@ namespace Shalltear::UIBuilderOps {
 				continue;
 			}
 			UI::StyleSheet::SplitSource(asset->source, rules);
-			StringHash classes[UI::MAX_ELEMENT_CLASSES];
-			for (u8 i = 0; i < node.classCount; ++i) {
-				classes[i] = StringHash(node.classes[i]);
-			}
 			for (const UI::StyleRuleSource& rule : rules) {
-				EditorInternal::ParsedSelector parsed = EditorInternal::ParseSelectorText(rule.selector);
-				if (!EditorInternal::SelectorMatchesIdentity(parsed, StringHash(node.tag), StringHash(node.id),
-															 std::span<const StringHash>(classes, node.classCount))) {
-					continue;
+				const EditorInternal::SelectorMatch match = EditorInternal::MatchSelectors(rule.selector, path);
+				if (match.matches) {
+					out.push_back(MatchingSelector{sheet.src, rule.selector, match.specificity});
 				}
-				out.push_back(MatchingSelector{sheet.src, rule.selector, parsed.specificity});
 			}
 		}
 		std::stable_sort(out.begin(), out.end(), [](const MatchingSelector& a, const MatchingSelector& b) {

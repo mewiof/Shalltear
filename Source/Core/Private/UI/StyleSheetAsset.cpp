@@ -19,9 +19,8 @@ namespace Shalltear {
 	namespace {
 
 		constexpr std::string_view StarterSheet =
-			"/* Shalltear style document. Selectors are simple (one tag, one .class,\n"
-			"   one #id, one :pseudo + compounds of those).\n"
-			"   Descendant combinators/selector lists are NOT supported.. for now */\n"
+			"/* Shalltear style document. Selectors are tag, .class, #id, :hover/:active/:focus/:drop\n"
+			"   + compounds (.a.b), descendants (.a .b), children (.a > .b), lists (.a, .b) */\n"
 			".example {\n"
 			"\tpadding: 8px;\n"
 			"}\n";
@@ -85,7 +84,18 @@ namespace Shalltear {
 		source.clear();
 
 		UI::StyleSheet sheet;
-		sheet.Parse(text);
+		Vector<UI::StyleSheetError> errors{GetMemoryResource(MemTag::Asset)};
+		sheet.Parse(text, &errors);
+		if (!errors.empty()) {
+			str what = "'";
+			what.append(errors[0].selector).append("' on line ").append(std::to_string(errors[0].line));
+			what.append(" isn't supported (").append(errors[0].reason).append(")");
+			if (errors.size() > 1) {
+				what.append(" + ").append(std::to_string(errors.size() - 1)).append(" more");
+			}
+			error = Refuse(what);
+			return false;
+		}
 		if (sheet.GetRules().empty()) {
 			error = Refuse("parsed no rules (a style document needs at least one 'selector { ... }' block)");
 			return false;

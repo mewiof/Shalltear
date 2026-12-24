@@ -342,6 +342,21 @@ public unsafe partial class UIContext {
 		return NativeObject.Wrap(slots[2], false, static (pointer, owned) => new UIStyle(pointer, owned), this)!;
 	}
 
+	public void GetStylePath(in UIElementHandle handle, out UIStyleSelectorPart[] outValue) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("UIContext.GetStylePath");
+		}
+		UIElementHandle handleCopy = handle;
+		ulong* slots = stackalloc ulong[4];
+		slots[0] = Pointer;
+		slots[1] = (ulong)&handleCopy;
+		int status = Bindings.table.uiContextGetStylePath(slots, slots + 2);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UIContext.GetStylePath");
+		}
+		outValue = SlotValues.Natives(slots + 2, static (pointer, owned) => new UIStyleSelectorPart(pointer, owned), true, null);
+	}
+
 	[System.Runtime.CompilerServices.SkipLocalsInit]
 	public void SetStyleVar(in StringHash name, string valueValue) {
 		if (Bridge.OffMainThread) {

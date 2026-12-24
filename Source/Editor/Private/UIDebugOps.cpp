@@ -78,22 +78,6 @@ namespace Shalltear::UIDebugOps {
 			return count;
 		}
 
-		u8 CurrentPseudo(const UI::Element& element) {
-			if (HasFlag(element.flags, UI::ElementFlags::DropHover)) {
-				return UI::PSEUDO_DROP;
-			}
-			if (HasFlag(element.flags, UI::ElementFlags::Focused)) {
-				return UI::PSEUDO_FOCUS;
-			}
-			if (HasFlag(element.flags, UI::ElementFlags::Pressed)) {
-				return UI::PSEUDO_ACTIVE;
-			}
-			if (HasFlag(element.flags, UI::ElementFlags::Hovered)) {
-				return UI::PSEUDO_HOVER;
-			}
-			return UI::PSEUDO_NONE;
-		}
-
 		bool CarriesMarker(const UI::Context& context, UI::ElementHandle element) {
 			return context.HasClass(element, StringHash(MarkerClass));
 		}
@@ -170,21 +154,13 @@ namespace Shalltear::UIDebugOps {
 		Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Editor)};
 		UI::StyleSheet::SplitSource(_sheets.back().source, rules);
 		for (const UI::StyleRuleSource& rule : rules) {
-			std::string_view selector = rule.selector;
-			if (size_t colon = selector.find(':'); colon != std::string_view::npos) {
-				selector = selector.substr(0, colon);
-			}
-			size_t cursor = 0;
-			while (cursor < selector.size()) {
-				size_t next = selector.find_first_of(".#", cursor + 1);
-				std::string_view part = selector.substr(cursor, next == std::string_view::npos ? next : next - cursor);
-				if (!part.empty() && part != "*") {
-					Add(part[0] == '.' || part[0] == '#' ? part.substr(1) : part);
+			const std::string_view selector = rule.selector;
+			for (size_t cursor = 0; cursor < selector.size();) {
+				const size_t end = std::min(selector.find_first_of(" \t\r\n,>.#:*/", cursor), selector.size());
+				if (cursor == 0 || selector[cursor - 1] != ':') {
+					Add(selector.substr(cursor, end - cursor));
 				}
-				if (next == std::string_view::npos) {
-					break;
-				}
-				cursor = next;
+				cursor = end + 1;
 			}
 			for (const UI::StyleDeclarationSource& declaration : rule.declarations) {
 				Add(declaration.name);
@@ -964,13 +940,11 @@ namespace Shalltear::UIDebugOps {
 	void BuildMatches(const UI::Context& context, UI::ElementHandle element, const NameDictionary& names,
 					  Vector<Match>& out) {
 		out.clear();
-		const UI::Element* pod = context.GetElement(element);
-		if (!pod) {
+		Vector<UI::StyleSelectorPart> path{GetMemoryResource(MemTag::Editor)};
+		context.GetStylePath(element, path);
+		if (path.empty()) {
 			return;
 		}
-		StringHash classes[UI::MAX_ELEMENT_CLASSES];
-		u32 classCount = ClassesOf(*pod, classes);
-		u8 pseudo = CurrentPseudo(*pod);
 
 		Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Editor)};
 		for (const NameDictionary::Sheet& sheet : names.GetSheets()) {
@@ -980,13 +954,11 @@ namespace Shalltear::UIDebugOps {
 			UI::StyleSheet::SplitSource(sheet.source, rules);
 			for (u32 index = 0; index < static_cast<u32>(rules.size()); ++index) {
 				const UI::StyleRuleSource& rule = rules[index];
-				EditorInternal::ParsedSelector parsed = EditorInternal::ParseSelectorText(rule.selector);
-				if (!EditorInternal::SelectorMatchesIdentity(parsed, pod->typeTag, pod->id,
-															 std::span<const StringHash>(classes, classCount))) {
-					continue;
+				const EditorInternal::SelectorMatch match = EditorInternal::MatchSelectors(rule.selector, path);
+				if (match.matches) {
+					out.push_back(Match{std::string_view(sheet.name), rule.selector, rule.body, index, match.specificity,
+										match.pseudoStates, match.applies});
 				}
-				out.push_back(Match{std::string_view(sheet.name), rule.selector, rule.body, index, parsed.specificity,
-									parsed.pseudo, parsed.pseudo == UI::PSEUDO_NONE || parsed.pseudo == pseudo});
 			}
 		}
 		std::stable_sort(out.begin(), out.end(), [](const Match& a, const Match& b) {

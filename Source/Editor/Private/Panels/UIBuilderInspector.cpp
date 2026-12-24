@@ -9,6 +9,7 @@
 #include "Shalltear/Editor/UIDocumentOps.h"
 #include "Shalltear/Editor/UndoSystem.h"
 
+#include "StyleSelectorMatch.h"
 #include "UIBuilderChrome.h"
 #include "UIBuilderCommands.h"
 
@@ -167,7 +168,7 @@ namespace Shalltear {
 			LabeledRow(context, parent, "", "no rule reaches this element", font);
 		}
 		for (const UIBuilderOps::MatchingSelector& match : matching) {
-			UI::ElementHandle row = LabeledRow(context, parent, match.selector, match.sheet, font);
+			UI::ElementHandle row = LabeledRow(context, parent, EditorInternal::SelectorLabel(match.selector), match.sheet, font);
 			context.SetTooltip(row, str("specificity ") + std::to_string(match.specificity) +
 										". Rules apply in this order, last one wins");
 		}
@@ -185,7 +186,7 @@ namespace Shalltear {
 			SectionTitle(context, parent, "selector no longer in this sheet", font);
 			return;
 		}
-		SectionTitle(context, parent, rules[_selectedRule].selector, font);
+		SectionTitle(context, parent, EditorInternal::SelectorLabel(rules[_selectedRule].selector), font);
 		const UIDocumentAsset* document = _document.Get();
 		LabeledRow(context, parent, "sheet",
 				   document && _selectedSheet < document->sheets.size() ? document->sheets[_selectedSheet].src : "", font);
@@ -385,7 +386,7 @@ namespace Shalltear {
 			return;
 		}
 
-		str base = node->id.empty() ? node->tag : node->id;
+		str base = EditorInternal::IsClassName(node->id) ? node->id : node->tag;
 		Vector<UI::StyleRuleSource> rules{GetMemoryResource(MemTag::Editor)};
 		UI::StyleSheet::SplitSource(sheet->source, rules);
 		auto taken = [&rules](std::string_view selector) {

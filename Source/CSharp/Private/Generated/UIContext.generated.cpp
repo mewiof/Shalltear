@@ -250,6 +250,18 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t UIContextGetStylePath(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::Context* const self = reinterpret_cast<::Shalltear::UI::Context*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::UI::ElementHandle handle = Slots::Struct<::Shalltear::UI::ElementHandle>(arguments[1]);
+				::Shalltear::Vector<::Shalltear::UI::StyleSelectorPart> outValue{};
+				self->GetStylePath(handle, outValue);
+				Slots::KeepBoxes<::Shalltear::UI::StyleSelectorPart>(results, outValue);
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UIContextSetStyleVar(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::UI::Context* const self = reinterpret_cast<::Shalltear::UI::Context*>(static_cast<uintptr_t>(arguments[0]));
@@ -1177,6 +1189,7 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.uiContextSetStyle = &UIContextSetStyle;
 		table.uiContextGetStyle = &UIContextGetStyle;
 		table.uiContextGetComputedStyle = &UIContextGetComputedStyle;
+		table.uiContextGetStylePath = &UIContextGetStylePath;
 		table.uiContextSetStyleVar = &UIContextSetStyleVar;
 		table.uiContextSetStyleVars = &UIContextSetStyleVars;
 		table.uiContextSetStyleFont = &UIContextSetStyleFont;

@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xc2f3a5d8694ac4c0ull
-#define SLT_BINDINGS_INPUT_DIGEST 0xcdd1b8ec090c4e91ull
+#define SLT_BRIDGE_LAYOUT_HASH 0x906b3376296fa081ull
+#define SLT_BINDINGS_INPUT_DIGEST 0xa9592e68926022a3ull
 
 typedef struct SltString SltString;
 
@@ -3102,6 +3102,7 @@ typedef struct SltBindings {
 	int32_t (*uiContextSetStyle)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiContextGetStyle)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiContextGetComputedStyle)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiContextGetStylePath)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiContextSetStyleVar)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiContextSetStyleVars)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiContextSetStyleFont)(const uint64_t* arguments, uint64_t* results);
@@ -3660,6 +3661,10 @@ typedef struct SltBindings {
 	int32_t (*uiSlotsUIStyleDeclarationSourceNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSlotsUIStyleRuleDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSlotsUIStyleRuleNew)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSlotsUIStyleSelectorPartDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSlotsUIStyleSelectorPartNew)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSlotsUIStyleSheetErrorDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSlotsUIStyleSheetErrorNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSlotsUIIconQueryDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSlotsUIIconQueryNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSlotsUIContextDescDelete)(const uint64_t* arguments, uint64_t* results);
@@ -3789,14 +3794,10 @@ typedef struct SltBindings {
 	int32_t (*uiStylePropertySetValue)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStylePropertyGetHasVar)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStylePropertySetHasVar)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleGetTargetTag)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleSetTargetTag)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleGetTargetClass)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleSetTargetClass)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleGetTargetId)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleSetTargetId)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleGetPseudoState)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*uiStyleRuleSetPseudoState)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleRuleGetTarget)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleRuleSetTarget)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleRuleGetAncestors)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleRuleSetAncestors)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleRuleGetSpecificity)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleRuleSetSpecificity)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleRuleGetProperties)(const uint64_t* arguments, uint64_t* results);
@@ -3807,12 +3808,30 @@ typedef struct SltBindings {
 	int32_t (*uiStyleRuleSourceSetBody)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleRuleSourceGetDeclarations)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleRuleSourceSetDeclarations)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartGetTag)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartSetTag)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartGetId)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartSetId)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartGetClasses)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartSetClasses)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartGetPseudoStates)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartSetPseudoStates)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartGetIsParent)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSelectorPartSetIsParent)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetParse)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetParse2)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetClear)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetSplitSource)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetSplitDeclarations)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetGetRules)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetMatches)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleSheetApplyRule)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorGetLine)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorSetLine)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorGetSelector)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorSetSelector)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorGetReason)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiStyleSheetErrorSetReason)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleVarDescGetName)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleVarDescSetName)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiStyleVarDescGetValue)(const uint64_t* arguments, uint64_t* results);

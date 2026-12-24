@@ -76,7 +76,6 @@ namespace Shalltear::UI::Widgets {
 .slt-tree-row:active { background-color: var(--slt-row-active); }
 .slt-tree-row:drop { background-color: var(--slt-drop); }
 .slt-selected { background-color: var(--slt-selected); }
-.slt-tree-row.slt-selected:active { background-color: var(--slt-selected-active); }
 .slt-tree-arrow { width: var(--slt-tree-gutter); flex-shrink: 0; text-align: center; text-align-vertical: center; cursor: hand; }
 .slt-tree-arrow:active { background-color: var(--slt-row-active); border-radius: var(--slt-radius-sm); }
 .slt-tree-indent { flex-shrink: 0; align-self: stretch; }
@@ -90,6 +89,7 @@ namespace Shalltear::UI::Widgets {
 .slt-menu-check { width: var(--slt-menu-check-gutter); flex-shrink: 0; justify-content: center; align-items: center; }
 .slt-menu-item:hover { background-color: var(--slt-accent-hover); }
 .slt-menu-item:active { background-color: var(--slt-accent-active); }
+.slt-selected:active { background-color: var(--slt-selected-active); }
 .slt-menu-separator { height: 1; width: 100%; flex-shrink: 0; background-color: var(--slt-edge-dark); margin: 3 0 3 0; box-shadow: 0 1 0 var(--slt-edge-light); }
 .slt-separator { height: 1; width: 100%; flex-shrink: 0; background-color: var(--slt-edge-dark); margin: 8 0 8 0; box-shadow: 0 1 0 var(--slt-edge-light); }
 .slt-separator-vertical { width: 1; align-self: stretch; flex-shrink: 0; background-color: var(--slt-edge-dark); margin: 0 4 0 4; box-shadow: 1 0 0 var(--slt-edge-light); }

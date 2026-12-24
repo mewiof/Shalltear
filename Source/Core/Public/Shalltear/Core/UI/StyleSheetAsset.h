@@ -58,7 +58,7 @@ namespace Shalltear {
 		Asset* Import(const Path& sourcePath) override;
 
 		// bump after changing cooked format
-		u32 GetImporterVersion() const override { return 3; }
+		u32 GetImporterVersion() const override { return 4; }
 
 		bool CanCreateAsset() const override { return true; }
 		std::string_view GetCreateMenuLabel() const override { return "UI/Style Sheet"; }

@@ -187,6 +187,8 @@ namespace Shalltear::UI {
 		void SetStyle(ElementHandle handle, const Style& style);
 		const Style& GetStyle(ElementHandle handle) const;
 		const Style& GetComputedStyle(ElementHandle handle) const;
+		// for StyleSheet::Matches
+		void GetStylePath(ElementHandle handle, Vector<StyleSelectorPart>& out) const;
 
 		void SetStyleVar(StringHash name, std::string_view value);
 		void SetStyleVars(std::span<const StyleVarDesc> descs);

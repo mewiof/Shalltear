@@ -22,6 +22,7 @@
 #include "Shalltear/Editor/UndoSystem.h"
 
 #include "PanelHeader.h"
+#include "StyleSelectorMatch.h"
 #include "UIBuilderChrome.h"
 #include "UIBuilderCommands.h"
 
@@ -898,8 +899,7 @@ namespace Shalltear {
 		} else if (_selected != UIBuilderOps::INVALID_NODE && !UIBuilderOps::NodeAt(*document, _selected)) {
 			SelectNode(UIBuilderOps::INVALID_NODE);
 		}
-		_status = _documentPath.empty() ? str(NoDocumentText) : _documentPath;
-		SetStatus(*context, _status);
+		ResetStatus(*context);
 		RepopulatePreview();
 		RebuildPanes(*context);
 		_undoDepth = UndoSystem::GetUndoDepth();
@@ -917,6 +917,7 @@ namespace Shalltear {
 		if (UI::Context* preview = UISystem::GetSurfaceContext(_surface)) {
 			preview->ClearStyleSheets();
 		}
+		ResetStatus(*context);
 		RepopulatePreview();
 		RebuildPanes(*context);
 		_undoDepth = UndoSystem::GetUndoDepth();
@@ -949,6 +950,13 @@ namespace Shalltear {
 			selector.remove_suffix(1);
 		}
 		if (!document || selector.empty()) {
+			return;
+		}
+		if (const str error = EditorInternal::GetSelectorError(selector); !error.empty()) {
+			if (UI::Context* context = GetPanelContext()) {
+				_status = str("'") + str(selector) + "' isn't supported (" + error + ")";
+				SetStatus(*context, _status);
+			}
 			return;
 		}
 		if (document->sheets.empty()) {
@@ -1320,7 +1328,7 @@ namespace Shalltear {
 			desc.id = isSheet ? SheetRowId(row.sheet) : RuleRowId(row.sheet, row.rule);
 			desc.selectable = !isSheet;
 			desc.depth = isSheet ? 0u : 1u;
-			desc.label = str{isSheet ? row.path : row.selector};
+			desc.label = isSheet ? str(row.path) : EditorInternal::SelectorLabel(row.selector);
 			desc.onDecorate = [isSheet, font, pseudo = str(row.pseudo)](
 								  UI::Context& rowContext, const UI::Widgets::TreeRowParts& parts) {
 				EditorIcons::SetRowGutter(rowContext, parts, false, false, TextDim(),
@@ -1777,6 +1785,11 @@ namespace Shalltear {
 		if (context.IsAlive(_statusLabel)) {
 			context.SetTextString(_statusLabel, text);
 		}
+	}
+
+	void UIBuilderPanel::ResetStatus(UI::Context& context) {
+		_status = _documentPath.empty() ? str(NoDocumentText) : _documentPath;
+		SetStatus(context, _status);
 	}
 
 	EditorIcons::Icon UIBuilderPanel::GetTabIcon() const {

@@ -309,7 +309,7 @@ namespace Shalltear::UI {
 				EndSharedText();
 			}
 			E(previous).flags &= ~ElementFlags::Focused;
-			RecalcStyle(previous);
+			RecalcState(previous);
 			if (E(previous).textInputIndex != INVALID_UI_INDEX) {
 				E(previous).scrollOffset.x = 0.0f;
 			}
@@ -320,7 +320,7 @@ namespace Shalltear::UI {
 		}
 		if (index != INVALID_UI_INDEX) {
 			E(index).flags |= ElementFlags::Focused;
-			RecalcStyle(index);
+			RecalcState(index);
 
 			if (E(index).textInputIndex != INVALID_UI_INDEX) {
 				TextInputState* input = GetTextInput(index);

@@ -5,6 +5,7 @@
 #include "Shalltear/Core/Handle.h"
 #include "Shalltear/Core/StringHash.h"
 #include "Shalltear/Core/Types.h"
+#include "Shalltear/Core/UI/Element.h"
 #include "Shalltear/Core/UI/UITypes.h"
 #include "Shalltear/Core/Window/Window.h"
 
@@ -234,11 +235,12 @@ namespace Shalltear::UI {
 		void ExpandInto(std::string_view value, char* buffer, size_t capacity, size_t& length, bool& overflow, u32 depth) const;
 	};
 
+	// bits, highest true one = state shown
 	inline constexpr u8 PSEUDO_NONE = 0;
-	inline constexpr u8 PSEUDO_HOVER = 1;
-	inline constexpr u8 PSEUDO_ACTIVE = 2;
-	inline constexpr u8 PSEUDO_FOCUS = 3;
-	inline constexpr u8 PSEUDO_DROP = 4;
+	inline constexpr u8 PSEUDO_HOVER = 1 << 0;
+	inline constexpr u8 PSEUDO_ACTIVE = 1 << 1;
+	inline constexpr u8 PSEUDO_FOCUS = 1 << 2;
+	inline constexpr u8 PSEUDO_DROP = 1 << 3;
 
 	struct StyleProperty {
 		StringHash name;
@@ -246,12 +248,19 @@ namespace Shalltear::UI {
 		bool hasVar = false;
 	};
 
-	// simple selectors only (no descendant combinators)
+	struct StyleSelectorPart {
+		StringHash tag;
+		StringHash id;
+		StringHash classes[MAX_ELEMENT_CLASSES]{};
+		u8 pseudoStates = PSEUDO_NONE;
+		// followed by '>' (else any ancestor)
+		bool isParent = false;
+	};
+
 	struct StyleRule {
-		StringHash targetTag;
-		StringHash targetClass;
-		StringHash targetId;
-		u8 pseudoState = PSEUDO_NONE;
+		StyleSelectorPart target;
+		// as written, nearest last
+		Vector<StyleSelectorPart> ancestors{GetMemoryResource(MemTag::UI)};
 		i32 specificity = 0;
 
 		Vector<StyleProperty> properties{GetMemoryResource(MemTag::UI)};
@@ -269,9 +278,16 @@ namespace Shalltear::UI {
 		Vector<StyleDeclarationSource> declarations{GetMemoryResource(MemTag::UI)};
 	};
 
+	struct StyleSheetError {
+		u32 line = 0;
+		str selector;
+		str reason;
+	};
+
 	class SHALLTEAR_CORE_API StyleSheet {
 	public:
-		void Parse(std::string_view source);
+		// rule skipped when a selector isn't supported
+		void Parse(std::string_view source, Vector<StyleSheetError>* outErrors = nullptr);
 		void Clear();
 
 		static void SplitSource(std::string_view source, Vector<StyleRuleSource>& out);
@@ -279,6 +295,8 @@ namespace Shalltear::UI {
 
 		[[nodiscard]] const Vector<StyleRule>& GetRules() const { return _rules; }
 
+		// path[0] = element, then its parents
+		[[nodiscard]] static bool Matches(const StyleRule& rule, std::span<const StyleSelectorPart> path);
 		static void ApplyRule(Style& style, const StyleRule& rule, const StyleVars* vars = nullptr);
 	private:
 		Vector<StyleRule> _rules{GetMemoryResource(MemTag::UI)};

@@ -378,8 +378,8 @@ namespace Shalltear::CSharpImpl::Generated {
 	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_NONE) == 0ull);
 	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_HOVER) == 1ull);
 	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_ACTIVE) == 2ull);
-	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_FOCUS) == 3ull);
-	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_DROP) == 4ull);
+	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_FOCUS) == 4ull);
+	static_assert(static_cast<uint64_t>(::Shalltear::UI::PSEUDO_DROP) == 8ull);
 	static_assert(static_cast<uint64_t>(::Shalltear::UI::INVALID_UI_INDEX) == 4294967295ull);
 	static_assert(static_cast<uint64_t>(::Shalltear::UI::MAX_ICON_SLOTS) == 4ull);
 	static_assert(static_cast<float>(::Shalltear::UI::MAX_ICON_PX) == 0x1.0000000000000p+9f);
@@ -920,6 +920,40 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t UISlotsUIStyleSelectorPartDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::StyleSelectorPart* const target = reinterpret_cast<::Shalltear::UI::StyleSelectorPart*>(static_cast<uintptr_t>(arguments[0]));
+				Slots::ForgetFields(target), delete target;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t UISlotsUIStyleSelectorPartNew([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				results[0] = Slots::Pointer<::Shalltear::UI::StyleSelectorPart>(new ::Shalltear::UI::StyleSelectorPart());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t UISlotsUIStyleSheetErrorDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::StyleSheetError* const target = reinterpret_cast<::Shalltear::UI::StyleSheetError*>(static_cast<uintptr_t>(arguments[0]));
+				Slots::ForgetFields(target), delete target;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t UISlotsUIStyleSheetErrorNew([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				results[0] = Slots::Pointer<::Shalltear::UI::StyleSheetError>(new ::Shalltear::UI::StyleSheetError());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UISlotsUIIconQueryDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::UI::IconQuery* const target = reinterpret_cast<::Shalltear::UI::IconQuery*>(static_cast<uintptr_t>(arguments[0]));
@@ -1051,6 +1085,10 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.uiSlotsUIStyleDeclarationSourceNew = &UISlotsUIStyleDeclarationSourceNew;
 		table.uiSlotsUIStyleRuleDelete = &UISlotsUIStyleRuleDelete;
 		table.uiSlotsUIStyleRuleNew = &UISlotsUIStyleRuleNew;
+		table.uiSlotsUIStyleSelectorPartDelete = &UISlotsUIStyleSelectorPartDelete;
+		table.uiSlotsUIStyleSelectorPartNew = &UISlotsUIStyleSelectorPartNew;
+		table.uiSlotsUIStyleSheetErrorDelete = &UISlotsUIStyleSheetErrorDelete;
+		table.uiSlotsUIStyleSheetErrorNew = &UISlotsUIStyleSheetErrorNew;
 		table.uiSlotsUIIconQueryDelete = &UISlotsUIIconQueryDelete;
 		table.uiSlotsUIIconQueryNew = &UISlotsUIIconQueryNew;
 		table.uiSlotsUIContextDescDelete = &UISlotsUIContextDescDelete;

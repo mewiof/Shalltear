@@ -111,6 +111,7 @@ namespace Shalltear {
 		void SyncSurfaceSize(UI::Context& context);
 		void ReleaseSurface();
 		void SetStatus(UI::Context& context, std::string_view text);
+		void ResetStatus(UI::Context& context);
 		void SyncNameChip(UI::Context& context);
 		f32 EffectiveZoom(const UI::Rect& viewport) const;
 		UIBuilderOps::CanvasView CurrentView(const UI::Rect& viewport) const;

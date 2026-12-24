@@ -1,3 +1,4 @@
+#include "UI/StyleMatch.h"
 #include "UI/UIInternal.h"
 
 #include "Shalltear/Core/Math/Color.h"
@@ -138,7 +139,8 @@ namespace Shalltear::UI {
 		std::string_view Trim(std::string_view text) {
 			size_t begin = text.find_first_not_of(" \t\r\n");
 			if (begin == std::string_view::npos) {
-				return {};
+				// {} has null data(), hell of a crash for empty selectors
+				return text.substr(0, 0);
 			}
 			size_t end = text.find_last_not_of(" \t\r\n");
 			return text.substr(begin, end - begin + 1);
@@ -923,17 +925,20 @@ namespace Shalltear::UI {
 			return false;
 		}
 
+		bool SkipComment(const char*& p, const char* end) {
+			if (end - p < 2 || p[0] != '/' || p[1] != '*') {
+				return false;
+			}
+			const size_t close = std::string_view(p + 2, static_cast<size_t>(end - p - 2)).find("*/");
+			p = close == std::string_view::npos ? end : p + close + 4;
+			return true;
+		}
+
 		void SkipTrivia(const char*& p, const char* end) {
 			while (p < end) {
 				if (std::isspace(static_cast<unsigned char>(*p))) {
 					++p;
-				} else if (*p == '/' && p + 1 < end && p[1] == '*') {
-					p += 2;
-					while (p < end && !(*p == '*' && p + 1 < end && p[1] == '/')) {
-						++p;
-					}
-					p = std::min(p + 2, end);
-				} else {
+				} else if (!SkipComment(p, end)) {
 					break;
 				}
 			}
@@ -990,7 +995,9 @@ namespace Shalltear::UI {
 				}
 				const char* selectorStart = p;
 				while (p < end && *p != '{') {
-					++p;
+					if (!SkipComment(p, end)) {
+						++p;
+					}
 				}
 				if (p >= end) {
 					return;
@@ -1001,43 +1008,127 @@ namespace Shalltear::UI {
 			}
 		}
 
-		StyleRule RuleFromSelector(std::string_view selector) {
-			StyleRule rule;
-			size_t cursor = 0;
-			while (cursor < selector.size()) {
-				size_t next = selector.find_first_of(".#:", cursor + 1);
-				if (next == std::string_view::npos) {
-					next = selector.size();
+		u8 PseudoStateNamed(std::string_view name) {
+			if (name == "hover") {
+				return PSEUDO_HOVER;
+			}
+			if (name == "active") {
+				return PSEUDO_ACTIVE;
+			}
+			if (name == "focus") {
+				return PSEUDO_FOCUS;
+			}
+			return name == "drop" ? PSEUDO_DROP : PSEUDO_NONE;
+		}
+
+		struct SelectorReader {
+			const char* p;
+			const char* end;
+			str reason;
+
+			bool Refuse(std::string_view why, std::string_view name = {}, std::string_view more = {}) {
+				reason.assign(why).append(name).append(more);
+				return false;
+			}
+
+			bool RefuseNext() {
+				return p < end ? Refuse("unexpected '", {p, 1}, "'") : Refuse("unexpected end");
+			}
+
+			std::string_view TakeName() {
+				const char* const start = p;
+				while (p < end && (std::isalnum(static_cast<unsigned char>(*p)) || *p == '_' || *p == '-' || static_cast<unsigned char>(*p) >= 0x80)) {
+					++p;
 				}
-				std::string_view part = Trim(selector.substr(cursor, next - cursor));
-				if (!part.empty()) {
-					if (part[0] == '.') {
-						rule.targetClass = StringHash(part.substr(1));
-						rule.specificity += 10;
-					} else if (part[0] == '#') {
-						rule.targetId = StringHash(part.substr(1));
-						rule.specificity += 100;
-					} else if (part[0] == ':') {
-						std::string_view pseudo = part.substr(1);
-						if (pseudo == "hover") {
-							rule.pseudoState = PSEUDO_HOVER;
-						} else if (pseudo == "active") {
-							rule.pseudoState = PSEUDO_ACTIVE;
-						} else if (pseudo == "focus") {
-							rule.pseudoState = PSEUDO_FOCUS;
-						} else if (pseudo == "drop") {
-							rule.pseudoState = PSEUDO_DROP;
+				return {start, static_cast<size_t>(p - start)};
+			}
+
+			bool ReadPart(StyleSelectorPart& part, i32& specificity) {
+				const char* const start = p;
+				if (p < end && *p == '*') {
+					++p;
+				} else if (const std::string_view tag = TakeName(); !tag.empty()) {
+					part.tag = StringHash(tag);
+					specificity += 1;
+				}
+				for (;;) {
+					while (SkipComment(p, end)) {
+					}
+					if (p >= end || (*p != '.' && *p != '#' && *p != ':')) {
+						return p != start || RefuseNext();
+					}
+					const char kind = *p++;
+					const std::string_view name = TakeName();
+					if (name.empty()) {
+						return RefuseNext();
+					}
+					const StringHash hash(name);
+					if (kind == '#') {
+						if (part.id != StringHash{} && part.id != hash) {
+							return Refuse("2 ids");
 						}
-						rule.specificity += 10;
-					} else if (part == "*") {
-					} else {
-						rule.targetTag = StringHash(part);
-						rule.specificity += 1;
+						part.id = hash;
+						specificity += 100;
+						continue;
+					}
+					specificity += 10;
+					if (kind == ':') {
+						const u8 state = PseudoStateNamed(name);
+						if (state == PSEUDO_NONE) {
+							return Refuse("unknown pseudo-class ':", name, "', use :hover/:active/:focus/:drop");
+						}
+						part.pseudoStates |= state;
+					} else if (!HasClass(part, hash)) {
+						StringHash* const slot = std::find(std::begin(part.classes), std::end(part.classes), StringHash{});
+						if (slot == std::end(part.classes)) {
+							return Refuse("more than ", std::to_string(MAX_ELEMENT_CLASSES), " classes");
+						}
+						*slot = hash;
 					}
 				}
-				cursor = next;
 			}
-			return rule;
+
+			bool ReadSelector(StyleRule& rule) {
+				SkipTrivia(p, end);
+				if (p >= end || *p == ',') {
+					return Refuse("empty selector");
+				}
+				while (ReadPart(rule.target, rule.specificity)) {
+					const char* const partEnd = p;
+					SkipTrivia(p, end);
+					if (p >= end || *p == ',') {
+						return true;
+					}
+					if (*p == '>') {
+						rule.target.isParent = true;
+						++p;
+						SkipTrivia(p, end);
+					} else if (p == partEnd) {
+						return RefuseNext();
+					}
+					rule.ancestors.push_back(rule.target);
+					rule.target = StyleSelectorPart{};
+				}
+				return false;
+			}
+		};
+
+		bool ReadSelectorList(std::string_view text, Vector<StyleRule>& out, StyleSheetError& error, const char*& errorAt) {
+			SelectorReader reader{text.data(), text.data() + text.size(), {}};
+			do {
+				const size_t start = static_cast<size_t>(reader.p - text.data());
+				StyleRule rule;
+				if (!reader.ReadSelector(rule)) {
+					const size_t stop = text.find(',', static_cast<size_t>(reader.p - text.data()));
+					const std::string_view failed = Trim(text.substr(start, stop - start));
+					error.selector = str(failed.empty() ? text : failed);
+					error.reason = std::move(reader.reason);
+					errorAt = failed.empty() ? text.data() : failed.data();
+					return false;
+				}
+				out.push_back(std::move(rule));
+			} while (reader.p < reader.end && *reader.p++ == ',');
+			return true;
 		}
 
 	} // anonymous namespace
@@ -1258,22 +1349,47 @@ namespace Shalltear::UI {
 		_rules.clear();
 	}
 
-	void StyleSheet::Parse(std::string_view source) {
-		ScanSheet(source, [this](std::string_view selector, const char*& p, const char* end) {
-			StyleRule rule = RuleFromSelector(selector);
-			ScanDeclarations(p, end, [&rule](std::string_view name, std::string_view value, std::string_view) {
-				StyleProperty property;
-				property.name = StringHash(name);
-				property.value = str(value);
-				property.hasVar = value.find(VarPrefix) != std::string_view::npos;
-				rule.properties.push_back(std::move(property));
-			});
-			_rules.push_back(std::move(rule));
+	void StyleSheet::Parse(std::string_view source, Vector<StyleSheetError>* outErrors) {
+		ScanSheet(source, [this, source, outErrors](std::string_view selector, const char*& p, const char* end) {
+			const size_t first = _rules.size();
+			StyleSheetError error;
+			const char* errorAt = nullptr;
+			if (!ReadSelectorList(selector, _rules, error, errorAt)) {
+				while (_rules.size() > first) {
+					_rules.pop_back();
+				}
+				if (outErrors) {
+					error.line = 1 + static_cast<u32>(std::count(source.data(), errorAt, '\n'));
+					outErrors->push_back(std::move(error));
+				}
+			}
+			const char* const body = p;
+			size_t rule = first;
+			do {
+				p = body;
+				ScanDeclarations(p, end, [this, rule](std::string_view name, std::string_view value, std::string_view) {
+					if (rule < _rules.size()) {
+						StyleProperty property;
+						property.name = StringHash(name);
+						property.value = str(value);
+						property.hasVar = value.find(VarPrefix) != std::string_view::npos;
+						_rules[rule].properties.push_back(std::move(property));
+					}
+				});
+			} while (++rule < _rules.size());
 		});
 
-		std::stable_sort(_rules.begin(), _rules.end(), [](const StyleRule& a, const StyleRule& b) {
-			return a.specificity < b.specificity;
-		});
+		Vector<u64> order{GetMemoryResource(MemTag::UI)};
+		for (size_t i = 0; i < _rules.size(); ++i) {
+			order.push_back(static_cast<u64>(_rules[i].specificity) << 32 | i);
+		}
+		std::sort(order.begin(), order.end());
+		Vector<StyleRule> sorted(_rules.get_allocator());
+		sorted.reserve(_rules.size());
+		for (const u64 key : order) {
+			sorted.push_back(std::move(_rules[static_cast<u32>(key)]));
+		}
+		_rules.swap(sorted);
 	}
 
 	void StyleSheet::SplitSource(std::string_view source, Vector<StyleRuleSource>& out) {

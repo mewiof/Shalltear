@@ -1,3 +1,4 @@
+#include "UI/StyleMatch.h"
 #include "UI/UIInternal.h"
 
 #include "Shalltear/Core/Graphics/SpriteAsset.h"
@@ -398,11 +399,11 @@ namespace Shalltear::UI {
 		dragTarget = index;
 		if (previous != INVALID_UI_INDEX) {
 			E(previous).flags &= ~ElementFlags::DropHover;
-			RecalcStyle(previous);
+			RecalcState(previous);
 		}
 		if (index != INVALID_UI_INDEX) {
 			E(index).flags |= ElementFlags::DropHover;
-			RecalcStyle(index);
+			RecalcState(index);
 		}
 	}
 
@@ -604,26 +605,24 @@ namespace Shalltear::UI {
 		return true;
 	}
 
-	u8 ContextImpl::CurrentPseudo(const Element& element) const {
-		if (HasFlag(element.flags, ElementFlags::DropHover)) {
-			return PSEUDO_DROP;
-		}
-		if (HasFlag(element.flags, ElementFlags::Focused)) {
-			return PSEUDO_FOCUS;
-		}
+	StyleSelectorPart ContextImpl::IdentityOf(u32 index) const {
+		const Element& element = elements[index];
+		StyleSelectorPart out;
+		out.tag = element.typeTag;
+		out.id = element.id;
+		std::copy(std::begin(element.classes), std::end(element.classes), std::begin(out.classes));
+
 		ElementFlags pointer = element.flags;
 		for (const Element* walk = &element;
 			 HasFlag(walk->flags, ElementFlags::InheritsPointerState) && walk->parent != INVALID_UI_INDEX;) {
 			walk = &elements[walk->parent];
 			pointer |= walk->flags;
 		}
-		if (HasFlag(pointer, ElementFlags::Pressed)) {
-			return PSEUDO_ACTIVE;
-		}
-		if (HasFlag(pointer, ElementFlags::Hovered)) {
-			return PSEUDO_HOVER;
-		}
-		return PSEUDO_NONE;
+		out.pseudoStates |= HasFlag(pointer, ElementFlags::Hovered) ? PSEUDO_HOVER : PSEUDO_NONE;
+		out.pseudoStates |= HasFlag(pointer, ElementFlags::Pressed) ? PSEUDO_ACTIVE : PSEUDO_NONE;
+		out.pseudoStates |= HasFlag(element.flags, ElementFlags::Focused) ? PSEUDO_FOCUS : PSEUDO_NONE;
+		out.pseudoStates |= HasFlag(element.flags, ElementFlags::DropHover) ? PSEUDO_DROP : PSEUDO_NONE;
+		return out;
 	}
 
 	void ContextImpl::RecalcStyle(u32 index) {
@@ -634,8 +633,89 @@ namespace Shalltear::UI {
 		MarkLayoutDirtyUpwards(index);
 	}
 
-	void ContextImpl::RecalcPointerState(u32 index) {
+	void ContextImpl::OnSheetChanged() {
+		const Vector<StyleRule>& rules = styleSheet.GetRules();
+		nestedRules.clear();
+		for (u32 i = 0; i < static_cast<u32>(rules.size()); ++i) {
+			if (!rules[i].ancestors.empty()) {
+				nestedRules.push_back(i);
+			}
+		}
+		RecalcAllStyles();
+	}
+
+	void ContextImpl::RestyleTargets(u32 top, std::span<const u32> rules, bool withTop) {
+		if (rules.empty()) {
+			return;
+		}
+		auto restyle = [this, rules](u32 index) {
+			if (HasFlag(elements[index].flags, ElementFlags::DirtyStyle)) {
+				return;
+			}
+			const StyleSelectorPart identity = IdentityOf(index);
+			for (u32 rule : rules) {
+				if (MatchesIdentity(styleSheet.GetRules()[rule].target, identity)) {
+					RecalcStyle(index);
+					return;
+				}
+			}
+		};
+		if (withTop) {
+			restyle(top);
+		}
+		for (u32 index = top;;) {
+			if (elements[index].firstChild != INVALID_UI_INDEX) {
+				index = elements[index].firstChild;
+			} else {
+				while (index != top && elements[index].nextSibling == INVALID_UI_INDEX) {
+					index = elements[index].parent;
+				}
+				if (index == top) {
+					return;
+				}
+				index = elements[index].nextSibling;
+			}
+			restyle(index);
+		}
+	}
+
+	void ContextImpl::RestyleDescendants(u32 index, IdentityChange change, StringHash klass) {
+		if (nestedRules.empty() || elements[index].firstChild == INVALID_UI_INDEX) {
+			return;
+		}
+		auto affects = [change, klass](const StyleSelectorPart& part) {
+			switch (change) {
+			case IdentityChange::Class:
+				return HasClass(part, klass);
+			case IdentityChange::Id:
+				return part.id != StringHash{};
+			case IdentityChange::Tag:
+				return part.tag != StringHash{};
+			case IdentityChange::States:
+				return part.pseudoStates != PSEUDO_NONE;
+			}
+			return true;
+		};
+		const StyleSelectorPart identity = IdentityOf(index);
+		affectedRules.clear();
+		for (u32 rule : nestedRules) {
+			for (const StyleSelectorPart& part : styleSheet.GetRules()[rule].ancestors) {
+				if (affects(part) && MatchesIdentity(part, identity)) {
+					affectedRules.push_back(rule);
+					break;
+				}
+			}
+		}
+		RestyleTargets(index, affectedRules, false);
+	}
+
+	void ContextImpl::RecalcState(u32 index) {
 		RecalcStyle(index);
+		RestyleDescendants(index, IdentityChange::States);
+	}
+
+	void ContextImpl::RecalcPointerState(u32 index) {
+		RecalcState(index);
 		for (u32 child = elements[index].firstChild; child != INVALID_UI_INDEX; child = elements[child].nextSibling) {
 			if (HasFlag(elements[child].flags, ElementFlags::InheritsPointerState)) {
 				RecalcPointerState(child);
@@ -826,30 +906,20 @@ namespace Shalltear::UI {
 
 		Style composed = inlineStyles[index];
 
-		u8 pseudo = CurrentPseudo(element);
+		const StyleSelectorPart identity = IdentityOf(index);
+		auto up = [this](u32& at, StyleSelectorPart& out) {
+			at = elements[at].parent;
+			if (at == INVALID_UI_INDEX) {
+				return false;
+			}
+			out = IdentityOf(at);
+			return true;
+		};
 		for (const StyleRule& rule : styleSheet.GetRules()) {
-			if (rule.targetTag.GetValue() != 0 && rule.targetTag != element.typeTag) {
-				continue;
+			if (MatchesPart(rule.target, identity) &&
+				(rule.ancestors.empty() || MatchAncestors(std::span<const StyleSelectorPart>(rule.ancestors), index, up) == AncestorMatch::Found)) {
+				StyleSheet::ApplyRule(composed, rule, &styleVars);
 			}
-			if (rule.targetId.GetValue() != 0 && rule.targetId != element.id) {
-				continue;
-			}
-			if (rule.pseudoState != PSEUDO_NONE && rule.pseudoState != pseudo) {
-				continue;
-			}
-			if (rule.targetClass.GetValue() != 0) {
-				bool found = false;
-				for (u8 i = 0; i < element.classCount; ++i) {
-					if (element.classes[i] == rule.targetClass) {
-						found = true;
-						break;
-					}
-				}
-				if (!found) {
-					continue;
-				}
-			}
-			StyleSheet::ApplyRule(composed, rule, &styleVars);
 		}
 
 		cascades[index].declared = DeclaredText(composed);
@@ -1451,6 +1521,7 @@ namespace Shalltear::UI {
 		if (HasFlag(childElement.flags, ElementFlags::InheritsPointerState)) {
 			_impl->RecalcPointerState(childIndex);
 		}
+		_impl->RestyleTargets(childIndex, _impl->nestedRules, true);
 	}
 
 	bool Context::IsAlive(ElementHandle handle) const {
@@ -1631,8 +1702,12 @@ namespace Shalltear::UI {
 	}
 
 	void Context::LoadStyleSheet(std::string_view cssSource) {
-		_impl->styleSheet.Parse(cssSource);
-		_impl->RecalcAllStyles();
+		Vector<StyleSheetError> errors{GetMemoryResource(MemTag::UI)};
+		_impl->styleSheet.Parse(cssSource, &errors);
+		for (const StyleSheetError& error : errors) {
+			SLT_LOG_WARN("UI", "stylesheet: ignoring '{}' on line {} ({})", error.selector, error.line, error.reason);
+		}
+		_impl->OnSheetChanged();
 	}
 
 	bool Context::LoadStyleSheetOnce(StringHash tag, std::string_view cssSource) {
@@ -1649,7 +1724,7 @@ namespace Shalltear::UI {
 	void Context::ClearStyleSheets() {
 		_impl->styleSheet.Clear();
 		_impl->loadedSheetTags.clear();
-		_impl->RecalcAllStyles();
+		_impl->OnSheetChanged();
 	}
 
 	std::span<const StringHash> Context::GetLoadedSheetTags() const {
@@ -1674,6 +1749,7 @@ namespace Shalltear::UI {
 		element.classes[element.classCount++] = klass;
 		_impl->BumpTreeRevision();
 		_impl->RecalcStyle(index);
+		_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Class, klass);
 	}
 
 	void Context::RemoveClass(ElementHandle handle, StringHash klass) {
@@ -1684,6 +1760,7 @@ namespace Shalltear::UI {
 		Element& element = _impl->E(index);
 		for (u8 i = 0; i < element.classCount; ++i) {
 			if (element.classes[i] == klass) {
+				_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Class, klass);
 				element.classes[i] = element.classes[element.classCount - 1];
 				element.classes[--element.classCount] = StringHash{};
 				_impl->BumpTreeRevision();
@@ -1710,18 +1787,22 @@ namespace Shalltear::UI {
 	void Context::SetId(ElementHandle handle, StringHash id) {
 		u32 index = _impl->ResolveIndex(handle);
 		if (index != INVALID_UI_INDEX) {
+			_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Id);
 			_impl->E(index).id = id;
 			_impl->BumpTreeRevision();
 			_impl->RecalcStyle(index);
+			_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Id);
 		}
 	}
 
 	void Context::SetTypeTag(ElementHandle handle, StringHash tag) {
 		u32 index = _impl->ResolveIndex(handle);
 		if (index != INVALID_UI_INDEX) {
+			_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Tag);
 			_impl->E(index).typeTag = tag;
 			_impl->BumpTreeRevision();
 			_impl->RecalcStyle(index);
+			_impl->RestyleDescendants(index, ContextImpl::IdentityChange::Tag);
 		}
 	}
 

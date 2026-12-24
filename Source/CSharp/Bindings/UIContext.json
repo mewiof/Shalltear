@@ -209,6 +209,16 @@
 			"nullable": false
 		},
 		{
+			"id": "GetStylePath",
+			"cpp": "self->GetStylePath(handle, outValue)",
+			"returns": "void",
+			"params": [
+				{ "name": "handle", "type": "UIElementHandle" },
+				{ "name": "outValue", "type": "list<UIStyleSelectorPart>", "out": true, "cpp": "::Shalltear::Vector<::Shalltear::UI::StyleSelectorPart>" }
+			],
+			"csharp": { "member": "GetStylePath", "kind": "method" }
+		},
+		{
 			"id": "SetStyleVar",
 			"cpp": "self->SetStyleVar(name, valueValue)",
 			"returns": "void",

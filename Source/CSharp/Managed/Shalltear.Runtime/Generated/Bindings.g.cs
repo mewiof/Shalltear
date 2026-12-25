@@ -54,6 +54,7 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> animationCurveAnimationCurveDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> animationCurveAnimationCurveNew;
 	public delegate* unmanaged<ulong*, ulong*, int> applicationQuit;
+	public delegate* unmanaged<ulong*, ulong*, int> applicationSetQuitHandler;
 	public delegate* unmanaged<ulong*, ulong*, int> applicationGetNativeHandle;
 	public delegate* unmanaged<ulong*, ulong*, int> applicationOpenURL;
 	public delegate* unmanaged<ulong*, ulong*, int> applicationShowErrorDialog;
@@ -4553,7 +4554,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0x906b3376296fa081;
+	internal const ulong LAYOUT_HASH = 0xd5162cee262f3658;
 
 	internal static SltBindings table;
 

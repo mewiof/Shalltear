@@ -16,6 +16,8 @@
 
 #include "EditorConfig.h"
 
+#include <utility>
+
 namespace Shalltear {
 
 	bool PlayModeController::BeginFrameTick() {
@@ -33,6 +35,7 @@ namespace Shalltear {
 	}
 
 	void PlayModeController::PumpMainThread() {
+		_togglePending |= std::exchange(_stopPending, false) && _playing;
 		if (!SceneSystem::IsInitialized()) {
 			_togglePending = false;
 			_pauseTogglePending = false;

@@ -57,6 +57,14 @@
 			"csharp": { "member": "RequestStep", "kind": "method" }
 		},
 		{
+			"id": "RequestStop",
+			"cpp": "self->RequestStop()",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "RequestStop", "kind": "method" },
+			"doc": "Ends Play mode at the next frame (false outside Play mode)."
+		},
+		{
 			"id": "BeginFrameTick",
 			"cpp": "self->BeginFrameTick()",
 			"returns": "bool",

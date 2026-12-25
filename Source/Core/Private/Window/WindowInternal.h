@@ -57,6 +57,10 @@ namespace Shalltear {
 
 			void (*modalTick)(void* user) = nullptr;
 			void* modalTickUser = nullptr;
+
+			void (*quitHandler)(void* user) = nullptr;
+			void* quitHandlerUser = nullptr;
+			bool finishingActivity = false;
 		};
 
 		SystemState& GetState();

@@ -75,10 +75,13 @@ namespace {
 	constexpr const char* EXTENSION_MARKER = "SHALLTEAR_EXTENSION_PROBE";
 
 	constexpr const char* EXTENSION_SOURCE = R"(#include "Shalltear.h"
+#include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
 #include "Shalltear/Core/Module/ModuleEvents.h"
 
 #include "Game/BuildStamp.h"
+
+#include <cstdlib>
 
 using namespace Shalltear;
 
@@ -96,6 +99,9 @@ namespace {
 	void OnEndFrame(const FrameStageArgs&, void*) {
 		if (++_endFrameRuns == 1) {
 			SLT_LOG_INFO("PlayerProbe", "SHALLTEAR_EXTENSION_PROBE stage");
+		}
+		if (_endFrameRuns == 3 && std::getenv("SLT_TEST_QUIT")) {
+			Application::Quit();
 		}
 	}
 
@@ -1369,6 +1375,13 @@ TEST_F(PlayerBuildIntegrationTest, PipelineRunsStaticPlayer) {
 		}
 	}
 
+	TestPlatform::SetEnvironment("SLT_TEST_QUIT", "1");
+	const str quitLog = RunCommand("\"" + playerExe.generic_string() + "\" --frames 500", exitCode);
+	TestPlatform::SetEnvironment("SLT_TEST_QUIT", "");
+	EXPECT_EQ(exitCode, 0) << quitLog;
+	EXPECT_NE(quitLog.find("player exited after"), str::npos) << quitLog;
+	EXPECT_EQ(quitLog.find("--frames run complete"), str::npos) << quitLog;
+
 	WriteProfile("Windows Server", SLT_TEST_HOST_TARGET "Server", {"Assets/Scenes/Boot.scene"},
 				 {{"version", "1.0.0"}, {"buildNumber", "${AUTO}"}});
 
@@ -1397,6 +1410,12 @@ TEST_F(PlayerBuildIntegrationTest, PipelineRunsStaticPlayer) {
 
 	EXPECT_EQ(serverLog.find("WindowSystem initialized"), str::npos) << serverLog;
 	EXPECT_EQ(serverLog.find("[Graphics]"), str::npos) << serverLog;
+
+	TestPlatform::SetEnvironment("SLT_TEST_QUIT", "1");
+	const str serverQuitLog = RunCommand("\"" + serverExe.generic_string() + "\" --frames 500", exitCode);
+	TestPlatform::SetEnvironment("SLT_TEST_QUIT", "");
+	EXPECT_EQ(exitCode, 0) << serverQuitLog;
+	EXPECT_NE(serverQuitLog.find("server exited after 3 tick(s)"), str::npos) << serverQuitLog;
 
 	{
 		Guid hudGuid = AssetDatabase::LookupGuid(Path("project://Assets/UI/Hud.slxml"));

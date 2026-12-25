@@ -3,6 +3,7 @@
 #include "Platform/Android/AndroidBridge.h"
 #include "Window/WindowInternal.h"
 
+#include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/NativeWindow.h"
 #include "Shalltear/Core/Window.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
@@ -60,7 +61,28 @@ namespace {
 			WindowSystem::PumpEvents();
 		}
 
+		static void PostFinishedActivity() {
+			Android::Record record;
+			record.kind = Android::RecordKind::Destroy;
+			record.value = 1;
+			Android::GetBridge().GetQueue().Post(record);
+			WindowSystem::PumpEvents();
+		}
+
 		Handle<Window> _window;
+	};
+
+	class CloseListener : public Object {
+	public:
+		void Subscribe() {
+			WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), Handle<CloseListener>(this), &CloseListener::OnClose);
+		}
+
+		~CloseListener() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
+
+		void OnClose(const WindowCloseRequestedEvent&) { ++asked; }
+
+		u32 asked = 0;
 	};
 
 	class DensityListener : public Object {
@@ -116,6 +138,38 @@ TEST_F(AndroidWindowStateTest, RenderSizeIsKept) {
 	EXPECT_EQ(WindowInternal::GetRenderSizeOverride(*_window.Get()), Vec2I(320, 200));
 	WindowInternal::SetRenderSize(*_window.Get(), {0, 0});
 	EXPECT_EQ(WindowInternal::GetRenderSizeOverride(*_window.Get()), Vec2I());
+}
+
+TEST_F(AndroidWindowStateTest, OwnQuitRaisesNoCloseRequest) {
+	static u32 finished;
+	finished = 0;
+	const Android::JavaHooks before = Android::GetBridge().GetHooks();
+	Android::JavaHooks hooks = before;
+	hooks.finishActivity = [] { ++finished; };
+	Android::GetBridge().SetHooks(hooks);
+	CloseListener listener;
+	listener.Subscribe();
+	Application::Quit();
+	Android::GetBridge().SetHooks(before);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(finished, 1u);
+	EXPECT_TRUE(_window.IsValid());
+
+	PostFinishedActivity();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(listener.asked, 0u);
+	EXPECT_FALSE(_window.IsValid());
+}
+
+TEST_F(AndroidWindowStateTest, QuitWithoutActivityClosesTheWindow) {
+	const Android::JavaHooks before = Android::GetBridge().GetHooks();
+	Android::JavaHooks hooks = before;
+	hooks.finishActivity = nullptr;
+	Android::GetBridge().SetHooks(hooks);
+	Application::Quit();
+	Android::GetBridge().SetHooks(before);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(_window.IsValid());
 }
 
 TEST_F(AndroidWindowStateTest, DensityChangePublishesDPIChanged) {

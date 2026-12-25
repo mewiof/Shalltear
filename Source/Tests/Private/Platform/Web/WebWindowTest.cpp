@@ -71,6 +71,19 @@ namespace {
 		void OnState(const WindowStateEvent& event) { states.push_back(event.state); }
 	};
 
+	class CloseListener : public Object {
+	public:
+		void Subscribe() {
+			WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), Handle<CloseListener>(this), &CloseListener::OnClose);
+		}
+
+		~CloseListener() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
+
+		void OnClose(const WindowCloseRequestedEvent&) { ++asked; }
+
+		u32 asked = 0;
+	};
+
 	str PageText(i32 (*read)(char*, i32)) {
 		char buffer[512];
 		return read(buffer, static_cast<i32>(sizeof(buffer))) > 0 ? str(buffer) : str();
@@ -150,6 +163,16 @@ TEST_F(WebWindowTest, SecondWindowIsRefused) {
 	WindowSystem::PumpEvents();
 	_window = WindowSystem::Create(WindowDesc{});
 	EXPECT_TRUE(_window.IsValid());
+}
+
+TEST_F(WebWindowTest, QuitClosesTheWindowUnasked) {
+	ASSERT_TRUE(_window.IsValid());
+	auto listener = MakeShared<CloseListener>();
+	listener->Subscribe();
+	Application::Quit();
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(_window.IsValid());
+	EXPECT_EQ(listener->asked, 0u);
 }
 
 TEST_F(WebWindowTest, SizeRecordResizesCanvasAndChain) {

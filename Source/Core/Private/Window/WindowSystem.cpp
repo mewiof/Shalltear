@@ -134,6 +134,9 @@ namespace Shalltear {
 		state.focused = nullptr;
 		state.modalTick = nullptr;
 		state.modalTickUser = nullptr;
+		state.quitHandler = nullptr;
+		state.quitHandlerUser = nullptr;
+		state.finishingActivity = false;
 
 		WindowBackend::Terminate();
 		InputInternal::ResetState();

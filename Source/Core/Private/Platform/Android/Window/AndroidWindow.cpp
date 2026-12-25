@@ -17,6 +17,7 @@
 #include "Shalltear/Core/NativeWindow.h"
 #include "Shalltear/Core/Time.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
+#include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -371,7 +372,11 @@ namespace Shalltear {
 			case Android::RecordKind::Destroy:
 				SLT_LOG_INFO("Application", "activity destroyed{}", record.value ? " (finishing)" : "");
 				if (record.value && _window) {
-					WindowEvents::CloseRequested.Publish(bus, WindowCloseRequestedEvent{_window->self});
+					if (WindowInternal::GetState().finishingActivity) {
+						WindowSystem::RequestDestroy(_window->self);
+					} else {
+						WindowEvents::CloseRequested.Publish(bus, WindowCloseRequestedEvent{_window->self});
+					}
 				}
 				break;
 			case Android::RecordKind::Focus:

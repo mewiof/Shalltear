@@ -4,6 +4,7 @@
 
 #include "Game/BuildStamp.h"
 
+#include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
@@ -33,6 +34,8 @@ namespace Shalltear {
 			i32 frames = -1;
 		};
 
+		bool _quit = false;
+
 		ServerOptions ParseOptions(int argc, char* argv[]) {
 			ServerOptions options;
 			for (int i = 1; i < argc; ++i) {
@@ -57,6 +60,7 @@ namespace Shalltear {
 		UsePackagedProjectSettings(paths);
 		Settings::Initialize(paths);
 
+		Application::SetQuitHandler([](void*) { _quit = true; }, nullptr);
 		SceneSystem::Initialize();
 		InitializeLinkedPackages();
 		RegisterGameCoreExtensions();
@@ -87,7 +91,7 @@ namespace Shalltear {
 		FrameTimer frameTimer;
 		FixedTimestep fixed(Time::GetFrame().fixedDeltaTime, Time::GetFrame().maximumDeltaTime);
 		i32 framesRemaining = options.frames;
-		while (framesRemaining != 0) {
+		while (framesRemaining != 0 && !_quit) {
 			frameTimer.Tick();
 			Time::BeginFrame(frameTimer.GetUnscaledDeltaTime());
 

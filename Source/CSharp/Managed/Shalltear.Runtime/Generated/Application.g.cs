@@ -18,7 +18,7 @@ public partial struct NativeApplicationHandle {
 
 /// <summary>Process of the running game.</summary>
 public static unsafe partial class Application {
-	/// <summary>Requests primary window's close (activity's finish on Android).</summary>
+	/// <summary>Ends the game with no CloseRequested raised (Play mode in the editor).</summary>
 	public static void Quit() {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("Application.Quit");
@@ -27,6 +27,20 @@ public static unsafe partial class Application {
 		int status = Bindings.table.applicationQuit(slots, slots);
 		if (status != Bridge.OK) {
 			throw Bridge.Failure(status, "Application.Quit");
+		}
+	}
+
+	/// <summary>Native function called by Quit instead of closing windows (0 to restore).</summary>
+	public static void SetQuitHandler(ulong handler, ulong user) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("Application.SetQuitHandler");
+		}
+		ulong* slots = stackalloc ulong[2];
+		slots[0] = (ulong)handler;
+		slots[1] = (ulong)user;
+		int status = Bindings.table.applicationSetQuitHandler(slots, slots + 2);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "Application.SetQuitHandler");
 		}
 	}
 

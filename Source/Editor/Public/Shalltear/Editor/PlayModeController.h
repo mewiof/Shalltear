@@ -26,6 +26,10 @@ namespace Shalltear {
 		void RequestToggle() { _togglePending = true; }
 		void RequestPause() { _pauseTogglePending = true; }
 		void RequestStep() { _stepPending = true; }
+		bool RequestStop() {
+			_stopPending = _playing || !_snapshots.empty();
+			return _stopPending;
+		}
 
 		SHALLTEAR_EDITOR_API bool BeginFrameTick();
 
@@ -71,6 +75,7 @@ namespace Shalltear {
 		bool _playing = false;
 		bool _paused = false;
 		bool _togglePending = false;
+		bool _stopPending = false;
 		bool _pauseTogglePending = false;
 		bool _stepPending = false;
 		u32 _stepFrames = 0;

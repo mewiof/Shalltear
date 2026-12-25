@@ -106,6 +106,20 @@ public unsafe partial class PlayModeController {
 		}
 	}
 
+	/// <summary>Ends Play mode at the next frame (false outside Play mode).</summary>
+	public bool RequestStop() {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("PlayModeController.RequestStop");
+		}
+		ulong* slots = stackalloc ulong[2];
+		slots[0] = Pointer;
+		int status = EditorBindings.table.playModeControllerRequestStop(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "PlayModeController.RequestStop");
+		}
+		return slots[1] != 0;
+	}
+
 	public bool BeginFrameTick() {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("PlayModeController.BeginFrameTick");

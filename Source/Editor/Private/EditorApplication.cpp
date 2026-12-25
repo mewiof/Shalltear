@@ -1,5 +1,6 @@
 #include "EditorApplication.h"
 
+#include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/Assert.h"
 #include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/Graphics/RHIDevice.h"
@@ -265,6 +266,14 @@ namespace Shalltear {
 
 		WindowSystem::SetModalTickCallback(
 			[](void* user) { static_cast<EditorApplication*>(user)->RunFrame(); }, this);
+		Application::SetQuitHandler(
+			[](void* user) {
+				EditorApplication* editor = static_cast<EditorApplication*>(user);
+				if (!editor->_playMode.RequestStop()) {
+					editor->RequestQuit();
+				}
+			},
+			this);
 
 		_shortcuts.Build();
 
@@ -428,6 +437,7 @@ namespace Shalltear {
 		EditorConsole::Terminate();
 		EventBus::GetGlobal().UnsubscribeAll(GetInstanceId());
 		WindowSystem::SetModalTickCallback(nullptr, nullptr);
+		Application::SetQuitHandler(nullptr, nullptr);
 
 		if (_smokeScene.IsValid()) {
 			SLT_APP_ASSERT_MSG(_smokeStats.drawCalls > 0, "smoke run rendered 0 draws");

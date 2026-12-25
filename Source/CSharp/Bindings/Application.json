@@ -26,7 +26,18 @@
 			"returns": "void",
 			"params": [],
 			"csharp": { "member": "Quit", "kind": "method" },
-			"doc": "Requests primary window's close (activity's finish on Android)."
+			"doc": "Ends the game with no CloseRequested raised (Play mode in the editor)."
+		},
+		{
+			"id": "SetQuitHandler",
+			"cpp": "::Shalltear::Application::SetQuitHandler(Slots::FromBits<void (*)(void *)>(handler), reinterpret_cast<void*>(static_cast<uintptr_t>(user)))",
+			"returns": "void",
+			"params": [
+				{ "name": "handler", "type": "u64" },
+				{ "name": "user", "type": "u64" }
+			],
+			"csharp": { "member": "SetQuitHandler", "kind": "method" },
+			"doc": "Native function called by Quit instead of closing windows (0 to restore)."
 		},
 		{
 			"id": "GetNativeHandle",

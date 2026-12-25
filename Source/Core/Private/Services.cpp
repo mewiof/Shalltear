@@ -7,6 +7,7 @@
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include "Platform/Services.h"
+#include "Window/WindowInternal.h"
 
 #include <algorithm>
 
@@ -128,6 +129,26 @@ namespace Shalltear {
 		}
 
 	} // namespace Permissions
+
+	void Application::Quit() {
+		WindowInternal::SystemState& state = WindowInternal::GetState();
+		if (state.quitHandler) {
+			state.quitHandler(state.quitHandlerUser);
+			return;
+		}
+		state.finishingActivity = Platform::Services::FinishActivity();
+		if (!state.finishingActivity) {
+			for (size_t i = 0; i < state.windows.size(); ++i) {
+				WindowSystem::RequestDestroy(Handle<Window>(state.windows[i]));
+			}
+		}
+	}
+
+	void Application::SetQuitHandler(void (*handler)(void* user), void* user) {
+		WindowInternal::SystemState& state = WindowInternal::GetState();
+		state.quitHandler = handler;
+		state.quitHandlerUser = user;
+	}
 
 	bool Application::OpenURL(std::string_view url) {
 		return !url.empty() && Platform::Services::OpenURL(url);

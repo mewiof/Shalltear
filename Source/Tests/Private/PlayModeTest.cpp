@@ -87,6 +87,25 @@ namespace {
 
 	SLT_REGISTER_TYPE(PmAssetRefComponent)
 
+	class PmStopperComponent : public Component {
+	public:
+		SLT_REFLECT_COMPONENT(PmStopperComponent, Component)
+		SLT_END_REFLECT()
+
+		PmStopperComponent() = default;
+
+		static inline PlayModeController* stopOnEnable = nullptr;
+		static inline PlayModeController* stopOnDisable = nullptr;
+		static inline u32 stops = 0;
+	protected:
+		void OnEnable() override { Stop(stopOnEnable); }
+		void OnDisable() override { Stop(stopOnDisable); }
+	private:
+		static void Stop(PlayModeController* controller) { stops += controller && controller->RequestStop() ? 1 : 0; }
+	};
+
+	SLT_REGISTER_TYPE(PmStopperComponent)
+
 	class PlayModeFixture : public ::testing::Test {
 	protected:
 		std::filesystem::path _root;
@@ -109,6 +128,9 @@ namespace {
 		}
 
 		void TearDown() override {
+			PmStopperComponent::stopOnEnable = nullptr;
+			PmStopperComponent::stopOnDisable = nullptr;
+			PmStopperComponent::stops = 0;
 			SceneSystem::Terminate();
 			AssetDatabase::CollectGarbage();
 			EXPECT_EQ(MemoryManager::GetBytesForTag(MemTag::Scene), _sceneBytesBaseline);
@@ -359,6 +381,61 @@ TEST_F(PlayModeFixture, PauseFreezesGameplayAndResumeRestoresIt) {
 	EXPECT_TRUE(RunFrame(controller));
 
 	controller.RequestToggle();
+	RunFrame(controller);
+	EXPECT_FALSE(controller.IsPlaying());
+}
+
+TEST_F(PlayModeFixture, StopRequestOnlyEndsPlay) {
+	PlayModeController controller;
+	SceneSystem::CreateScene("Play");
+
+	EXPECT_FALSE(controller.RequestStop());
+	RunFrame(controller);
+	EXPECT_FALSE(controller.IsPlaying());
+
+	controller.RequestToggle();
+	RunFrame(controller);
+	ASSERT_TRUE(controller.IsPlaying());
+	EXPECT_TRUE(controller.RequestStop());
+	EXPECT_TRUE(controller.IsPlaying());
+	RunFrame(controller);
+	EXPECT_FALSE(controller.IsPlaying());
+
+	controller.RequestToggle();
+	RunFrame(controller);
+	RunFrame(controller);
+	EXPECT_TRUE(controller.IsPlaying());
+}
+
+TEST_F(PlayModeFixture, StopWhileStartingEndsPlay) {
+	PlayModeController controller;
+	Handle<Scene> scene = SceneSystem::CreateScene("Play");
+	SceneSystem::CreateObject("Stopper", scene).Get()->AddComponent<PmStopperComponent>();
+
+	PmStopperComponent::stopOnEnable = &controller;
+	controller.RequestToggle();
+	RunFrame(controller);
+	PmStopperComponent::stopOnEnable = nullptr;
+	EXPECT_EQ(PmStopperComponent::stops, 1u);
+	EXPECT_TRUE(controller.IsPlaying());
+	RunFrame(controller);
+	EXPECT_FALSE(controller.IsPlaying());
+}
+
+TEST_F(PlayModeFixture, StopWhileStoppingStartsNothing) {
+	PlayModeController controller;
+	Handle<Scene> scene = SceneSystem::CreateScene("Play");
+	SceneSystem::CreateObject("Stopper", scene).Get()->AddComponent<PmStopperComponent>();
+	controller.RequestToggle();
+	RunFrame(controller);
+	ASSERT_TRUE(controller.IsPlaying());
+
+	PmStopperComponent::stopOnDisable = &controller;
+	controller.RequestToggle();
+	RunFrame(controller);
+	PmStopperComponent::stopOnDisable = nullptr;
+	EXPECT_EQ(PmStopperComponent::stops, 1u);
+	EXPECT_FALSE(controller.IsPlaying());
 	RunFrame(controller);
 	EXPECT_FALSE(controller.IsPlaying());
 }

@@ -1,15 +1,11 @@
 #include "Shalltear/Core/Application.h"
 
-#include "Shalltear/Core/Window/WindowEvents.h"
-#include "Shalltear/Core/Window/WindowSystem.h"
+#include "Platform/Services.h"
 
 namespace Shalltear {
 
-	void Application::Quit() {
-		const Handle<Window> primary = WindowSystem::GetPrimaryWindow();
-		if (primary.IsValid()) {
-			WindowEvents::CloseRequested.Publish(EventBus::GetGlobal(), WindowCloseRequestedEvent{primary});
-		}
+	bool Platform::Services::FinishActivity() {
+		return false;
 	}
 
 	NativeApplicationHandle Application::GetNativeHandle() {

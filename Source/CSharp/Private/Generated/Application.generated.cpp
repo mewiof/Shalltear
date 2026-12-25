@@ -22,6 +22,16 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t ApplicationSetQuitHandler(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				const uint64_t handler = static_cast<uint64_t>(arguments[0]);
+				const uint64_t user = static_cast<uint64_t>(arguments[1]);
+				::Shalltear::Application::SetQuitHandler(Slots::FromBits<void (*)(void *)>(handler), reinterpret_cast<void*>(static_cast<uintptr_t>(user)));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t ApplicationGetNativeHandle([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				Slots::StructOut<::Shalltear::NativeApplicationHandle>(results[0], ::Shalltear::Application::GetNativeHandle());
@@ -53,6 +63,7 @@ namespace Shalltear::CSharpImpl::Generated {
 
 	void FillApplicationBindings(SltBindings& table) {
 		table.applicationQuit = &ApplicationQuit;
+		table.applicationSetQuitHandler = &ApplicationSetQuitHandler;
 		table.applicationGetNativeHandle = &ApplicationGetNativeHandle;
 		table.applicationOpenURL = &ApplicationOpenURL;
 		table.applicationShowErrorDialog = &ApplicationShowErrorDialog;

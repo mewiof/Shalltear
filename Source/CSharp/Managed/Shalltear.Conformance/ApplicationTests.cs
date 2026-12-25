@@ -1,24 +1,29 @@
 using System;
+using System.Runtime.InteropServices;
 
 using Shalltear.Interop;
 
 namespace Shalltear.Conformance;
 
-static class ApplicationTests {
-	static ulong IdOf(Window? window) {
-		return window != null ? window.Address : 0;
+static unsafe class ApplicationTests {
+	static int _quits;
+
+	[UnmanagedCallersOnly]
+	static void CountQuit(void* user) {
+		_quits += (int)(nint)user;
 	}
 
 	[ConformanceTest]
-	internal static void QuitAsksThePrimaryWindowToClose() {
-		ulong primary = IdOf(WindowSystem.PrimaryWindow);
+	internal static void QuitCallsItsHandlerOnly() {
 		int asked = 0;
-		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => {
-			asked += IdOf(requested.Window) == primary ? 1 : 0;
-		});
+		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => ++asked);
+		_quits = 0;
+		Application.SetQuitHandler((ulong)(delegate* unmanaged<void*, void>)&CountQuit, 3);
 		Application.Quit();
+		Application.SetQuitHandler(0, 0);
 		EngineEvents.Unsubscribe(subscription);
-		Check.Equal(primary == 0 ? 0 : 1, asked);
+		Check.Equal(3, _quits);
+		Check.Equal(0, asked);
 	}
 
 	[ConformanceTest]

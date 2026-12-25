@@ -27,7 +27,10 @@ namespace Shalltear {
 	};
 
 	namespace Application {
+		// no CloseRequested raised
 		SHALLTEAR_CORE_API void Quit();
+		// called by Quit instead of closing windows (null to restore)
+		SHALLTEAR_CORE_API void SetQuitHandler(void (*handler)(void* user), void* user);
 		SHALLTEAR_CORE_API NativeApplicationHandle GetNativeHandle();
 		SHALLTEAR_CORE_API bool OpenURL(std::string_view url);
 		// blocking until closed (not on Android/Web)

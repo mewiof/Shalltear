@@ -2656,6 +2656,7 @@ internal unsafe struct SltEditorBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerRequestToggle;
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerRequestPause;
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerRequestStep;
+	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerRequestStop;
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerBeginFrameTick;
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerPumpMainThread;
 	public delegate* unmanaged<ulong*, ulong*, int> playModeControllerPlayModeControllerDelete;
@@ -3563,7 +3564,7 @@ internal unsafe struct SltEditorBindings {
 /// <summary>Called by generated code.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe partial class EditorBindings {
-	internal const ulong LAYOUT_HASH = 0x271f628c6d73fb3f;
+	internal const ulong LAYOUT_HASH = 0x36d244a672ad82f8;
 
 	internal static SltEditorBindings table;
 

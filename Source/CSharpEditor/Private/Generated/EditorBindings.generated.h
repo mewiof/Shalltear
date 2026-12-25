@@ -3,7 +3,7 @@
 
 #include "ScriptBridge.h"
 
-#define SLT_EDITOR_LAYOUT_HASH 0x271f628c6d73fb3full
+#define SLT_EDITOR_LAYOUT_HASH 0x36d244a672ad82f8ull
 
 typedef struct SltEditorBindings {
 	int32_t (*actionFnGetIsSet)(const uint64_t* arguments, uint64_t* results);
@@ -2652,6 +2652,7 @@ typedef struct SltEditorBindings {
 	int32_t (*playModeControllerRequestToggle)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*playModeControllerRequestPause)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*playModeControllerRequestStep)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*playModeControllerRequestStop)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*playModeControllerBeginFrameTick)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*playModeControllerPumpMainThread)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*playModeControllerPlayModeControllerDelete)(const uint64_t* arguments, uint64_t* results);

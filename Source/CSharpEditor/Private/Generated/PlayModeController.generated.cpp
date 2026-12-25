@@ -60,6 +60,15 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t PlayModeControllerRequestStop(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::PlayModeController* const self = reinterpret_cast<::Shalltear::PlayModeController*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = (self->RequestStop()) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t PlayModeControllerBeginFrameTick(const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::PlayModeController* const self = reinterpret_cast<::Shalltear::PlayModeController*>(static_cast<uintptr_t>(arguments[0]));
@@ -103,6 +112,7 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.playModeControllerRequestToggle = &PlayModeControllerRequestToggle;
 		table.playModeControllerRequestPause = &PlayModeControllerRequestPause;
 		table.playModeControllerRequestStep = &PlayModeControllerRequestStep;
+		table.playModeControllerRequestStop = &PlayModeControllerRequestStop;
 		table.playModeControllerBeginFrameTick = &PlayModeControllerBeginFrameTick;
 		table.playModeControllerPumpMainThread = &PlayModeControllerPumpMainThread;
 		table.playModeControllerPlayModeControllerDelete = &PlayModeControllerPlayModeControllerDelete;

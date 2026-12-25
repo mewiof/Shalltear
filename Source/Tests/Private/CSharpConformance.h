@@ -36,14 +36,13 @@ namespace Shalltear::CSharpConformance {
 	}
 
 	inline constexpr bool ON_ANDROID = std::string_view(SLT_TEST_HOST_TARGET) == "Android";
-	inline constexpr std::string_view AndroidOutOfPassSet[] = {"ApplicationTests.QuitAsksThePrimaryWindowToClose",
-															   "ContentTests.ContentOpensUnderTheExecutableFolder",
+	inline constexpr std::string_view AndroidOutOfPassSet[] = {"ContentTests.ContentOpensUnderTheExecutableFolder",
 															   "ContentTests.PackageMountTakesTheReader"};
 
 #ifdef SHALLTEAR_PHYSICS_BACKEND_STUB
-	inline constexpr int32_t PASS_SET_SIZE = 163 - (ON_ANDROID ? 3 : 0);
+	inline constexpr int32_t PASS_SET_SIZE = 163 - (ON_ANDROID ? 2 : 0);
 #else
-	inline constexpr int32_t PASS_SET_SIZE = 180 - (ON_ANDROID ? 3 : 0);
+	inline constexpr int32_t PASS_SET_SIZE = 180 - (ON_ANDROID ? 2 : 0);
 #endif
 
 	inline bool IsInPassSet(std::string_view caseName) {

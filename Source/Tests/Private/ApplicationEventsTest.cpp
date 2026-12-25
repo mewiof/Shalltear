@@ -23,33 +23,53 @@ namespace {
 
 		~CloseRecorder() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
 
-		void OnClose(const WindowCloseRequestedEvent& event) {
-			++count;
-			last = event.window;
-		}
+		void OnClose(const WindowCloseRequestedEvent&) { ++count; }
 
 		int count = 0;
-		Handle<Window> last;
 	};
 
 	class ApplicationEventsTest : public WindowTest {};
 
 } // namespace
 
-TEST_F(ApplicationEventsTest, QuitRequestsClose) {
-	Handle<Window> primary = WindowSystem::Create(HiddenDesc());
-	Handle<Window> other = WindowSystem::Create(HiddenDesc());
-	ASSERT_TRUE(primary.IsValid());
-	ASSERT_TRUE(other.IsValid());
+TEST_F(ApplicationEventsTest, QuitClosesEachWindowUnasked) {
+	ASSERT_TRUE(WindowSystem::Create(HiddenDesc()).IsValid());
+	ASSERT_TRUE(WindowSystem::Create(HiddenDesc()).IsValid());
 	auto recorder = MakeShared<CloseRecorder>();
 	recorder->Subscribe();
 
 	Application::Quit();
-
-	EXPECT_EQ(recorder->count, 1);
-	EXPECT_EQ(recorder->last, primary);
-	EXPECT_TRUE(primary.IsValid());
 	EXPECT_EQ(WindowSystem::GetWindowCount(), 2u);
+	WindowSystem::PumpEvents();
+
+	EXPECT_EQ(recorder->count, 0);
+	EXPECT_EQ(WindowSystem::GetWindowCount(), 0u);
+}
+
+TEST_F(ApplicationEventsTest, QuitHandlerReplacesClosing) {
+	const Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	u32 calls = 0;
+	Application::SetQuitHandler([](void* user) { ++*static_cast<u32*>(user); }, &calls);
+	Application::Quit();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(calls, 1u);
+	EXPECT_TRUE(window.IsValid());
+
+	Application::SetQuitHandler(nullptr, nullptr);
+	Application::Quit();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(calls, 1u);
+	EXPECT_FALSE(window.IsValid());
+}
+
+TEST_F(ApplicationEventsTest, TerminateForgetsTheQuitHandler) {
+	u32 calls = 0;
+	Application::SetQuitHandler([](void* user) { ++*static_cast<u32*>(user); }, &calls);
+	WindowSystem::Terminate();
+	WindowSystem::Initialize();
+	Application::Quit();
+	EXPECT_EQ(calls, 0u);
 }
 
 TEST_F(ApplicationEventsTest, QuitWithoutWindowsRequestsNothing) {

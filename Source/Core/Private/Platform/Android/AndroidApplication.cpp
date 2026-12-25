@@ -1,13 +1,16 @@
 #include "Shalltear/Core/Application.h"
 
 #include "Platform/Android/AndroidBridge.h"
+#include "Platform/Services.h"
 
 namespace Shalltear {
 
-	void Application::Quit() {
-		if (const auto finish = Android::GetBridge().GetHooks().finishActivity) {
+	bool Platform::Services::FinishActivity() {
+		const auto finish = Android::GetBridge().GetHooks().finishActivity;
+		if (finish) {
 			finish();
 		}
+		return finish != nullptr;
 	}
 
 	NativeApplicationHandle Application::GetNativeHandle() {

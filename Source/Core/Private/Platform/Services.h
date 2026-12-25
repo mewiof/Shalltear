@@ -42,6 +42,8 @@ namespace Shalltear::Platform::Services {
 	PermissionStatus GetPermissionStatus(std::string_view name);
 	void RequestPermission(std::string_view name);
 
+	bool FinishActivity();
+
 	bool OpenURL(std::string_view url);
 	bool ShowErrorDialog(std::string_view title, std::string_view text);
 

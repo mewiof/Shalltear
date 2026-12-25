@@ -1,12 +1,15 @@
 import contextlib
 import hashlib
+import http.server
 import io
 import json
 import shutil
 import sys
 import tarfile
 import tempfile
+import threading
 import unittest
+import urllib.error
 import zipfile
 import os
 from unittest import mock
@@ -19,6 +22,57 @@ import update_dotnet_pin
 VERSION = "9.9.100"
 DOTNET = "dotnet.exe" if fetch_prebuilt.HOST_IS_WINDOWS else "dotnet"
 RID = "win-x64" if fetch_prebuilt.HOST_IS_WINDOWS else "linux-x64"
+
+
+class DownloadTest(unittest.TestCase):
+
+	def setUp(self):
+		self.root = Path(tempfile.mkdtemp())
+		self.addCleanup(shutil.rmtree, self.root, True)
+		self.answers = answers = []
+
+		class Handler(http.server.BaseHTTPRequestHandler):
+
+			def do_GET(self):
+				code = answers.pop(0)
+				if code == "lost":
+					return
+				self.send_response(code)
+				self.end_headers()
+				self.wfile.write(b"archive" if code == 200 else b"busy")
+
+			def log_message(self, *arguments):
+				pass
+
+		server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+		self.addCleanup(server.server_close)
+		self.addCleanup(server.shutdown)
+		threading.Thread(target=server.serve_forever, daemon=True).start()
+		self.url = f"http://127.0.0.1:{server.server_address[1]}/archive"
+
+	def download(self, *answers):
+		self.answers[:] = answers
+		dest = self.root / "archive"
+		with contextlib.redirect_stdout(io.StringIO()), mock.patch.object(fetch_prebuilt.time, "sleep") as sleep:
+			try:
+				fetch_prebuilt.download_verified(self.url, hashlib.sha256(b"archive").hexdigest(), dest)
+			finally:
+				self.pauses = [call.args[0] for call in sleep.call_args_list]
+		return dest.read_bytes()
+
+	def test_busy_server_is_asked_again(self):
+		self.assertEqual(self.download(503, "lost", 429, 200), b"archive")
+		self.assertEqual(self.pauses, [2, 10, 30])
+
+	def test_missing_file_is_asked_for_once(self):
+		with self.assertRaisesRegex(urllib.error.HTTPError, "404"):
+			self.download(404, 200)
+		self.assertEqual((self.answers, self.pauses), ([200], []))
+
+	def test_server_busy_for_good_fails(self):
+		with self.assertRaisesRegex(urllib.error.HTTPError, "503"):
+			self.download(503, 503, 503, 503)
+		self.assertEqual(self.answers, [])
 
 
 class DotNetFetchTest(unittest.TestCase):

@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -88,6 +90,8 @@ EMSCRIPTEN_UNUSED = frozenset(("clang-dxc.exe", "clangd", "clangd.exe", "lld.exe
 
 ARCHIVES_DIR = None
 
+RETRY_SECONDS = (2, 10, 30)
+
 
 def file_digest(path: Path, algorithm: str) -> str:
     digest = hashlib.new(algorithm)
@@ -95,6 +99,20 @@ def file_digest(path: Path, algorithm: str) -> str:
         for block in iter(lambda: source.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def download(request: urllib.request.Request, dest: Path) -> None:
+    for seconds in (*RETRY_SECONDS, None):
+        try:
+            with urllib.request.urlopen(request) as response, open(dest, "wb") as out:
+                shutil.copyfileobj(response, out)
+            return
+        except OSError as error:
+            busy = not isinstance(error, urllib.error.HTTPError) or error.code == 429 or error.code >= 500
+            if seconds is None or not busy:
+                raise
+            print(f"  {error} (trying again in {seconds} s)")
+            time.sleep(seconds)
 
 
 def download_verified(url: str, expected: str, dest: Path, algorithm: str = "sha256") -> None:
@@ -107,8 +125,7 @@ def download_verified(url: str, expected: str, dest: Path, algorithm: str = "sha
     print(f"  downloading {url}")
     # LunarG CDN refuses the urllib default
     request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Shalltear fetch_prebuilt)"})
-    with urllib.request.urlopen(request) as response, open(dest, "wb") as out:
-        shutil.copyfileobj(response, out)
+    download(request, dest)
     digest = file_digest(dest, algorithm)
     if digest != expected:
         dest.unlink(missing_ok=True)

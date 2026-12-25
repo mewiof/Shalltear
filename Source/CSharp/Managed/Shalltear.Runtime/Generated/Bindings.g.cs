@@ -546,6 +546,7 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> enumConstantInfoSetValue;
 	public delegate* unmanaged<ulong*, ulong*, int> eventBusUnsubscribe;
 	public delegate* unmanaged<ulong*, ulong*, int> eventBusUnsubscribeAll;
+	public delegate* unmanaged<ulong*, ulong*, int> eventBusHasSubscribers;
 	public delegate* unmanaged<ulong*, ulong*, int> eventDelegateProxySetInvoke;
 	public delegate* unmanaged<ulong*, ulong*, int> eventDelegateProxySetGetObjectId;
 	public delegate* unmanaged<ulong*, ulong*, int> eventDelegateProxyGetBase;
@@ -4561,7 +4562,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0x7aae5e010db5e677;
+	internal const ulong LAYOUT_HASH = 0xb90a56d6d7424b27;
 
 	internal static SltBindings table;
 

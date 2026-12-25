@@ -31,11 +31,22 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t EventBusHasSubscribers(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::EventBus* const self = reinterpret_cast<::Shalltear::EventBus*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::StringHash eventId = Slots::Struct<::Shalltear::StringHash>(arguments[1]);
+				results[0] = (self->HasSubscribers(eventId)) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 	} // anonymous namespace
 
 	void FillEventBusBindings(SltBindings& table) {
 		table.eventBusUnsubscribe = &EventBusUnsubscribe;
 		table.eventBusUnsubscribeAll = &EventBusUnsubscribeAll;
+		table.eventBusHasSubscribers = &EventBusHasSubscribers;
 	}
 
 } // namespace Shalltear::CSharpImpl::Generated

@@ -16,6 +16,13 @@ addToLibrary({
 	ShalltearTestsPostScaled__proxy: "sync",
 	ShalltearTestsPostScaled: (kind, first, second, axis) => Module["shalltearPage"].post({ kind, values: [first, second], axes: [axis] }),
 
+	ShalltearTestsLeavePage__proxy: "async",
+	ShalltearTestsLeavePage: (answer) => {
+		const event = new Event("beforeunload", { cancelable: true });
+		window.dispatchEvent(event);
+		Atomics.store(new Int32Array(wasmMemory.buffer), answer >> 2, event.defaultPrevented ? 2 : 1);
+	},
+
 	ShalltearTestsRepostSize__proxy: "sync",
 	ShalltearTestsRepostSize: () => Module["shalltearPage"].postSize(),
 

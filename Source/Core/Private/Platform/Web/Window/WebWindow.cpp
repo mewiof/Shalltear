@@ -65,6 +65,7 @@ namespace Shalltear {
 		Window::Impl* _window = nullptr;
 		Vec2I _pageSizePx{};
 		bool _hidden = false;
+		u32 _leaveAnswer = 0;
 		bool _pageFocused = false;
 		bool _fullscreen = false;
 		bool _lockLost = false;
@@ -198,6 +199,11 @@ namespace Shalltear {
 				ApplicationEvents::Suspending.Publish(bus, ApplicationSuspendingEvent{});
 			}
 			PublishState(before);
+		}
+
+		void HandleLeave(const Web::Record& record) {
+			const bool stays = _window && !WindowInternal::AskToClose(_window->self, WindowCloseReason::User, true);
+			_leaveAnswer = (static_cast<u32>(record.values[0]) << 2) | (stays ? static_cast<u32>(Web::LeaveFlag::Stays) : 0u);
 		}
 
 		void HandleFullscreen(const Web::Record& record) {
@@ -437,6 +443,9 @@ namespace Shalltear {
 					InputInternal::ReleaseHeldInput(_window->self, InputInternal::GetState().mouseScreenPos);
 				}
 				break;
+			case Web::RecordKind::Leave:
+				HandleLeave(record);
+				break;
 			case Web::RecordKind::Fullscreen:
 				HandleFullscreen(record);
 				break;
@@ -489,6 +498,7 @@ namespace Shalltear::WindowBackend {
 	}
 
 	void Terminate() {
+		Web::GetRing().leave.store(_leaveAnswer, std::memory_order_release);
 	}
 
 	bool CreateNative(Window& window, const WindowDesc& desc) {
@@ -573,6 +583,8 @@ namespace Shalltear::WindowBackend {
 		if (_window && _window->focused != focused) {
 			SetFocus(focused);
 		}
+		const bool handled = EventBus::GetGlobal().HasSubscribers(WindowEvents::CloseRequested.GetId());
+		Web::GetRing().leave.store(_leaveAnswer | (handled ? static_cast<u32>(Web::LeaveFlag::Handled) : 0u), std::memory_order_release);
 	}
 
 	void Wait(f64 timeoutSeconds) {

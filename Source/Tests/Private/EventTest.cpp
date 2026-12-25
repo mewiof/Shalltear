@@ -129,6 +129,24 @@ TEST_F(EventBusTest, UnsubscribeAll) {
 	EXPECT_EQ(subscriber->innerCallCount.load(), 0);
 }
 
+TEST_F(EventBusTest, HasSubscribersCountsLiveOnes) {
+	EventBus bus;
+	EXPECT_FALSE(bus.HasSubscribers(TestEvent.GetId()));
+
+	auto subscriber = MakeShared<TestSubscriber>();
+	Handle<TestSubscriber> handle(subscriber.get());
+	TestEvent.Subscribe(bus, handle, &TestSubscriber::OnTestEvent);
+	EXPECT_TRUE(bus.HasSubscribers(TestEvent.GetId()));
+	EXPECT_FALSE(bus.HasSubscribers(InnerEvent.GetId()));
+	TestEvent.Unsubscribe(bus, handle.GetInstanceId());
+	EXPECT_FALSE(bus.HasSubscribers(TestEvent.GetId()));
+
+	TestEvent.Subscribe(bus, handle, &TestSubscriber::OnTestEvent);
+	EXPECT_TRUE(bus.HasSubscribers(TestEvent.GetId()));
+	subscriber.reset();
+	EXPECT_FALSE(bus.HasSubscribers(TestEvent.GetId()));
+}
+
 TEST_F(EventBusTest, ThreadSafety) {
 	EventBus bus;
 	auto subscriber = MakeShared<TestSubscriber>();

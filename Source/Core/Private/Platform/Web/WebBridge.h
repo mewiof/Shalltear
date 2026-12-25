@@ -37,6 +37,8 @@ namespace Shalltear::Web {
 		// flags: stamp, values: malloc'd UTF-8 + length, selection, composing (-1 none)
 		TextState = 14,
 		TextSubmit = 15,
+		// values[0]: request id, answered in Ring::leave
+		Leave = 16,
 	};
 
 	// must match ShalltearPage.js's constants
@@ -77,6 +79,12 @@ namespace Shalltear::Web {
 		PageTransition = 1,
 	};
 
+	// must match ShalltearPage.js's constants
+	enum class LeaveFlag : u32 {
+		Stays = 1,
+		Handled = 2,
+	};
+
 	inline constexpr u32 RING_LAYOUT_VERSION = 1;
 	inline constexpr u32 RING_CAPACITY = 4096;
 	inline constexpr size_t RECORD_VALUES = 6;
@@ -97,7 +105,8 @@ namespace Shalltear::Web {
 		std::atomic<u32> written{0};
 		std::atomic<u32> read{0};
 		std::atomic<u32> dropped{0};
-		u32 reserved = 0;
+		// last answered request's id << 2, LeaveFlag bits
+		std::atomic<u32> leave{0};
 		Record records[RING_CAPACITY];
 
 		bool Post(const Record& record);

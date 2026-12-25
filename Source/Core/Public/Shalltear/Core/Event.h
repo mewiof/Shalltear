@@ -78,6 +78,7 @@ namespace Shalltear {
 
 		void Unsubscribe(StringHash eventId, u64 objectId);
 		void UnsubscribeAll(u64 objectId);
+		bool HasSubscribers(StringHash eventId);
 	private:
 		void AddDelegate(StringHash eventId, SharedPtr<IEventDelegate> delegate);
 		void Dispatch(StringHash eventId, const void* payload);

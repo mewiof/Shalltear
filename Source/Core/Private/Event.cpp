@@ -4,6 +4,8 @@
 
 #include "Module/EngineStateTable.h"
 
+#include <algorithm>
+
 namespace Shalltear {
 
 	namespace {
@@ -89,6 +91,14 @@ namespace Shalltear {
 			});
 			delegates.erase(eraseIt, delegates.end());
 		}
+	}
+
+	bool EventBus::HasSubscribers(StringHash eventId) {
+		std::lock_guard<std::mutex> lock(_mutex);
+		const auto it = _events.find(eventId);
+		return it != _events.end() && std::any_of(it->second.begin(), it->second.end(), [](const SharedPtr<IEventDelegate>& delegate) {
+				   return ObjectRegistry::Resolve(delegate->GetObjectId()) != nullptr;
+			   });
 	}
 
 	namespace ModuleInternal {

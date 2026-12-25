@@ -48,6 +48,12 @@ static unsafe class ApplicationTests {
 	}
 
 	[ConformanceTest]
+	internal static void NewBusHasNoSubscribers() {
+		using EventBus bus = new();
+		Check.True(!bus.HasSubscribers(new StringHash("Window.CloseRequested")), "nobody subscribed");
+	}
+
+	[ConformanceTest]
 	internal static void EventEndsWithItsHandler() {
 		WindowCloseRequestedEvent? late = null;
 		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => late = requested);

@@ -24,6 +24,14 @@
 			"returns": "void",
 			"params": [{ "name": "objectId", "type": "u64" }],
 			"csharp": { "member": "UnsubscribeAll", "kind": "method" }
+		},
+		{
+			"id": "HasSubscribers",
+			"cpp": "self->HasSubscribers(eventId)",
+			"returns": "bool",
+			"params": [{ "name": "eventId", "type": "StringHash" }],
+			"csharp": { "member": "HasSubscribers", "kind": "method" },
+			"doc": "True while a live object is subscribed to the event."
 		}
 	]
 }

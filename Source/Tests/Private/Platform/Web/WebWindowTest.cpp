@@ -17,6 +17,7 @@
 #include "Shalltear/Core/Window/WindowEvents.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 
+#include <atomic>
 #include <chrono>
 #include <thread>
 #include <utility>
@@ -29,6 +30,7 @@ using namespace Shalltear;
 extern "C" {
 void ShalltearTestsPostRecord(u32 kind, i32 first, i32 second);
 void ShalltearTestsPostScaled(u32 kind, i32 first, i32 second, f32 axis);
+void ShalltearTestsLeavePage(i32* answer);
 void ShalltearTestsRepostSize();
 void ShalltearTestsRepostFocus();
 f64 ShalltearTestsSnapRate(f64 rate);
@@ -79,10 +81,39 @@ namespace {
 
 		~CloseListener() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
 
-		void OnClose(const WindowCloseRequestedEvent&) { ++asked; }
+		void OnClose(const WindowCloseRequestedEvent& event) {
+			++asked;
+			cancellable = event.canCancel && event.reason == WindowCloseReason::User;
+			if (cancel) {
+				event.Cancel();
+			}
+		}
 
 		u32 asked = 0;
+		bool cancel = false;
+		bool cancellable = false;
 	};
+
+	constexpr i32 PAGE_LEFT = 1;
+	constexpr i32 PAGE_PROMPTED = 2;
+
+	struct LeaveResult {
+		i32 answer = 0;
+		std::chrono::steady_clock::duration took{};
+	};
+
+	LeaveResult LeavePage(bool pumps) {
+		std::atomic<i32> answer{0};
+		const auto start = std::chrono::steady_clock::now();
+		ShalltearTestsLeavePage(reinterpret_cast<i32*>(&answer));
+		while (answer.load() == 0 && std::chrono::steady_clock::now() - start < std::chrono::seconds(3)) {
+			if (pumps) {
+				WindowSystem::PumpEvents();
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		return {answer.load(), std::chrono::steady_clock::now() - start};
+	}
 
 	str PageText(i32 (*read)(char*, i32)) {
 		char buffer[512];
@@ -165,10 +196,71 @@ TEST_F(WebWindowTest, SecondWindowIsRefused) {
 	EXPECT_TRUE(_window.IsValid());
 }
 
+TEST_F(WebWindowTest, LeavingThePageAsksTheGame) {
+	ASSERT_TRUE(_window.IsValid());
+	auto listener = MakeShared<CloseListener>();
+	listener->Subscribe();
+	WindowSystem::PumpEvents();
+	const auto leave = [] {
+		LeaveResult result = LeavePage(true);
+		for (i32 retry = 0; retry < 4 && result.took >= std::chrono::milliseconds(250); ++retry) {
+			result = LeavePage(true);
+		}
+		return result.answer;
+	};
+	EXPECT_EQ(leave(), PAGE_LEFT);
+	EXPECT_GE(listener->asked, 1u);
+	EXPECT_TRUE(listener->cancellable);
+
+	listener->cancel = true;
+	EXPECT_EQ(leave(), PAGE_PROMPTED);
+	EXPECT_EQ(leave(), PAGE_PROMPTED);
+
+	listener->cancel = false;
+	EXPECT_EQ(leave(), PAGE_LEFT);
+	WindowSystem::PumpEvents();
+	EXPECT_TRUE(_window.IsValid());
+
+	WindowSystem::RequestDestroy(_window);
+	WindowSystem::PumpEvents();
+	const u32 asked = listener->asked;
+	listener->cancel = true;
+	EXPECT_EQ(leave(), PAGE_LEFT);
+	EXPECT_EQ(listener->asked, asked);
+}
+
+TEST_F(WebWindowTest, BusyGameGetsTheBrowsersPrompt) {
+	ASSERT_TRUE(_window.IsValid());
+	auto listener = MakeShared<CloseListener>();
+	listener->Subscribe();
+	WindowSystem::PumpEvents();
+	const LeaveResult result = LeavePage(false);
+	EXPECT_EQ(result.answer, PAGE_PROMPTED);
+	EXPECT_LT(result.took, std::chrono::seconds(1));
+	EXPECT_EQ(listener->asked, 0u);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(listener->asked, 1u);
+}
+
+TEST_F(WebWindowTest, PageWaitsOnlyForACloseHandler) {
+	ASSERT_TRUE(_window.IsValid());
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(LeavePage(false).answer, PAGE_LEFT);
+
+	auto listener = MakeShared<CloseListener>();
+	listener->Subscribe();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(LeavePage(false).answer, PAGE_PROMPTED);
+	listener.reset();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(LeavePage(false).answer, PAGE_LEFT);
+}
+
 TEST_F(WebWindowTest, QuitClosesTheWindowUnasked) {
 	ASSERT_TRUE(_window.IsValid());
 	auto listener = MakeShared<CloseListener>();
 	listener->Subscribe();
+	listener->cancel = true;
 	Application::Quit();
 	WindowSystem::PumpEvents();
 	EXPECT_FALSE(_window.IsValid());

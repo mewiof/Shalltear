@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0x7aae5e010db5e677ull
-#define SLT_BINDINGS_INPUT_DIGEST 0x641bc7796e48d117ull
+#define SLT_BRIDGE_LAYOUT_HASH 0xb90a56d6d7424b27ull
+#define SLT_BINDINGS_INPUT_DIGEST 0x9d89b0373682e5deull
 
 typedef struct SltString SltString;
 
@@ -598,6 +598,7 @@ typedef struct SltBindings {
 	int32_t (*enumConstantInfoSetValue)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*eventBusUnsubscribe)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*eventBusUnsubscribeAll)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*eventBusHasSubscribers)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*eventDelegateProxySetInvoke)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*eventDelegateProxySetGetObjectId)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*eventDelegateProxyGetBase)(const uint64_t* arguments, uint64_t* results);

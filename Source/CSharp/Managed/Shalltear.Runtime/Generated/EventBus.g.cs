@@ -37,4 +37,20 @@ public unsafe partial class EventBus {
 			throw Bridge.Failure(status, "EventBus.UnsubscribeAll");
 		}
 	}
+
+	/// <summary>True while a live object is subscribed to the event.</summary>
+	public bool HasSubscribers(in StringHash eventId) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("EventBus.HasSubscribers");
+		}
+		StringHash eventIdCopy = eventId;
+		ulong* slots = stackalloc ulong[3];
+		slots[0] = Pointer;
+		slots[1] = (ulong)&eventIdCopy;
+		int status = Bindings.table.eventBusHasSubscribers(slots, slots + 2);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "EventBus.HasSubscribers");
+		}
+		return slots[2] != 0;
+	}
 }

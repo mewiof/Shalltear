@@ -10,6 +10,7 @@ if (ENVIRONMENT_IS_WEB) {
 		const WRITTEN = 0;
 		const READ = 1;
 		const DROPPED = 2;
+		const LEAVE = 3;
 		const KIND_VISIBILITY = 1;
 		const KIND_FOCUS = 2;
 		const KIND_POINTER_MOVE = 3;
@@ -25,8 +26,11 @@ if (ENVIRONMENT_IS_WEB) {
 		const KIND_POINTER_LEAVE = 13;
 		const KIND_TEXT_STATE = 14;
 		const KIND_TEXT_SUBMIT = 15;
+		const KIND_LEAVE = 16;
 		const FLAG_DOWN = 1;
 		const FLAG_REPEAT = 2;
+		const LEAVE_STAYS = 1;
+		const LEAVE_HANDLED = 2;
 		const POINTER_MOUSE = 0;
 		const POINTER_TOUCH = 1;
 		const POINTER_PEN = 2;
@@ -66,6 +70,8 @@ if (ENVIRONMENT_IS_WEB) {
 		const REFRESH_FRAMES = 30;
 		const COMMON_RATES = [24, 25, 30, 48, 50, 60, 72, 75, 85, 90, 100, 120, 144, 160, 165, 170, 175, 180, 200, 240, 280, 360, 480, 500];
 		const BACKLOG_RETRY_MS = 10;
+		// Chromium's own limit is 500 ms
+		const LEAVE_WAIT_MS = 250;
 		const LOG_BATCH_MS = 50;
 		const LOG_BATCH_LINES = 100;
 		const LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"];
@@ -105,6 +111,7 @@ if (ENVIRONMENT_IS_WEB) {
 		let textCount = 0;
 		let composingFrom = -1;
 		const keysDown = new Set();
+		let leaveRequests = 0;
 		let audioContext = null;
 		let audioWanted = false;
 
@@ -167,6 +174,26 @@ if (ENVIRONMENT_IS_WEB) {
 				backlog.push(record);
 			}
 			retry ||= setTimeout(writeBacklog, BACKLOG_RETRY_MS);
+		}
+
+		function wantsToStay(event) {
+			const shared = stopped || !ring ? null : counters();
+			if (!shared || !(Atomics.load(shared, LEAVE) & LEAVE_HANDLED)) {
+				return false;
+			}
+			leaveRequests = (leaveRequests + 1) & 0xffffff;
+			if (backlog.length === 0 && write({ kind: KIND_LEAVE, values: [leaveRequests], time: now(event) })) {
+				const end = performance.now() + LEAVE_WAIT_MS;
+				// no Atomics.wait on page's thread (TypeError, wtf)
+				while (performance.now() < end) {
+					const answer = Atomics.load(shared, LEAVE);
+					if (answer >> 2 === leaveRequests) {
+						return (answer & LEAVE_STAYS) !== 0;
+					}
+				}
+			}
+			// busy game may have unsaved work
+			return true;
 		}
 
 		function setVisible(shown, cause, event) {
@@ -822,6 +849,11 @@ if (ENVIRONMENT_IS_WEB) {
 				pasted = { text: event.clipboardData?.getData("text/plain") ?? "", time: performance.now() };
 			});
 			window.addEventListener("devicemotion", noteMotion, { passive: true });
+			window.addEventListener("beforeunload", (event) => {
+				if (wantsToStay(event)) {
+					event.preventDefault();
+				}
+			});
 			window.addEventListener("pagehide", (event) => {
 				setVisible(false, CAUSE_PAGE_TRANSITION, event);
 				writeBackUserData();

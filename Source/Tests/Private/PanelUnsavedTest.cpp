@@ -255,6 +255,17 @@ TEST_F(PanelUnsavedFixture, CleanFloatingWindowClosesUnasked) {
 	EXPECT_TRUE(_main.IsValid());
 }
 
+TEST_F(PanelUnsavedFixture, OnlyFloatingWindowsWatchClosing) {
+	if (!TestPlatform::OpensMoreWindows()) {
+		GTEST_SKIP() << "one window per process here";
+	}
+	EventBus& bus = EventBus::GetGlobal();
+	EXPECT_FALSE(bus.HasSubscribers(WindowEvents::CloseRequested.GetId()));
+	Handle<EditorPanel> panel;
+	ASSERT_TRUE(OpenFloating(panel).IsValid());
+	EXPECT_TRUE(bus.HasSubscribers(WindowEvents::CloseRequested.GetId()));
+}
+
 TEST_F(PanelUnsavedFixture, SignOutLeavesFloatingPanelsOpen) {
 	if (!TestPlatform::OpensMoreWindows()) {
 		GTEST_SKIP() << "one window per process here";

@@ -23,6 +23,14 @@
 			"csharp": { "member": "Create", "kind": "method" }
 		},
 		{
+			"id": "RequestClose",
+			"cpp": "::Shalltear::WindowSystem::RequestClose(::Shalltear::Handle<::Shalltear::Window>(window))",
+			"returns": "void",
+			"params": [{ "name": "window", "type": "Window", "optional": true }],
+			"csharp": { "member": "RequestClose", "kind": "method" },
+			"doc": "Destroys window unless a CloseRequested handler cancels."
+		},
+		{
 			"id": "RequestDestroy",
 			"cpp": "::Shalltear::WindowSystem::RequestDestroy(::Shalltear::Handle<::Shalltear::Window>(window))",
 			"returns": "void",

@@ -16,8 +16,29 @@ namespace Shalltear {
 		Handle<Window> window;
 	};
 
+	enum class WindowCloseReason : u8 {
+		User = 0,
+		// sign-out, shutdown, activity finished by Android
+		System,
+	};
+
 	struct WindowCloseRequestedEvent {
 		Handle<Window> window;
+		WindowCloseReason reason = WindowCloseReason::User;
+		// false for last chance to save
+		bool canCancel = true;
+
+		WindowCloseRequestedEvent() = default;
+		WindowCloseRequestedEvent(Handle<Window> window, WindowCloseReason reason, bool canCancel)
+			: window(window), reason(reason), canCancel(canCancel) {}
+		// Cancel on a copy would be lost
+		WindowCloseRequestedEvent(const WindowCloseRequestedEvent&) = delete;
+		WindowCloseRequestedEvent& operator=(const WindowCloseRequestedEvent&) = delete;
+
+		void Cancel() const { _cancelled = true; }
+		bool IsCancelled() const { return canCancel && _cancelled; }
+	private:
+		mutable bool _cancelled = false;
 	};
 
 	struct WindowDestroyingEvent {

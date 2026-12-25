@@ -47,7 +47,6 @@ namespace Shalltear {
 
 		void BuildContent(UI::Context& context, UI::ElementHandle root);
 
-		void OnCloseRequested(const WindowCloseRequestedEvent& event);
 		void OnWindowDestroyed(const WindowDestroyedEvent& event);
 	private:
 		str RunWindow();

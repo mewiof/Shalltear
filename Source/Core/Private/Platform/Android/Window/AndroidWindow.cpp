@@ -375,7 +375,7 @@ namespace Shalltear {
 					if (WindowInternal::GetState().finishingActivity) {
 						WindowSystem::RequestDestroy(_window->self);
 					} else {
-						WindowEvents::CloseRequested.Publish(bus, WindowCloseRequestedEvent{_window->self});
+						WindowInternal::CloseBySystem(_window->self);
 					}
 				}
 				break;

@@ -4407,6 +4407,12 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> windowWindowDescNew;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventGetWindow;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventSetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventGetReason;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventSetReason;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventGetCanCancel;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventSetCanCancel;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventCancel;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCloseRequestedEventIsCancelled;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventGetWindow;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventSetWindow;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventWindowCreatedEventDelete;
@@ -4541,6 +4547,7 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> windowSurfaceEventSetAvailable;
 	public delegate* unmanaged<ulong*, ulong*, int> windowSystemIsInitialized;
 	public delegate* unmanaged<ulong*, ulong*, int> windowSystemCreate;
+	public delegate* unmanaged<ulong*, ulong*, int> windowSystemRequestClose;
 	public delegate* unmanaged<ulong*, ulong*, int> windowSystemRequestDestroy;
 	public delegate* unmanaged<ulong*, ulong*, int> windowSystemWaitEvents;
 	public delegate* unmanaged<ulong*, ulong*, int> windowSystemGetMonitors;
@@ -4554,7 +4561,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xd5162cee262f3658;
+	internal const ulong LAYOUT_HASH = 0x7aae5e010db5e677;
 
 	internal static SltBindings table;
 

@@ -7,6 +7,7 @@
 #include "Shalltear/Core/Types.h"
 #include "Shalltear/Core/Window/Monitor.h"
 #include "Shalltear/Core/Window/Window.h"
+#include "Shalltear/Core/Window/WindowEvents.h"
 
 #include <cmath>
 #include <new>
@@ -74,6 +75,10 @@ namespace Shalltear {
 		void ProcessDestroyQueue();
 
 		void InvokeModalTick();
+
+		bool AskToClose(Handle<Window> window, WindowCloseReason reason, bool canCancel);
+
+		void CloseBySystem(Handle<Window> window);
 
 		SHALLTEAR_CORE_API void SetRenderSize(Window& window, Vec2I sizePx);
 		SHALLTEAR_CORE_API Vec2I GetRenderSizeOverride(const Window& window);

@@ -19,6 +19,8 @@ namespace Shalltear {
 		static bool IsInitialized();
 
 		static Handle<Window> Create(const WindowDesc& desc);
+		// RequestDestroy unless cancelled by a CloseRequested handler
+		static void RequestClose(Handle<Window> window);
 		static void RequestDestroy(Handle<Window> window);
 
 		static void PumpEvents();

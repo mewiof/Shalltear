@@ -28,6 +28,15 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t WindowSystemRequestClose(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::Window* const window = reinterpret_cast<::Shalltear::Window*>(static_cast<uintptr_t>(arguments[0]));
+				::Shalltear::WindowSystem::RequestClose(::Shalltear::Handle<::Shalltear::Window>(window));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t WindowSystemRequestDestroy(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::Window* const window = reinterpret_cast<::Shalltear::Window*>(static_cast<uintptr_t>(arguments[0]));
@@ -120,6 +129,7 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillWindowSystemBindings(SltBindings& table) {
 		table.windowSystemIsInitialized = &WindowSystemIsInitialized;
 		table.windowSystemCreate = &WindowSystemCreate;
+		table.windowSystemRequestClose = &WindowSystemRequestClose;
 		table.windowSystemRequestDestroy = &WindowSystemRequestDestroy;
 		table.windowSystemWaitEvents = &WindowSystemWaitEvents;
 		table.windowSystemGetMonitors = &WindowSystemGetMonitors;

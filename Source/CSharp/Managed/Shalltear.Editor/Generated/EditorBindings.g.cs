@@ -2689,7 +2689,6 @@ internal unsafe struct SltEditorBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubRemove;
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubDeleteFromDisk;
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubBuildContent;
-	public delegate* unmanaged<ulong*, ulong*, int> projectHubOnCloseRequested;
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubOnWindowDestroyed;
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubCreate;
 	public delegate* unmanaged<ulong*, ulong*, int> projectHubProjectHubDelete;
@@ -3564,7 +3563,7 @@ internal unsafe struct SltEditorBindings {
 /// <summary>Called by generated code.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe partial class EditorBindings {
-	internal const ulong LAYOUT_HASH = 0x36d244a672ad82f8;
+	internal const ulong LAYOUT_HASH = 0xc95923df6b052271;
 
 	internal static SltEditorBindings table;
 

@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xd5162cee262f3658ull
-#define SLT_BINDINGS_INPUT_DIGEST 0xe1d8bd9bfdc9eeb1ull
+#define SLT_BRIDGE_LAYOUT_HASH 0x7aae5e010db5e677ull
+#define SLT_BINDINGS_INPUT_DIGEST 0x641bc7796e48d117ull
 
 typedef struct SltString SltString;
 
@@ -4459,6 +4459,12 @@ typedef struct SltBindings {
 	int32_t (*windowWindowDescNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCloseRequestedEventGetWindow)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCloseRequestedEventSetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventGetReason)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventSetReason)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventGetCanCancel)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventSetCanCancel)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventCancel)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCloseRequestedEventIsCancelled)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventGetWindow)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventSetWindow)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventWindowCreatedEventDelete)(const uint64_t* arguments, uint64_t* results);
@@ -4593,6 +4599,7 @@ typedef struct SltBindings {
 	int32_t (*windowSurfaceEventSetAvailable)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowSystemIsInitialized)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowSystemCreate)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowSystemRequestClose)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowSystemRequestDestroy)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowSystemWaitEvents)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowSystemGetMonitors)(const uint64_t* arguments, uint64_t* results);

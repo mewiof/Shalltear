@@ -3,7 +3,7 @@
 
 #include "ScriptBridge.h"
 
-#define SLT_EDITOR_LAYOUT_HASH 0x36d244a672ad82f8ull
+#define SLT_EDITOR_LAYOUT_HASH 0xc95923df6b052271ull
 
 typedef struct SltEditorBindings {
 	int32_t (*actionFnGetIsSet)(const uint64_t* arguments, uint64_t* results);
@@ -2685,7 +2685,6 @@ typedef struct SltEditorBindings {
 	int32_t (*projectHubRemove)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*projectHubDeleteFromDisk)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*projectHubBuildContent)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*projectHubOnCloseRequested)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*projectHubOnWindowDestroyed)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*projectHubCreate)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*projectHubProjectHubDelete)(const uint64_t* arguments, uint64_t* results);

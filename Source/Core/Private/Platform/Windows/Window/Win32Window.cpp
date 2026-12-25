@@ -9,6 +9,7 @@
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/StringUtil.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
+#include "Shalltear/Core/Window/WindowSystem.h"
 
 #include "Input/InputInternal.h"
 
@@ -516,7 +517,20 @@ namespace Shalltear::Win32 {
 		switch (msg) {
 		case WM_CLOSE:
 			if (CanPublish(*impl)) {
-				WindowEvents::CloseRequested.Publish(bus, WindowCloseRequestedEvent{impl->self});
+				WindowSystem::RequestClose(impl->self);
+			}
+			return 0;
+
+		case WM_QUERYENDSESSION:
+			if (CanPublish(*impl) && (lParam & ENDSESSION_CRITICAL) == 0) {
+				return WindowInternal::AskToClose(impl->self, WindowCloseReason::System, true) ? TRUE : FALSE;
+			}
+			return TRUE;
+
+		case WM_ENDSESSION:
+			// process may be killed once this returns
+			if (wParam && CanPublish(*impl)) {
+				WindowInternal::CloseBySystem(impl->self);
 			}
 			return 0;
 

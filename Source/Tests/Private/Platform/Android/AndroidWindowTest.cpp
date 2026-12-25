@@ -80,9 +80,16 @@ namespace {
 
 		~CloseListener() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
 
-		void OnClose(const WindowCloseRequestedEvent&) { ++asked; }
+		void OnClose(const WindowCloseRequestedEvent& event) {
+			++asked;
+			reason = event.reason;
+			canCancel = event.canCancel;
+			event.Cancel();
+		}
 
 		u32 asked = 0;
+		bool canCancel = true;
+		WindowCloseReason reason = WindowCloseReason::User;
 	};
 
 	class DensityListener : public Object {
@@ -138,6 +145,17 @@ TEST_F(AndroidWindowStateTest, RenderSizeIsKept) {
 	EXPECT_EQ(WindowInternal::GetRenderSizeOverride(*_window.Get()), Vec2I(320, 200));
 	WindowInternal::SetRenderSize(*_window.Get(), {0, 0});
 	EXPECT_EQ(WindowInternal::GetRenderSizeOverride(*_window.Get()), Vec2I());
+}
+
+TEST_F(AndroidWindowStateTest, FinishedActivityClosesTheWindow) {
+	CloseListener listener;
+	listener.Subscribe();
+	PostFinishedActivity();
+	EXPECT_EQ(listener.asked, 1u);
+	EXPECT_EQ(listener.reason, WindowCloseReason::System);
+	EXPECT_FALSE(listener.canCancel);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(_window.IsValid());
 }
 
 TEST_F(AndroidWindowStateTest, OwnQuitRaisesNoCloseRequest) {

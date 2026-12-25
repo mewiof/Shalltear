@@ -23,7 +23,10 @@ namespace {
 
 		~CloseRecorder() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
 
-		void OnClose(const WindowCloseRequestedEvent&) { ++count; }
+		void OnClose(const WindowCloseRequestedEvent& event) {
+			++count;
+			event.Cancel();
+		}
 
 		int count = 0;
 	};

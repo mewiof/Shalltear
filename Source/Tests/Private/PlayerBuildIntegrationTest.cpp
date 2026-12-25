@@ -78,6 +78,7 @@ namespace {
 #include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
 #include "Shalltear/Core/Module/ModuleEvents.h"
+#include "Shalltear/Core/Window/WindowEvents.h"
 
 #include "Game/BuildStamp.h"
 
@@ -88,11 +89,18 @@ using namespace Shalltear;
 namespace {
 
 	u32 _endFrameRuns = 0;
+	u32 _closeRequests = 0;
 
 	class ReadyProbe final : public Object {
 	public:
 		void OnReady(const EmptyEventPayload&) {
 			SLT_LOG_INFO("PlayerProbe", "SHALLTEAR_EXTENSION_PROBE ready");
+		}
+
+		void OnCloseRequested(const WindowCloseRequestedEvent& event) {
+			if (++_closeRequests == 1) {
+				event.Cancel();
+			}
 		}
 	};
 
@@ -111,7 +119,9 @@ namespace {
 					 component && component->ownerModule == owner ? "yes" : "no");
 		FrameStages::Register(FrameStage::EndFrame, FrameStagePosition::Normal, &OnEndFrame, nullptr, owner);
 		if (BuildStamp::IsPlayer) {
-			ModuleEvents::ExtensionsRegistered.Subscribe(EventBus::GetGlobal(), Handle<ReadyProbe>(New<ReadyProbe>(MemTag::Scene)), &ReadyProbe::OnReady);
+			const Handle<ReadyProbe> probe(New<ReadyProbe>(MemTag::Scene));
+			ModuleEvents::ExtensionsRegistered.Subscribe(EventBus::GetGlobal(), probe, &ReadyProbe::OnReady);
+			WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), probe, &ReadyProbe::OnCloseRequested);
 		}
 	}
 
@@ -400,6 +410,11 @@ void PotionDrinker::OnEnable() {
 		std::ofstream file(path, std::ios::binary | std::ios::trunc);
 		file << bytes;
 	}
+
+	struct LaunchedGame {
+		TestPlatform::LaunchedProcess* process = nullptr;
+		~LaunchedGame() { TestPlatform::Terminate(process); }
+	};
 
 	class PlayerBuildIntegrationTest : public ::testing::Test {
 	protected:
@@ -1382,6 +1397,19 @@ TEST_F(PlayerBuildIntegrationTest, PipelineRunsStaticPlayer) {
 	EXPECT_NE(quitLog.find("player exited after"), str::npos) << quitLog;
 	EXPECT_EQ(quitLog.find("--frames run complete"), str::npos) << quitLog;
 
+	{
+		LaunchedGame game{TestPlatform::Launch("\"" + playerExe.generic_string() + "\"")};
+		ASSERT_NE(game.process, nullptr);
+		str windowsSeen;
+		ASSERT_TRUE(TestPlatform::WaitForWindow(game.process, "PlayerProbe", 30000, windowsSeen)) << windowsSeen;
+		i32 gameExitCode = 1;
+		ASSERT_TRUE(TestPlatform::CloseWindow(game.process));
+		ASSERT_FALSE(TestPlatform::WaitForExit(game.process, 1500, gameExitCode));
+		ASSERT_TRUE(TestPlatform::CloseWindow(game.process));
+		ASSERT_TRUE(TestPlatform::WaitForExit(game.process, 60000, gameExitCode));
+		EXPECT_EQ(gameExitCode, 0);
+	}
+
 	WriteProfile("Windows Server", SLT_TEST_HOST_TARGET "Server", {"Assets/Scenes/Boot.scene"},
 				 {{"version", "1.0.0"}, {"buildNumber", "${AUTO}"}});
 
@@ -1537,11 +1565,7 @@ TEST_F(PlayerBuildIntegrationTest, TheCloseButtonEndsAShippedGame) {
 	if (str reason; !CreatesDevice(reason)) {
 		GTEST_SKIP() << "no Vulkan device (" << reason << ")";
 	}
-	struct Game {
-		TestPlatform::LaunchedProcess* process = nullptr;
-		~Game() { TestPlatform::Terminate(process); }
-	} game;
-	game.process = TestPlatform::Launch("\"" + playerExe.generic_string() + "\"");
+	LaunchedGame game{TestPlatform::Launch("\"" + playerExe.generic_string() + "\"")};
 	ASSERT_NE(game.process, nullptr);
 
 	str windowsSeen;

@@ -542,6 +542,20 @@ TEST_F(CSharpRuntimeFixture, ScriptsUnloadAfterTheirBridge) {
 	SceneSystem::Terminate();
 }
 
+TEST_F(CSharpRuntimeFixture, WindowCloseIsCancelled) {
+	WindowSystem::Initialize();
+	ASSERT_TRUE(Attach()) << _error;
+	ASSERT_TRUE(LoadConformance()) << _log.Delivered().Joined();
+	_hooks->takeRecords();
+	str message;
+	EXPECT_EQ(Run("WindowProbe.ClosesUnlessCancelled", message), SLT_OK) << message;
+	EXPECT_EQ(_hooks->takeRecords(), (std::vector<str>{"asked 2"}));
+	EXPECT_EQ(WindowSystem::GetWindowCount(), 1u);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(WindowSystem::GetWindowCount(), 0u);
+	WindowSystem::Terminate();
+}
+
 TEST_F(CSharpRuntimeFixture, CamerasAreListed) {
 	WindowSystem::Initialize();
 	RenderSystem::Initialize();

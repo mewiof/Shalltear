@@ -7,6 +7,19 @@
 	],
 	"class": "Shalltear.WindowCloseRequestedEvent",
 	"instance": "WindowCloseRequestedEvent",
+	"doc": "Raised before a window closes (RequestDestroy and Application.Quit raise none).",
+	"enums": [
+		{
+			"name": "WindowCloseReason",
+			"cpp": "::Shalltear::WindowCloseReason",
+			"underlying": "u8",
+			"doc": "Source of a close request.",
+			"values": [
+				{ "name": "User", "value": 0, "doc": "Close button, Alt+F4, taskbar, RequestClose or leaving the page." },
+				{ "name": "System", "value": 1, "doc": "Sign-out, shutdown or activity finished by Android." }
+			]
+		}
+	],
 	"functions": [
 		{
 			"id": "GetWindow",
@@ -21,6 +34,52 @@
 			"returns": "void",
 			"params": [{ "name": "value", "type": "Window", "optional": true }],
 			"csharp": { "member": "Window", "kind": "setter" }
+		},
+		{
+			"id": "GetReason",
+			"cpp": "self->reason",
+			"returns": "WindowCloseReason",
+			"params": [],
+			"csharp": { "member": "Reason", "kind": "getter" },
+			"doc": "Source of the request."
+		},
+		{
+			"id": "SetReason",
+			"cpp": "self->reason = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "WindowCloseReason" }],
+			"csharp": { "member": "Reason", "kind": "setter" }
+		},
+		{
+			"id": "GetCanCancel",
+			"cpp": "self->canCancel",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "CanCancel", "kind": "getter" },
+			"doc": "False for the last chance to save."
+		},
+		{
+			"id": "SetCanCancel",
+			"cpp": "self->canCancel = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "bool" }],
+			"csharp": { "member": "CanCancel", "kind": "setter" }
+		},
+		{
+			"id": "Cancel",
+			"cpp": "self->Cancel()",
+			"returns": "void",
+			"params": [],
+			"csharp": { "member": "Cancel", "kind": "method" },
+			"doc": "Leaves the window open (no effect when CanCancel is false)."
+		},
+		{
+			"id": "IsCancelled",
+			"cpp": "self->IsCancelled()",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "IsCancelled", "kind": "getter" },
+			"doc": "True once a handler has cancelled."
 		}
 	]
 }

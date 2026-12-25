@@ -134,13 +134,6 @@
 			"csharp": { "member": "BuildContent", "kind": "method" }
 		},
 		{
-			"id": "OnCloseRequested",
-			"cpp": "self->OnCloseRequested(*eventValue)",
-			"returns": "void",
-			"params": [{ "name": "eventValue", "type": "WindowCloseRequestedEvent" }],
-			"csharp": { "member": "OnCloseRequested", "kind": "method" }
-		},
-		{
 			"id": "OnWindowDestroyed",
 			"cpp": "self->OnWindowDestroyed(eventValue)",
 			"returns": "void",

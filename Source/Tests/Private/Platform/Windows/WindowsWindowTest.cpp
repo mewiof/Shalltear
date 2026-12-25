@@ -1,5 +1,7 @@
 #include "TestsPCH.h"
 
+#include "Shalltear/Core/Event.h"
+#include "Shalltear/Core/Memory.h"
 #include "Shalltear/Core/StringUtil.h"
 #include "Shalltear/Core/Window.h"
 
@@ -16,6 +18,78 @@
 
 using namespace Shalltear;
 using WindowTestSupport::HiddenDesc;
+
+namespace {
+
+	class SignOutListener : public Object {
+	public:
+		void Subscribe() {
+			WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), Handle<SignOutListener>(this), &SignOutListener::OnClose);
+		}
+
+		~SignOutListener() override { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
+
+		void OnClose(const WindowCloseRequestedEvent& event) {
+			++count;
+			reason = event.reason;
+			canCancel = event.canCancel;
+			if (cancel) {
+				event.Cancel();
+			}
+		}
+
+		int count = 0;
+		bool cancel = false;
+		bool canCancel = false;
+		WindowCloseReason reason = WindowCloseReason::User;
+	};
+
+} // anonymous namespace
+
+TEST_F(WindowTest, SignOutAsksThenCloses) {
+	auto listener = MakeShared<SignOutListener>();
+	listener->Subscribe();
+	Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	HWND hwnd = static_cast<HWND>(window->GetNativeHandle().window);
+	const LPARAM signOut = static_cast<LPARAM>(ENDSESSION_LOGOFF);
+
+	EXPECT_EQ(::SendMessageW(hwnd, WM_QUERYENDSESSION, 0, signOut), TRUE);
+	EXPECT_EQ(listener->count, 1);
+	EXPECT_EQ(listener->reason, WindowCloseReason::System);
+	EXPECT_TRUE(listener->canCancel);
+	::SendMessageW(hwnd, WM_ENDSESSION, FALSE, signOut);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(listener->count, 1);
+	EXPECT_TRUE(window.IsValid());
+
+	listener->cancel = true;
+	EXPECT_EQ(::SendMessageW(hwnd, WM_QUERYENDSESSION, 0, signOut), FALSE);
+	EXPECT_EQ(listener->count, 2);
+	::SendMessageW(hwnd, WM_ENDSESSION, TRUE, signOut);
+	EXPECT_EQ(listener->count, 3);
+	EXPECT_EQ(listener->reason, WindowCloseReason::System);
+	EXPECT_FALSE(listener->canCancel);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(window.IsValid());
+}
+
+TEST_F(WindowTest, ForcedShutdownAsksNobody) {
+	auto listener = MakeShared<SignOutListener>();
+	listener->Subscribe();
+	listener->cancel = true;
+	Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	HWND hwnd = static_cast<HWND>(window->GetNativeHandle().window);
+
+	EXPECT_EQ(::SendMessageW(hwnd, WM_QUERYENDSESSION, 0, ENDSESSION_CRITICAL), TRUE);
+	EXPECT_EQ(listener->count, 0);
+	::SendMessageW(hwnd, WM_ENDSESSION, TRUE, ENDSESSION_CRITICAL);
+	EXPECT_EQ(listener->count, 1);
+	EXPECT_FALSE(listener->canCancel);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(window.IsValid());
+}
 
 TEST_F(WindowTest, DpiChangeUsesSuggestedRect) {
 	WindowDesc desc = HiddenDesc({560, 420});

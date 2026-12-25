@@ -1,6 +1,7 @@
 #include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
+#include "Shalltear/Core/Window/WindowSystem.h"
 
 #include "Input/InputInternal.h"
 #include "Window/CursorWrap.h"
@@ -186,7 +187,7 @@ namespace Shalltear::Linux {
 			return true;
 		case HitTestResult::CloseButton:
 			if (CanPublish(impl)) {
-				WindowEvents::CloseRequested.Publish(EventBus::GetGlobal(), WindowCloseRequestedEvent{impl.self});
+				WindowSystem::RequestClose(impl.self);
 			}
 			return true;
 		default:

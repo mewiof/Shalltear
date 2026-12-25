@@ -8,6 +8,10 @@
 
 namespace Shalltear::CSharpImpl::Generated {
 
+	static_assert(sizeof(::Shalltear::WindowCloseReason) == sizeof(uint8_t));
+	static_assert(static_cast<int64_t>(::Shalltear::WindowCloseReason::User) == 0);
+	static_assert(static_cast<int64_t>(::Shalltear::WindowCloseReason::System) == 1);
+
 	namespace {
 
 		int32_t WindowCloseRequestedEventGetWindow(const uint64_t* arguments, uint64_t* results) noexcept {
@@ -25,11 +29,65 @@ namespace Shalltear::CSharpImpl::Generated {
 			});
 		}
 
+		int32_t WindowCloseRequestedEventGetReason(const uint64_t* arguments, uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = static_cast<uint64_t>((static_cast<uint8_t>(self->reason)));
+			});
+		}
+
+		int32_t WindowCloseRequestedEventSetReason(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::WindowCloseReason value = static_cast<::Shalltear::WindowCloseReason>(static_cast<uint8_t>(arguments[1]));
+				self->reason = value;
+			});
+		}
+
+		int32_t WindowCloseRequestedEventGetCanCancel(const uint64_t* arguments, uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = (self->canCancel) ? 1 : 0;
+			});
+		}
+
+		int32_t WindowCloseRequestedEventSetCanCancel(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				const bool value = arguments[1] != 0;
+				self->canCancel = value;
+			});
+		}
+
+		int32_t WindowCloseRequestedEventCancel(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				self->Cancel();
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowCloseRequestedEventIsCancelled(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::WindowCloseRequestedEvent* const self = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = (self->IsCancelled()) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 	} // anonymous namespace
 
 	void FillWindowCloseRequestedEventBindings(SltBindings& table) {
 		table.windowCloseRequestedEventGetWindow = &WindowCloseRequestedEventGetWindow;
 		table.windowCloseRequestedEventSetWindow = &WindowCloseRequestedEventSetWindow;
+		table.windowCloseRequestedEventGetReason = &WindowCloseRequestedEventGetReason;
+		table.windowCloseRequestedEventSetReason = &WindowCloseRequestedEventSetReason;
+		table.windowCloseRequestedEventGetCanCancel = &WindowCloseRequestedEventGetCanCancel;
+		table.windowCloseRequestedEventSetCanCancel = &WindowCloseRequestedEventSetCanCancel;
+		table.windowCloseRequestedEventCancel = &WindowCloseRequestedEventCancel;
+		table.windowCloseRequestedEventIsCancelled = &WindowCloseRequestedEventIsCancelled;
 	}
 
 } // namespace Shalltear::CSharpImpl::Generated

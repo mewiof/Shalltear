@@ -91,6 +91,31 @@ namespace Shalltear {
 			state.inModalTick = false;
 		}
 
+		bool AskToClose(Handle<Window> window, WindowCloseReason reason, bool canCancel) {
+			const Vector<u64>& queue = GetState().destroyQueue;
+			if (std::find(queue.begin(), queue.end(), window.GetInstanceId()) != queue.end()) {
+				return true;
+			}
+			if (reason == WindowCloseReason::System) {
+				SLT_LOG_INFO("Platform", "close requested by the system");
+			}
+			const WindowCloseRequestedEvent event(window, reason, canCancel);
+			WindowEvents::CloseRequested.Publish(EventBus::GetGlobal(), event);
+			if (!event.IsCancelled()) {
+				return true;
+			}
+			// dialog unseen while minimized
+			if (Window* asking = window.Get(); asking && asking->IsVisible() && asking->IsMinimized()) {
+				asking->Restore();
+			}
+			return false;
+		}
+
+		void CloseBySystem(Handle<Window> window) {
+			AskToClose(window, WindowCloseReason::System, false);
+			WindowSystem::RequestDestroy(window);
+		}
+
 	} // namespace WindowInternal
 
 	using WindowInternal::GetState;
@@ -168,6 +193,13 @@ namespace Shalltear {
 		Handle<Window> handle(window);
 		WindowEvents::Created.Publish(EventBus::GetGlobal(), WindowCreatedEvent{handle});
 		return handle;
+	}
+
+	void WindowSystem::RequestClose(Handle<Window> window) {
+		SLT_WINDOW_ASSERT_MAIN_THREAD();
+		if (window.IsValid() && WindowInternal::AskToClose(window, WindowCloseReason::User, true)) {
+			RequestDestroy(window);
+		}
 	}
 
 	void WindowSystem::RequestDestroy(Handle<Window> window) {

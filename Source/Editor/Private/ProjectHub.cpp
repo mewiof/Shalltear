@@ -400,7 +400,7 @@ namespace Shalltear {
 		Handle<Window> hubWindow = _window;
 		_maximizeButtonFace = EditorChromeOps::BuildWindowControls(
 								  context, header, _window,
-								  [hubWindow]() { WindowSystem::RequestDestroy(hubWindow); })
+								  [hubWindow]() { WindowSystem::RequestClose(hubWindow); })
 								  .maximizeFace;
 		_showedMaximized = false;
 
@@ -802,7 +802,6 @@ namespace Shalltear {
 
 		EventBus& bus = EventBus::GetGlobal();
 		Handle<ProjectHub> self(this);
-		WindowEvents::CloseRequested.Subscribe(bus, self, &ProjectHub::OnCloseRequested);
 		WindowEvents::Destroyed.Subscribe(bus, self, &ProjectHub::OnWindowDestroyed);
 		WindowSystem::SetModalTickCallback(
 			[](void* user) { static_cast<ProjectHub*>(user)->RunFrame(); }, this);
@@ -868,12 +867,6 @@ namespace Shalltear {
 			UISystem::Update();
 		}
 		RenderSystem::RenderAll();
-	}
-
-	void ProjectHub::OnCloseRequested(const WindowCloseRequestedEvent& event) {
-		if (event.window == _window) {
-			WindowSystem::RequestDestroy(_window);
-		}
 	}
 
 	void ProjectHub::OnWindowDestroyed(const WindowDestroyedEvent& event) {

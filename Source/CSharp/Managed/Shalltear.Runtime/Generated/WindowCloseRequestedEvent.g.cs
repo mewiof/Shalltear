@@ -9,6 +9,15 @@ using Shalltear.Interop;
 
 namespace Shalltear;
 
+/// <summary>Source of a close request.</summary>
+public enum WindowCloseReason : byte {
+	/// <summary>Close button, Alt+F4, taskbar, RequestClose or leaving the page.</summary>
+	User = 0,
+	/// <summary>Sign-out, shutdown or activity finished by Android.</summary>
+	System = 1,
+}
+
+/// <summary>Raised before a window closes (RequestDestroy and Application.Quit raise none).</summary>
 public unsafe partial class WindowCloseRequestedEvent {
 	public Window? Window {
 		get {
@@ -28,6 +37,79 @@ public unsafe partial class WindowCloseRequestedEvent {
 			if (status != Bridge.OK) {
 				throw Bridge.Failure(status, "WindowCloseRequestedEvent.Window");
 			}
+		}
+	}
+
+	/// <summary>Source of the request.</summary>
+	public WindowCloseReason Reason {
+		get {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			int status = Bindings.table.windowCloseRequestedEventGetReason(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "WindowCloseRequestedEvent.Reason");
+			}
+			return (WindowCloseReason)(byte)slots[1];
+		}
+		set {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			slots[1] = (ulong)(byte)value;
+			int status = Bindings.table.windowCloseRequestedEventSetReason(slots, slots + 2);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "WindowCloseRequestedEvent.Reason");
+			}
+		}
+	}
+
+	/// <summary>False for the last chance to save.</summary>
+	public bool CanCancel {
+		get {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			int status = Bindings.table.windowCloseRequestedEventGetCanCancel(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "WindowCloseRequestedEvent.CanCancel");
+			}
+			return slots[1] != 0;
+		}
+		set {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			slots[1] = value ? 1UL : 0UL;
+			int status = Bindings.table.windowCloseRequestedEventSetCanCancel(slots, slots + 2);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "WindowCloseRequestedEvent.CanCancel");
+			}
+		}
+	}
+
+	/// <summary>Leaves the window open (no effect when CanCancel is false).</summary>
+	public void Cancel() {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowCloseRequestedEvent.Cancel");
+		}
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = Pointer;
+		int status = Bindings.table.windowCloseRequestedEventCancel(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "WindowCloseRequestedEvent.Cancel");
+		}
+	}
+
+	/// <summary>True once a handler has cancelled.</summary>
+	public bool IsCancelled {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("WindowCloseRequestedEvent.IsCancelled");
+			}
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			int status = Bindings.table.windowCloseRequestedEventIsCancelled(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "WindowCloseRequestedEvent.IsCancelled");
+			}
+			return slots[1] != 0;
 		}
 	}
 }

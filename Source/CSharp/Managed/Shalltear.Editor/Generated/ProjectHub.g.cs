@@ -283,20 +283,6 @@ public unsafe partial class ProjectHub {
 		}
 	}
 
-	public void OnCloseRequested(WindowCloseRequestedEvent eventValue) {
-		if (Bridge.OffMainThread) {
-			Bridge.ThrowOffMainThread("ProjectHub.OnCloseRequested");
-		}
-		ArgumentNullException.ThrowIfNull(eventValue);
-		ulong* slots = stackalloc ulong[2];
-		slots[0] = Pointer;
-		slots[1] = eventValue.Pointer;
-		int status = EditorBindings.table.projectHubOnCloseRequested(slots, slots + 2);
-		if (status != Bridge.OK) {
-			throw Bridge.Failure(status, "ProjectHub.OnCloseRequested");
-		}
-	}
-
 	public void OnWindowDestroyed(in WindowDestroyedEvent eventValue) {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("ProjectHub.OnWindowDestroyed");

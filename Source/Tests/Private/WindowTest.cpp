@@ -46,6 +46,11 @@ namespace {
 		void OnCloseRequested(const WindowCloseRequestedEvent& event) {
 			closeRequestedCount++;
 			lastCloseRequested = event.window;
+			lastCloseReason = event.reason;
+			lastCloseCanCancel = event.canCancel;
+			if (cancelCloseRequest) {
+				event.Cancel();
+			}
 			if (destroyOnCloseRequest) {
 				WindowSystem::RequestDestroy(event.window);
 			}
@@ -68,6 +73,9 @@ namespace {
 		int closeRequestedCount = 0;
 		int resizedCount = 0;
 		bool destroyOnCloseRequest = false;
+		bool cancelCloseRequest = false;
+		bool lastCloseCanCancel = false;
+		WindowCloseReason lastCloseReason = WindowCloseReason::System;
 		bool destroyingHandleWasValid = false;
 		u64 lastDestroyedId = 0;
 		Handle<Window> lastCreated;
@@ -142,8 +150,100 @@ TEST_F(WindowTest, PostedCloseBecomesCloseRequestedEvent) {
 
 	EXPECT_EQ(recorder->closeRequestedCount, 1);
 	EXPECT_EQ(recorder->lastCloseRequested, window);
+	EXPECT_EQ(recorder->lastCloseReason, WindowCloseReason::User);
+	EXPECT_TRUE(recorder->lastCloseCanCancel);
 	EXPECT_TRUE(window.IsValid());
-	EXPECT_EQ(WindowSystem::GetWindowCount(), 1u);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(window.IsValid());
+	EXPECT_EQ(WindowSystem::GetWindowCount(), 0u);
+}
+
+TEST_F(WindowTest, CancelledCloseLeavesTheWindowOpen) {
+	auto recorder = MakeShared<WindowEventRecorder>();
+	recorder->SubscribeAll();
+	recorder->cancelCloseRequest = true;
+
+	Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	TestPlatform::PostClose(window);
+	WindowSystem::PumpEvents();
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(recorder->closeRequestedCount, 1);
+	EXPECT_TRUE(window.IsValid());
+
+	WindowSystem::RequestClose(window);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(recorder->closeRequestedCount, 2);
+	EXPECT_TRUE(window.IsValid());
+
+	recorder->cancelCloseRequest = false;
+	WindowSystem::RequestClose(window);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(recorder->closeRequestedCount, 3);
+	EXPECT_FALSE(window.IsValid());
+}
+
+TEST_F(WindowTest, OneCancelIsEnough) {
+	auto first = MakeShared<WindowEventRecorder>();
+	auto second = MakeShared<WindowEventRecorder>();
+	auto third = MakeShared<WindowEventRecorder>();
+	first->SubscribeAll();
+	second->SubscribeAll();
+	third->SubscribeAll();
+	second->cancelCloseRequest = true;
+
+	Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	WindowSystem::RequestClose(window);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(third->closeRequestedCount, 1);
+	EXPECT_TRUE(window.IsValid());
+}
+
+TEST_F(WindowTest, CancelledCloseRestoresMinimizedWindow) {
+	auto recorder = MakeShared<WindowEventRecorder>();
+	recorder->SubscribeAll();
+	recorder->cancelCloseRequest = true;
+	WindowDesc desc = HiddenDesc();
+	desc.position = Vec2I{200, 180};
+	Handle<Window> window = WindowSystem::Create(desc);
+	ASSERT_TRUE(window.IsValid());
+	WindowSystem::RequestClose(window);
+	EXPECT_FALSE(window->IsVisible());
+
+	window->Show();
+	window->Minimize();
+	WindowSystem::PumpEvents();
+	ASSERT_TRUE(window->IsMinimized());
+	WindowSystem::RequestClose(window);
+	WindowSystem::PumpEvents();
+	EXPECT_TRUE(window->IsVisible());
+	EXPECT_FALSE(window->IsMinimized());
+
+	window->Minimize();
+	WindowSystem::PumpEvents();
+	ASSERT_TRUE(window->IsMinimized());
+	recorder->destroyOnCloseRequest = true;
+	WindowSystem::RequestClose(window);
+	EXPECT_FALSE(window->IsVisible());
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(window.IsValid());
+}
+
+TEST_F(WindowTest, ClosingWindowIsAskedOnce) {
+	auto recorder = MakeShared<WindowEventRecorder>();
+	recorder->SubscribeAll();
+
+	Handle<Window> window = WindowSystem::Create(HiddenDesc());
+	ASSERT_TRUE(window.IsValid());
+	WindowSystem::RequestClose(window);
+	WindowSystem::RequestClose(window);
+	EXPECT_EQ(recorder->closeRequestedCount, 1);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(window.IsValid());
+
+	WindowSystem::RequestClose(window);
+	EXPECT_EQ(recorder->closeRequestedCount, 1);
 }
 
 TEST_F(WindowTest, DestroyFromInsideCallbackIsSafe) {

@@ -27,6 +27,27 @@ static unsafe class ApplicationTests {
 	}
 
 	[ConformanceTest]
+	internal static void CancelReachesThePublisher() {
+		WindowCloseReason reason = WindowCloseReason.System;
+		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => {
+			reason = requested.Reason;
+			requested.Cancel();
+		});
+		using WindowCloseRequestedEvent asked = new();
+		Check.True(asked.CanCancel && !asked.IsCancelled, "open to a cancel");
+		WindowEvents.PublishCloseRequested(asked);
+		Check.True(asked.IsCancelled, "cancelled by its handler");
+		Check.Equal(WindowCloseReason.User, reason);
+		using WindowCloseRequestedEvent last = new();
+		last.CanCancel = false;
+		last.Reason = WindowCloseReason.System;
+		WindowEvents.PublishCloseRequested(last);
+		EngineEvents.Unsubscribe(subscription);
+		Check.True(!last.IsCancelled, "last request can't be cancelled");
+		Check.Equal(WindowCloseReason.System, reason);
+	}
+
+	[ConformanceTest]
 	internal static void EventEndsWithItsHandler() {
 		WindowCloseRequestedEvent? late = null;
 		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => late = requested);
@@ -63,6 +84,29 @@ static unsafe class ApplicationTests {
 		EngineEvents.Unsubscribe(suspending);
 		EngineEvents.Unsubscribe(resumed);
 		EngineEvents.Unsubscribe(memoryLow);
+	}
+}
+
+static class WindowProbe {
+	[ConformanceTest]
+	internal static void ClosesUnlessCancelled() {
+		if (!WindowSystem.IsInitialized) {
+			BindingProbe.Record("no windows");
+			return;
+		}
+		using WindowDesc desc = new();
+		desc.Flags = WindowFlags.Hidden;
+		Window window = WindowSystem.Create(desc)!;
+		int asked = 0;
+		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => {
+			if (++asked == 1) {
+				requested.Cancel();
+			}
+		});
+		WindowSystem.RequestClose(window);
+		WindowSystem.RequestClose(window);
+		EngineEvents.Unsubscribe(subscription);
+		BindingProbe.Record("asked " + asked);
 	}
 }
 

@@ -7,7 +7,6 @@
 #include "Shalltear/Core/Application.h"
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Asset/PakFormat.h"
-#include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
 #include "Shalltear/Core/Graphics/RHIDevice.h"
@@ -15,7 +14,6 @@
 #include "Shalltear/Core/Jobs/JobSystem.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Memory.h"
-#include "Shalltear/Core/Object.h"
 #include "Shalltear/Core/Reflection/TypeRegistry.h"
 #include "Shalltear/Core/Scene/Scene.h"
 #include "Shalltear/Core/Scene/SceneSystem.h"
@@ -25,7 +23,6 @@
 #include "Shalltear/Core/UI/UISystem.h"
 #include "Shalltear/Core/Window/FrameLoop.h"
 #include "Shalltear/Core/Window/Window.h"
-#include "Shalltear/Core/Window/WindowEvents.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <algorithm>
@@ -94,20 +91,6 @@ namespace Shalltear {
 			}
 			return options;
 		}
-
-		class PlayerWindowPolicy : public Object {
-		public:
-			void Subscribe() {
-				WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), Handle<PlayerWindowPolicy>(this),
-													   &PlayerWindowPolicy::OnCloseRequested);
-			}
-			void Unsubscribe() { EventBus::GetGlobal().UnsubscribeAll(GetInstanceId()); }
-
-			void OnCloseRequested(const WindowCloseRequestedEvent& event) {
-				SLT_LOG_INFO("Player", "close requested. Shutting down");
-				WindowSystem::RequestDestroy(event.window);
-			}
-		};
 
 		str GetExecutableDirectory() {
 			return FileSystem::GetExecutablePath().GetDirectory();
@@ -211,9 +194,6 @@ namespace Shalltear {
 		}
 		ApplyPackagedIcon(*window.Get());
 
-		PlayerWindowPolicy quitPolicy;
-		quitPolicy.Subscribe();
-
 		if (manifest.scenes.empty()) {
 			SLT_LOG_WARN("Player", "this build stages no scenes (window will be empty)");
 		} else {
@@ -275,8 +255,6 @@ namespace Shalltear {
 				WindowSystem::RequestDestroy(window);
 			}
 		}
-		// bus has a handle to this stack local
-		quitPolicy.Unsubscribe();
 		SLT_LOG_INFO("Player", "player exited after {} frame(s)", Time::GetFrameCount());
 		return 0;
 	}

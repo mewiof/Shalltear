@@ -38,6 +38,19 @@ public static unsafe partial class WindowSystem {
 		return NativeObject.Wrap(slots[1], false, static (pointer, owned) => new Window(pointer, owned), null);
 	}
 
+	/// <summary>Destroys window unless a CloseRequested handler cancels.</summary>
+	public static void RequestClose(Window? window = null) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowSystem.RequestClose");
+		}
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = window is null ? 0UL : window.Pointer;
+		int status = Bindings.table.windowSystemRequestClose(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "WindowSystem.RequestClose");
+		}
+	}
+
 	public static void RequestDestroy(Window? window = null) {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("WindowSystem.RequestDestroy");

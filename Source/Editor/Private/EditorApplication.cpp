@@ -55,6 +55,7 @@
 #include "SceneFileFlows.h"
 #include "UIBuilderCommands.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #include <cctype>
@@ -98,6 +99,13 @@ namespace Shalltear {
 			for (StringHash panelId : docked) {
 				PanelManager::CloseByDockId(panelId);
 			}
+		}
+
+		bool HasUnsavedWork() {
+			Vector<Handle<EditorPanel>> panels{GetMemoryResource(MemTag::Editor)};
+			PanelManager::GetOpenPanels(panels);
+			return EditorSceneOps::AnyDirty() || EditorAssetOps::AnyDirty() ||
+				   std::ranges::any_of(panels, [](Handle<EditorPanel> panel) { return panel.IsValid() && panel->HasUnsavedChanges(); });
 		}
 
 		UI::ElementHandle ChromeFloatingDockWindow(Handle<Window> window) {
@@ -1289,6 +1297,10 @@ namespace Shalltear {
 	}
 
 	void EditorApplication::RequestQuit() {
+		UI::Context* context = UISystem::GetContext(_mainWindow);
+		if (context && context->IsPopupOpen(_quitPrompt)) {
+			return;
+		}
 		_relaunchCommandLine.clear();
 		QuitInternal();
 	}
@@ -1296,19 +1308,26 @@ namespace Shalltear {
 	void EditorApplication::QuitInternal() {
 		UI::Context* context = UISystem::GetContext(_mainWindow);
 		if (context && !_quitConfirmed) {
-			PanelManager::ConfirmUnsavedPanelsThen(*context, [this, context]() {
+			auto rememberPrompt = [this, context]() { _quitPrompt = context->GetOpenPopup(context->GetOpenPopupCount() - 1); };
+			PanelManager::ConfirmUnsavedPanelsThen(*context, [this, context, rememberPrompt]() {
 				SceneFileFlows::ConfirmUnsavedThen(*context, [this]() {
 					_quitConfirmed = true;
 					QuitInternal();
 				});
+				rememberPrompt();
 			});
+			rememberPrompt();
 			return;
 		}
+		SaveLayout();
+		WindowSystem::RequestDestroy(_mainWindow);
+	}
+
+	void EditorApplication::SaveLayout() {
 		if (!_layoutSaved && _shell.IsBuilt() && _smokeFramesRemaining < 0) {
 			_config.SaveNow(_mainWindow);
 			_layoutSaved = true;
 		}
-		WindowSystem::RequestDestroy(_mainWindow);
 	}
 
 	void EditorApplication::RequestRestart() {
@@ -1324,10 +1343,11 @@ namespace Shalltear {
 	}
 
 	void EditorApplication::OnCloseRequested(const WindowCloseRequestedEvent& event) {
-		if (event.window == _mainWindow) {
+		if (!event.canCancel) {
+			SaveLayout();
+		} else if (event.window == _mainWindow && (event.reason == WindowCloseReason::User || HasUnsavedWork())) {
+			event.Cancel();
 			RequestQuit();
-		} else {
-			WindowSystem::RequestDestroy(event.window);
 		}
 	}
 

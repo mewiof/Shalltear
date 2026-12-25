@@ -172,16 +172,6 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
-		int32_t ProjectHubOnCloseRequested(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				::Shalltear::ProjectHub* const self = reinterpret_cast<::Shalltear::ProjectHub*>(static_cast<uintptr_t>(arguments[0]));
-				::Shalltear::WindowCloseRequestedEvent* const eventValue = reinterpret_cast<::Shalltear::WindowCloseRequestedEvent*>(static_cast<uintptr_t>(arguments[1]));
-				self->OnCloseRequested(*eventValue);
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
 		int32_t ProjectHubOnWindowDestroyed(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::ProjectHub* const self = reinterpret_cast<::Shalltear::ProjectHub*>(static_cast<uintptr_t>(arguments[0]));
@@ -237,7 +227,6 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.projectHubRemove = &ProjectHubRemove;
 		table.projectHubDeleteFromDisk = &ProjectHubDeleteFromDisk;
 		table.projectHubBuildContent = &ProjectHubBuildContent;
-		table.projectHubOnCloseRequested = &ProjectHubOnCloseRequested;
 		table.projectHubOnWindowDestroyed = &ProjectHubOnWindowDestroyed;
 		table.projectHubCreate = &ProjectHubCreate;
 		table.projectHubProjectHubDelete = &ProjectHubProjectHubDelete;

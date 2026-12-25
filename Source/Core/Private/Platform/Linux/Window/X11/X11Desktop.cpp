@@ -3,6 +3,7 @@
 #include "Shalltear/Core/StringHash.h"
 #include "Shalltear/Core/Time.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
+#include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <algorithm>
 #include <cstring>
@@ -316,7 +317,7 @@ namespace Shalltear::Linux {
 			const Atom protocol = static_cast<Atom>(data[0]);
 			if (protocol == atoms.wmDeleteWindow) {
 				if (CanPublish(impl)) {
-					WindowEvents::CloseRequested.Publish(EventBus::GetGlobal(), WindowCloseRequestedEvent{impl.self});
+					WindowSystem::RequestClose(impl.self);
 				}
 			} else if (protocol == atoms.netWmPing) {
 				XEvent reply{};

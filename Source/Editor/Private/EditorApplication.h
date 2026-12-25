@@ -81,6 +81,7 @@ namespace Shalltear {
 		void RequestQuit();
 		void RequestRestart();
 		void QuitInternal();
+		void SaveLayout();
 		void ReportFrameCostGestures();
 		void ReportFrameCostModalPeriods();
 		void ReportFrameCostSummary() const;
@@ -105,6 +106,7 @@ namespace Shalltear {
 		bool _tickGameplay = false;
 		bool _layoutSaved = false;
 		bool _quitConfirmed = false;
+		UI::ElementHandle _quitPrompt;
 		i32 _smokeFramesRemaining = -1;
 		i32 _loseDeviceFrame = -1;
 		u32 _failedRebuilds = 0;

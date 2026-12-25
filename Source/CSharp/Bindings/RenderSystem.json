@@ -16,6 +16,7 @@
 		"Shalltear/Core/Graphics/RHIDevice.h",
 		"Shalltear/Core/Graphics/RHITypes.h",
 		"Shalltear/Core/Graphics/ReflectionProbe.h",
+		"Shalltear/Core/Graphics/ShaderAsset.h",
 		"Shalltear/Core/Graphics/SkinnedMeshRenderer.h",
 		"Shalltear/Core/Window/Window.h"
 	],
@@ -106,6 +107,30 @@
 			"returns": "bool",
 			"params": [{ "name": "material", "type": "Material" }],
 			"csharp": { "member": "IsMeshSurface", "kind": "method" }
+		},
+		{
+			"id": "PrepareMaterialPipelines",
+			"cpp": "::Shalltear::RenderSystem::PreparePipelines(::Shalltear::Handle<::Shalltear::MaterialAsset>(material))",
+			"returns": "void",
+			"params": [{ "name": "material", "type": "Material" }],
+			"csharp": { "member": "PreparePipelines", "kind": "method" },
+			"doc": "Builds a material's pipelines ahead of its 1st draw (loaded assets need no call)."
+		},
+		{
+			"id": "PrepareKernelPipelines",
+			"cpp": "::Shalltear::RenderSystem::PreparePipelines(::Shalltear::Handle<::Shalltear::ShaderAsset>(kernel))",
+			"returns": "void",
+			"params": [{ "name": "kernel", "type": "ShaderAsset" }],
+			"csharp": { "member": "PreparePipelines", "kind": "method" },
+			"doc": "Builds a kernel's pipeline ahead of its 1st dispatch (loaded assets need no call)."
+		},
+		{
+			"id": "GetPendingPipelineCount",
+			"cpp": "::Shalltear::RenderSystem::GetPendingPipelineCount()",
+			"returns": "u32",
+			"params": [],
+			"csharp": { "member": "PendingPipelineCount", "kind": "getter" },
+			"doc": "Pipelines still being built in the background. Always 0 on desktop and Android (built at the 1st draw there)."
 		},
 		{
 			"id": "GetActiveProfile",

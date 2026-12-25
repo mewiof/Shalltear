@@ -54,8 +54,8 @@ namespace WebGPUTest {
 			}
 		}
 
-		RHI::PipelineHandle MakeDraw(std::string_view pixel, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {},
-									 RHI::CullMode cull = RHI::CullMode::Off) {
+		static RHI::GraphicsPipelineDesc DrawDesc(std::string_view pixel, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {},
+												  RHI::CullMode cull = RHI::CullMode::Off) {
 			RHI::GraphicsPipelineDesc desc;
 			desc.vertexCode = Bytes(FullscreenVertex);
 			desc.pixelCode = Bytes(pixel);
@@ -66,16 +66,25 @@ namespace WebGPUTest {
 			desc.colorFormats[0] = RHI::Format::RGBA8Unorm;
 			desc.colorFormatCount = 1;
 			desc.debugName = "WebGPUTestDraw";
-			return _device->CreateGraphicsPipeline(desc);
+			return desc;
 		}
 
-		RHI::PipelineHandle MakeKernel(std::string_view code, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {}) {
+		RHI::PipelineHandle MakeDraw(std::string_view pixel, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {},
+									 RHI::CullMode cull = RHI::CullMode::Off) {
+			return _device->CreateGraphicsPipeline(DrawDesc(pixel, pushSize, bindings, cull));
+		}
+
+		static RHI::ComputePipelineDesc KernelDesc(std::string_view code, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {}) {
 			RHI::ComputePipelineDesc desc;
 			desc.code = Bytes(code);
 			desc.bindings = bindings;
 			desc.pushConstantSize = pushSize;
 			desc.debugName = "WebGPUTestKernel";
-			return _device->CreateComputePipeline(desc);
+			return desc;
+		}
+
+		RHI::PipelineHandle MakeKernel(std::string_view code, u32 pushSize, std::span<const RHI::DescriptorBindingDesc> bindings = {}) {
+			return _device->CreateComputePipeline(KernelDesc(code, pushSize, bindings));
 		}
 
 		RHI::TextureHandle MakeTarget(Vec2I size) {

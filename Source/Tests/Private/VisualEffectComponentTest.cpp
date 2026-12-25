@@ -1,5 +1,7 @@
 #include "TestsPCH.h"
 
+#include "Graphics/PipelineBuilds.h"
+
 #include "DeviceLossHarness.h"
 #include "ShadingHarness.h"
 
@@ -3168,6 +3170,28 @@ protected:
 						   Output(9, "Context/OutputParticlePrimitive", R"({"Use Base Color Map":"None"})"));
 	}
 };
+
+TEST_F(VisualEffectOutputFixture, LoadedEffectPreparesItsPipelines) {
+	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	GraphicsInternal::SetPipelineBuildFrames(4);
+	RenderSystem::RenderAll();
+	const u32 idle = RenderSystem::GetPendingPipelineCount();
+	Asset* effect = ImportAtAlpha("Prepared.sleffect", 1.0f);
+	RenderSystem::RenderAll();
+	const u32 pending = RenderSystem::GetPendingPipelineCount();
+	GraphicsInternal::SetPipelineBuildFrames(0);
+	if (!effect) {
+		GTEST_SKIP() << "import failed (dxcompiler.dll unavailable?)";
+	}
+	constexpr u32 KERNELS = 2;
+	constexpr u32 COLOR_AND_SHADOW = 2;
+	EXPECT_EQ(idle, 0u);
+	EXPECT_EQ(pending, KERNELS + COLOR_AND_SHADOW);
+	AssetDatabase::UnloadAsset(effect);
+}
 
 TEST_F(VisualEffectOutputFixture, PrimitiveIsTriangleQuadOrOctagon) {
 	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));

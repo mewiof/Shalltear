@@ -2,6 +2,7 @@
 
 #include "SceneDocument.h"
 #include "SceneInternal.h"
+#include "SceneLoadHold.h"
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Jobs/JobSystem.h"
 #include "Shalltear/Core/Log.h"
@@ -31,6 +32,7 @@ namespace Shalltear {
 		JobHandle job;
 		SceneIntegration* integration = nullptr;
 		Handle<Scene> scene;
+		u32 mostPendingWork = 0;
 		str error;
 		str path;
 	};
@@ -89,6 +91,8 @@ namespace Shalltear {
 
 	namespace {
 
+		u32 (*_pendingLoadWork)() = nullptr;
+
 		void RaiseProgress(SceneLoadOperation::Impl& impl, u32 permille) {
 			u32 current = impl.progressPermille.load(std::memory_order_relaxed);
 			while (current < permille &&
@@ -140,15 +144,24 @@ namespace Shalltear {
 					FailOperation(impl, "scene destroyed during integration");
 					return true;
 				}
-				bool complete = StepSceneIntegration(*impl.integration, deadline);
-				RaiseProgress(impl, 100 + static_cast<u32>(GetSceneIntegrationProgress(*impl.integration) * 800.0f));
-				if (!complete) {
-					return false;
+				const u32 pendingShare = _pendingLoadWork ? 400 : 0;
+				if (impl.integration) {
+					bool complete = StepSceneIntegration(*impl.integration, deadline);
+					RaiseProgress(impl, 100 + static_cast<u32>(GetSceneIntegrationProgress(*impl.integration) * static_cast<f32>(800 - pendingShare)));
+					if (!complete) {
+						return false;
+					}
+					DestroySceneIntegration(impl.integration);
+					impl.integration = nullptr;
+					if (SceneDocument* document = impl.parsedDocument.exchange(nullptr, std::memory_order_acq_rel)) {
+						Delete(document);
+					}
 				}
-				DestroySceneIntegration(impl.integration);
-				impl.integration = nullptr;
-				if (SceneDocument* document = impl.parsedDocument.exchange(nullptr, std::memory_order_acq_rel)) {
-					Delete(document);
+				const bool blocking = deadline == std::chrono::steady_clock::time_point::max();
+				if (const u32 pending = _pendingLoadWork && !blocking ? _pendingLoadWork() : 0; pending > 0) {
+					impl.mostPendingWork = std::max(impl.mostPendingWork, pending);
+					RaiseProgress(impl, 900 - pendingShare * pending / impl.mostPendingWork);
+					return false;
 				}
 				RaiseProgress(impl, 900);
 				impl.state.store(SceneLoadState::AwaitingActivation, std::memory_order_release);
@@ -187,6 +200,10 @@ namespace Shalltear {
 	} // anonymous namespace
 
 	namespace SceneInternal {
+
+		void SetPendingLoadWork(u32 (*count)()) {
+			_pendingLoadWork = count;
+		}
 
 		void PumpAsyncLoads(f64 budgetSeconds) {
 			SystemState& state = GetState();

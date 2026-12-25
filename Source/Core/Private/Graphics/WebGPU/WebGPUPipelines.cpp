@@ -1,3 +1,4 @@
+#include "Graphics/RHIBackend.h"
 #include "Graphics/RHIValidation.h"
 #include "Graphics/WebGPU/WebGPUInternal.h"
 
@@ -96,40 +97,156 @@ namespace Shalltear::RHI {
 			return wgpuDeviceCreateShaderModule(impl.device, &desc);
 		}
 
-		void ReleasePipelineObjects(PipelineResource& resource) {
-			for (PipelineVariant& variant : resource.variants) {
-				wgpuRenderPipelineRelease(variant.pipeline);
+		WGPUFuture PopModuleErrors(DeviceImpl& impl, PipelineBuild& build) {
+			WGPUPopErrorScopeCallbackInfo callback = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+			callback.mode = WGPUCallbackMode_WaitAnyOnly;
+			callback.callback = [](WGPUPopErrorScopeStatus, WGPUErrorType type, WGPUStringView message, void* userdata1, void*) {
+				if (type != WGPUErrorType_NoError) {
+					PipelineBuild& done = *static_cast<PipelineBuild*>(userdata1);
+					done.failed = true;
+					done.error = str(FromStringView(message));
+				}
+			};
+			callback.userdata1 = &build;
+			return wgpuDevicePopErrorScope(impl.device, callback);
+		}
+
+		void NoteResult(PipelineBuild& build, WGPUCreatePipelineAsyncStatus status, WGPUStringView message) {
+			if (status != WGPUCreatePipelineAsyncStatus_Success) {
+				build.failed = true;
+				build.error = build.error.empty() ? str(FromStringView(message)) : build.error;
 			}
-			resource.variants.clear();
-			if (resource.computePipeline) {
-				wgpuComputePipelineRelease(resource.computePipeline);
-			}
-			for (WGPUShaderModule module : {resource.vertexModule, resource.pixelModule, resource.computeModule}) {
-				if (module) {
-					wgpuShaderModuleRelease(module);
+		}
+
+		PipelineVariant* FindVariant(PipelineResource& pipeline, FrontFace face, f32 biasConstant, f32 biasSlope) {
+			for (PipelineVariant& variant : pipeline.variants) {
+				if (variant.face == face && variant.biasConstant == biasConstant && variant.biasSlope == biasSlope) {
+					return &variant;
 				}
 			}
-			if (resource.layout) {
-				wgpuPipelineLayoutRelease(resource.layout);
-			}
-			resource.computePipeline = nullptr;
-			resource.vertexModule = nullptr;
-			resource.pixelModule = nullptr;
-			resource.computeModule = nullptr;
-			resource.layout = nullptr;
+			return nullptr;
 		}
 
 	} // anonymous namespace
 
-	WGPURenderPipeline DeviceImpl::RenderVariant(PipelineResource& pipeline, FrontFace face, f32 biasConstant, f32 biasSlope) {
-		for (const PipelineVariant& variant : pipeline.variants) {
-			if (variant.face == face && variant.biasConstant == biasConstant && variant.biasSlope == biasSlope) {
-				return variant.pipeline;
+	void ReleasePipelineObjects(PipelineResource& resource) {
+		for (PipelineVariant& variant : resource.variants) {
+			if (variant.pipeline) {
+				wgpuRenderPipelineRelease(variant.pipeline);
 			}
 		}
-		if (lost || !pipeline.vertexModule || !pipeline.layout) {
-			return nullptr;
+		resource.variants.clear();
+		if (resource.computePipeline) {
+			wgpuComputePipelineRelease(resource.computePipeline);
 		}
+		for (WGPUShaderModule module : {resource.vertexModule, resource.pixelModule, resource.computeModule}) {
+			if (module) {
+				wgpuShaderModuleRelease(module);
+			}
+		}
+		if (resource.layout) {
+			wgpuPipelineLayoutRelease(resource.layout);
+		}
+		resource.computePipeline = nullptr;
+		resource.vertexModule = nullptr;
+		resource.pixelModule = nullptr;
+		resource.computeModule = nullptr;
+		resource.layout = nullptr;
+	}
+
+	PipelineHandle DeviceImpl::AddPipeline(PipelineResource&& resource) {
+		const auto [index, generation] = pipelines.Acquire();
+		pipelines.slots[index].resource = std::move(resource);
+		return PipelineHandle{index, generation};
+	}
+
+	PipelineBuild& DeviceImpl::AddPipelineBuild(PipelineHandle owner) {
+		pipelineBuilds.push_back(MakeUnique<PipelineBuild>());
+		pipelineBuilds.back()->owner = owner;
+		return *pipelineBuilds.back();
+	}
+
+	void DeviceImpl::EndPipelineBuild(PipelineBuild& build) {
+		PipelineResource* resource = pipelines.Resolve(build.owner);
+		PipelineVariant* variant = resource ? FindVariant(*resource, build.face, build.biasConstant, build.biasSlope) : nullptr;
+		if (variant) {
+			variant->building = false;
+		}
+		if (!build.failed && resource && resource->compute) {
+			resource->computePipeline = build.compute;
+			return;
+		}
+		if (!build.failed && variant) {
+			variant->pipeline = build.render;
+			return;
+		}
+		if (build.render) {
+			wgpuRenderPipelineRelease(build.render);
+		}
+		if (build.compute) {
+			wgpuComputePipelineRelease(build.compute);
+		}
+		if (!resource) {
+			return;
+		}
+		SLT_LOG_ERROR("Graphics", "{} failed ('{}'): {}", resource->compute ? "CreateComputePipeline" : "CreateGraphicsPipeline", resource->debugName, build.error);
+		if (!build.faceBias) {
+			ReleasePipelineObjects(*resource);
+		}
+	}
+
+	void DeviceImpl::FinishPipelineBuilds(PipelineHandle owner) {
+		for (size_t i = 0; i < pipelineBuilds.size();) {
+			PipelineBuild& build = *pipelineBuilds[i];
+			if (build.owner != owner) {
+				++i;
+				continue;
+			}
+			if (!build.parsed) {
+				Wait(build.modules);
+			}
+			Wait(build.created);
+			EndPipelineBuild(build);
+			pipelineBuilds.erase(pipelineBuilds.begin() + static_cast<std::ptrdiff_t>(i));
+		}
+	}
+
+	PipelineHandle DeviceImpl::KeepBuilt(PipelineHandle pipeline) {
+		FinishPipelineBuilds(pipeline);
+		if (pipelines.Resolve(pipeline)->IsLive()) {
+			return pipeline;
+		}
+		pipelines.Release(pipeline.index);
+		return {};
+	}
+
+	WGPURenderPipeline DeviceImpl::RenderVariant(u32 pipelineIndex, FrontFace face, f32 biasConstant, f32 biasSlope) {
+		PipelineResource& pipeline = pipelines.slots[pipelineIndex].resource;
+		PipelineVariant* variant = FindVariant(pipeline, face, biasConstant, biasSlope);
+		if (!variant) {
+			if (lost || !pipeline.layout) {
+				return nullptr;
+			}
+			const PipelineHandle owner{pipelineIndex, pipelines.slots[pipelineIndex].generation};
+			PipelineBuild& build = AddPipelineBuild(owner);
+			build.faceBias = true;
+			build.parsed = true;
+			StartRenderVariant(build, face, biasConstant, biasSlope);
+			if (!pipeline.background) {
+				FinishPipelineBuilds(owner);
+			}
+			variant = FindVariant(pipeline, face, biasConstant, biasSlope);
+		}
+		droppedDraws += variant->building ? 1 : 0;
+		return variant->pipeline;
+	}
+
+	void DeviceImpl::StartRenderVariant(PipelineBuild& build, FrontFace face, f32 biasConstant, f32 biasSlope) {
+		PipelineResource& pipeline = pipelines.slots[build.owner.index].resource;
+		build.face = face;
+		build.biasConstant = biasConstant;
+		build.biasSlope = biasSlope;
+		pipeline.variants.push_back({face, biasConstant, biasSlope, true, nullptr});
 		const bool triangles = pipeline.topology == PrimitiveTopology::TriangleList;
 
 		Vector<WGPUConstantEntry> constants{GetMemoryResource(MemTag::Graphics)};
@@ -179,20 +296,19 @@ namespace Shalltear::RHI {
 		desc.multisample.count = pipeline.samples;
 		desc.fragment = pipeline.pixelModule ? &fragment : nullptr;
 
-		PushErrorScope(true);
-		WGPURenderPipeline created = wgpuDeviceCreateRenderPipeline(device, &desc);
-		if (!PopErrorScope("CreateGraphicsPipeline", pipeline.debugName, true) || !created) {
-			if (created) {
-				wgpuRenderPipelineRelease(created);
-			}
-			return nullptr;
-		}
-		pipeline.variants.push_back({face, biasConstant, biasSlope, created});
-		return created;
+		WGPUCreateRenderPipelineAsyncCallbackInfo callback = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		callback.mode = WGPUCallbackMode_WaitAnyOnly;
+		callback.callback = [](WGPUCreatePipelineAsyncStatus status, WGPURenderPipeline created, WGPUStringView message, void* userdata1, void*) {
+			PipelineBuild& done = *static_cast<PipelineBuild*>(userdata1);
+			done.render = created;
+			NoteResult(done, status, message);
+		};
+		callback.userdata1 = &build;
+		// sync call is compiled on browser's drawing thread
+		build.created = wgpuDeviceCreateRenderPipelineAsync(device, &desc, callback);
 	}
 
-	PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
-		DeviceImpl* impl = _impl;
+	static PipelineHandle StartPipeline(DeviceImpl* impl, const GraphicsPipelineDesc& desc) {
 		SLT_RHI_ASSERT_MAIN_THREAD(impl);
 		if (!CheckGraphicsPipelineDesc(desc)) {
 			return {};
@@ -264,26 +380,17 @@ namespace Shalltear::RHI {
 		impl->PushErrorScope(true);
 		created.vertexModule = MakeModule(*impl, TextOf(desc.vertexCode), name);
 		created.pixelModule = depthOnly ? nullptr : MakeModule(*impl, TextOf(desc.pixelCode), name);
-		const bool modules = impl->PopErrorScope("CreateGraphicsPipeline", name, true);
-		if (!modules || !created.vertexModule || (!depthOnly && !created.pixelModule)) {
-			if (modules) {
-				SLT_LOG_ERROR("Graphics", "CreateGraphicsPipeline: shader module creation failed ('{}')", name);
-			}
-			ReleasePipelineObjects(created);
-			return {};
-		}
-		if (!impl->RenderVariant(created, FrontFace::Clockwise, created.depthBiasConstant, created.depthBiasSlope)) {
-			ReleasePipelineObjects(created);
-			return {};
-		}
-
-		auto [index, generation] = impl->pipelines.Acquire();
-		impl->pipelines.slots[index].resource = std::move(created);
-		return PipelineHandle{index, generation};
+		const f32 biasConstant = created.depthBiasConstant;
+		const f32 biasSlope = created.depthBiasSlope;
+		const PipelineHandle pipeline = impl->AddPipeline(std::move(created));
+		PipelineBuild& build = impl->AddPipelineBuild(pipeline);
+		build.codeBytes = desc.vertexCode.size() + desc.pixelCode.size();
+		build.modules = PopModuleErrors(*impl, build);
+		impl->StartRenderVariant(build, FrontFace::Clockwise, biasConstant, biasSlope);
+		return pipeline;
 	}
 
-	PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
-		DeviceImpl* impl = _impl;
+	static PipelineHandle StartPipeline(DeviceImpl* impl, const ComputePipelineDesc& desc) {
 		SLT_RHI_ASSERT_MAIN_THREAD(impl);
 		if (!CheckComputePipelineDesc(desc)) {
 			return {};
@@ -330,15 +437,96 @@ namespace Shalltear::RHI {
 		pipelineDesc.layout = created.layout;
 		pipelineDesc.compute.module = created.computeModule;
 		pipelineDesc.compute.entryPoint = ToStringView("CSMain");
-		created.computePipeline = created.computeModule ? wgpuDeviceCreateComputePipeline(impl->device, &pipelineDesc) : nullptr;
-		if (!impl->PopErrorScope("CreateComputePipeline", name, true) || !created.computePipeline) {
-			ReleasePipelineObjects(created);
-			return {};
-		}
+		const PipelineHandle pipeline = impl->AddPipeline(std::move(created));
+		PipelineBuild& build = impl->AddPipelineBuild(pipeline);
+		build.codeBytes = desc.code.size();
+		build.modules = PopModuleErrors(*impl, build);
+		WGPUCreateComputePipelineAsyncCallbackInfo callback = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+		callback.mode = WGPUCallbackMode_WaitAnyOnly;
+		callback.callback = [](WGPUCreatePipelineAsyncStatus status, WGPUComputePipeline compute, WGPUStringView message, void* userdata1, void*) {
+			PipelineBuild& done = *static_cast<PipelineBuild*>(userdata1);
+			done.compute = compute;
+			NoteResult(done, status, message);
+		};
+		callback.userdata1 = &build;
+		build.created = wgpuDeviceCreateComputePipelineAsync(impl->device, &pipelineDesc, callback);
+		return pipeline;
+	}
 
-		auto [index, generation] = impl->pipelines.Acquire();
-		impl->pipelines.slots[index].resource = std::move(created);
-		return PipelineHandle{index, generation};
+	template <typename TDesc>
+	static PipelineHandle StartInBackground(Device& device, const TDesc& desc) {
+		DeviceImpl* impl = DeviceImpl::Of(device);
+		const PipelineHandle pipeline = StartPipeline(impl, desc);
+		if (PipelineResource* resource = impl->pipelines.Resolve(pipeline)) {
+			resource->background = true;
+		}
+		return pipeline;
+	}
+
+	PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) {
+		const PipelineHandle pipeline = StartPipeline(_impl, desc);
+		return pipeline.IsValid() ? _impl->KeepBuilt(pipeline) : pipeline;
+	}
+
+	PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
+		const PipelineHandle pipeline = StartPipeline(_impl, desc);
+		return pipeline.IsValid() ? _impl->KeepBuilt(pipeline) : pipeline;
+	}
+
+	bool BuildsPipelinesInBackground() {
+		return true;
+	}
+
+	PipelineHandle StartGraphicsPipeline(Device& device, const GraphicsPipelineDesc& desc) {
+		return StartInBackground(device, desc);
+	}
+
+	PipelineHandle StartComputePipeline(Device& device, const ComputePipelineDesc& desc) {
+		return StartInBackground(device, desc);
+	}
+
+	PipelineStatus GetPipelineStatus(const Device& device, PipelineHandle pipeline) {
+		const PipelineResource* resource = DeviceImpl::Of(device)->pipelines.Resolve(pipeline);
+		if (!resource || !resource->IsLive()) {
+			return PipelineStatus::Failed;
+		}
+		return resource->IsReady() ? PipelineStatus::Ready : PipelineStatus::Building;
+	}
+
+	void WaitForPipeline(Device& device, PipelineHandle pipeline) {
+		DeviceImpl::Of(device)->FinishPipelineBuilds(pipeline);
+	}
+
+	void PollPipelineBuilds(Device& device, bool suspends) {
+		DeviceImpl* impl = DeviceImpl::Of(device);
+		if (impl->pipelineBuilds.empty()) {
+			return;
+		}
+		if (suspends) {
+			// no damn results without an event loop turn (blocked threads have none)
+			WGPUFutureWaitInfo info = WGPU_FUTURE_WAIT_INFO_INIT;
+			info.future = impl->pipelineBuilds.front()->created;
+			wgpuInstanceWaitAny(impl->instance, 1, &info, 1000000);
+		}
+		std::erase_if(impl->pipelineBuilds, [impl](const UniquePtr<PipelineBuild>& build) {
+			build->parsed = build->parsed || impl->IsDone(build->modules);
+			if (!build->parsed || !impl->IsDone(build->created)) {
+				return false;
+			}
+			impl->EndPipelineBuild(*build);
+			return true;
+		});
+	}
+
+	PipelineBuilds GetPipelineBuilds(const Device& device) {
+		const DeviceImpl* impl = DeviceImpl::Of(device);
+		PipelineBuilds builds;
+		for (const UniquePtr<PipelineBuild>& build : impl->pipelineBuilds) {
+			builds.unparsedBytes += build->parsed ? 0 : build->codeBytes;
+			builds.faceBiasBuilds += build->faceBias && build->owner.IsValid() ? 1 : 0;
+		}
+		builds.droppedDraws = impl->droppedDraws;
+		return builds;
 	}
 
 	void Device::DestroyResource(PipelineHandle handle) {
@@ -353,7 +541,9 @@ namespace Shalltear::RHI {
 		}
 		DeletionQueue& queue = impl->DeletionQueueForDestroy();
 		for (PipelineVariant& variant : resource->variants) {
-			queue.renderPipelines.push_back(variant.pipeline);
+			if (variant.pipeline) {
+				queue.renderPipelines.push_back(variant.pipeline);
+			}
 		}
 		if (resource->computePipeline) {
 			queue.computePipelines.push_back(resource->computePipeline);

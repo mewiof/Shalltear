@@ -177,6 +177,8 @@ namespace Shalltear {
 		bool LoadImportState(CookReader& importState) override;
 
 		static void ParsePragmas(std::string_view source, const Path& sourcePath, ShaderPragmas& out);
+	protected:
+		void OnLoad() override;
 	private:
 		bool ImportFromSource(const Path& virtualOrPhysical);
 		u32 CompileVariant(std::span<const str> wanted, u64 keywordHash);

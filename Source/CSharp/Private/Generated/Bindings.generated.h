@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xb90a56d6d7424b27ull
-#define SLT_BINDINGS_INPUT_DIGEST 0x9d89b0373682e5deull
+#define SLT_BRIDGE_LAYOUT_HASH 0xef7397413ff93682ull
+#define SLT_BINDINGS_INPUT_DIGEST 0x6604231b59cd1bc9ull
 
 typedef struct SltString SltString;
 
@@ -2190,6 +2190,9 @@ typedef struct SltBindings {
 	int32_t (*renderSystemGetStats)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*renderSystemGetSampleCount)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*renderSystemIsMeshSurface)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*renderSystemPrepareMaterialPipelines)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*renderSystemPrepareKernelPipelines)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*renderSystemGetPendingPipelineCount)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*renderSystemGetActiveProfile)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*renderSystemGetReflectionProbeResolution)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*renderSystemGetColorSpace)(const uint64_t* arguments, uint64_t* results);

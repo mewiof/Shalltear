@@ -118,7 +118,7 @@ namespace Shalltear::RHI {
 			if (pipeline.compute) {
 				return false;
 			}
-			WGPURenderPipeline variant = d.RenderVariant(pipeline, list.frontFace, list.biasConstant, list.biasSlope);
+			WGPURenderPipeline variant = d.RenderVariant(list.boundPipelineIndex, list.frontFace, list.biasConstant, list.biasSlope);
 			if (!variant) {
 				return false;
 			}
@@ -181,7 +181,11 @@ namespace Shalltear::RHI {
 
 		bool ApplyCompute(DeviceImpl& d, CommandListImpl& list) {
 			PipelineResource& pipeline = d.pipelines.slots[list.boundPipelineIndex].resource;
-			if (!pipeline.computePipeline || !EnsureComputePass(list)) {
+			if (!pipeline.computePipeline) {
+				++d.droppedDraws;
+				return false;
+			}
+			if (!EnsureComputePass(list)) {
 				return false;
 			}
 			if (pipeline.computePipeline != list.appliedCompute) {

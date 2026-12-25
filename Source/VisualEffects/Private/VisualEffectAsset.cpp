@@ -293,7 +293,17 @@ namespace Shalltear {
 		}
 	}
 
-	void VisualEffectAsset::OnLoad() { HoldAssets(*_state); }
+	void VisualEffectAsset::OnLoad() {
+		HoldAssets(*_state);
+		for (ShaderAsset* shader : _state->shaders) {
+			if (shader->IsKernel()) {
+				RenderSystem::PreparePipelines(Handle<ShaderAsset>(shader));
+			}
+		}
+		for (MaterialAsset* material : _state->materials) {
+			RenderSystem::PreparePipelines(Handle<MaterialAsset>(material));
+		}
+	}
 
 	void VisualEffectAsset::OnUnload() { ReleaseAssets(*_state); }
 

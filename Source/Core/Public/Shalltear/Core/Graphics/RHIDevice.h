@@ -135,6 +135,7 @@ namespace Shalltear::RHI {
 		Device(const Device&) = delete;
 		Device& operator=(const Device&) = delete;
 
+		friend struct DeviceImpl;
 		template <typename T, typename... Args>
 		friend T* Shalltear::New(MemTag tag, Args&&... args);
 		template <typename T>

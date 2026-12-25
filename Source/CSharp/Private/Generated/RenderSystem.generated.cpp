@@ -17,6 +17,7 @@
 #include "Shalltear/Core/Graphics/RHIDevice.h"
 #include "Shalltear/Core/Graphics/RHITypes.h"
 #include "Shalltear/Core/Graphics/ReflectionProbe.h"
+#include "Shalltear/Core/Graphics/ShaderAsset.h"
 #include "Shalltear/Core/Graphics/SkinnedMeshRenderer.h"
 #include "Shalltear/Core/Window/Window.h"
 
@@ -121,6 +122,38 @@ namespace Shalltear::CSharpImpl::Generated {
 			}
 			const int32_t status = ScriptRuntime::Guard([&] {
 				results[0] = (::Shalltear::RenderSystem::IsMeshSurface(*material)) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t RenderSystemPrepareMaterialPipelines(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			::Shalltear::MaterialAsset* const material = ResolveObject<::Shalltear::MaterialAsset>(arguments[0]);
+			if (!material) {
+				return SLT_ERR_DESTROYED;
+			}
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::RenderSystem::PreparePipelines(::Shalltear::Handle<::Shalltear::MaterialAsset>(material));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t RenderSystemPrepareKernelPipelines(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			::Shalltear::ShaderAsset* const kernel = ResolveObject<::Shalltear::ShaderAsset>(arguments[0]);
+			if (!kernel) {
+				return SLT_ERR_DESTROYED;
+			}
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::RenderSystem::PreparePipelines(::Shalltear::Handle<::Shalltear::ShaderAsset>(kernel));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t RenderSystemGetPendingPipelineCount([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				results[0] = static_cast<uint64_t>((static_cast<uint32_t>(::Shalltear::RenderSystem::GetPendingPipelineCount())));
 			});
 			ManagedTypes::FlushDirty();
 			return status;
@@ -494,6 +527,9 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.renderSystemGetStats = &RenderSystemGetStats;
 		table.renderSystemGetSampleCount = &RenderSystemGetSampleCount;
 		table.renderSystemIsMeshSurface = &RenderSystemIsMeshSurface;
+		table.renderSystemPrepareMaterialPipelines = &RenderSystemPrepareMaterialPipelines;
+		table.renderSystemPrepareKernelPipelines = &RenderSystemPrepareKernelPipelines;
+		table.renderSystemGetPendingPipelineCount = &RenderSystemGetPendingPipelineCount;
 		table.renderSystemGetActiveProfile = &RenderSystemGetActiveProfile;
 		table.renderSystemGetReflectionProbeResolution = &RenderSystemGetReflectionProbeResolution;
 		table.renderSystemGetColorSpace = &RenderSystemGetColorSpace;

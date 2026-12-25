@@ -2,6 +2,8 @@
 
 #ifdef SHALLTEAR_SHARED
 
+#include "Graphics/PipelineBuilds.h"
+
 #include "CSharpRuntimeFixture.h"
 #include "UITestUtil.h"
 
@@ -643,6 +645,30 @@ TEST_F(CSharpRuntimeFixture, DepthClearsCross) {
 	EXPECT_EQ(_hooks->takeRecords(), (std::vector<str>{"depth True True counted True"}));
 	RenderSystem::Terminate();
 	WindowSystem::Terminate();
+}
+
+TEST_F(CSharpRuntimeFixture, PreparedPipelinesCross) {
+	GraphicsInternal::SetPipelineBuildFrames(1);
+	WindowSystem::Initialize();
+	RenderSystem::Initialize();
+	if (!RenderSystem::IsRenderingAvailable()) {
+		RenderSystem::Terminate();
+		WindowSystem::Terminate();
+		GraphicsInternal::SetPipelineBuildFrames(0);
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	EXPECT_TRUE(Attach()) << _error;
+	EXPECT_TRUE(LoadConformance()) << _log.Delivered().Joined();
+	_hooks->takeRecords();
+	str message;
+	RenderSystem::RenderAll();
+	EXPECT_EQ(Run("RenderingProbe.PreparesAMaterial", message), SLT_OK) << message;
+	RenderSystem::RenderAll();
+	EXPECT_EQ(Run("RenderingProbe.PreparesAKernel", message), SLT_OK) << message;
+	EXPECT_EQ(_hooks->takeRecords(), (std::vector<str>{"material 0 1", "kernel 0 1"}));
+	RenderSystem::Terminate();
+	WindowSystem::Terminate();
+	GraphicsInternal::SetPipelineBuildFrames(0);
 }
 
 TEST_F(CSharpRuntimeFixture, DebugLinesReachTheSceneView) {

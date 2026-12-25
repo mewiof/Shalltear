@@ -190,6 +190,12 @@ namespace Shalltear {
 
 		static bool IsMeshSurface(const MaterialAsset& material);
 
+		// loaded assets need no call
+		static void PreparePipelines(const Handle<MaterialAsset>& material);
+		static void PreparePipelines(const Handle<ShaderAsset>& kernel);
+		// always 0 on desktop/Android (built at 1st draw there)
+		static u32 GetPendingPipelineCount();
+
 		static const GraphicsProfile* GetActiveProfile();
 
 		static i32 GetReflectionProbeResolution();

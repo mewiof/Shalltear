@@ -62,8 +62,10 @@
 #include "Graphics/InstanceBatchCache.h"
 #include "Graphics/LightCulling.h"
 #include "Graphics/OcclusionCulling.h"
+#include "Graphics/PipelineBuilds.h"
 #include "Graphics/PresentPolicy.h"
 #include "Graphics/ProceduralRendererInternal.h"
+#include "Graphics/RHIBackend.h"
 #include "Graphics/RenderGraph.h"
 #include "Graphics/SceneRequests.h"
 #include "Graphics/ShadowAtlas.h"
@@ -75,6 +77,7 @@
 #include "Graphics/TextureSampling.h"
 #include "Graphics/UniformPacking.h"
 #include "Module/EngineStateTable.h"
+#include "Scene/SceneLoadHold.h"
 #include "ScreenInternal.h"
 #include "Shalltear/Core/Window.h"
 #include "Window/FramePacing.h"
@@ -937,14 +940,52 @@ namespace Shalltear {
 
 			GraphicsInternal::RenderGraph graph;
 
+			struct PipelineRequest {
+				Handle<ShaderAsset> shader;
+				RHI::ShaderRenderState renderState;
+				RHI::Format colorFormat = RHI::Format::Unknown;
+				RHI::Format depthFormat = RHI::Format::Unknown;
+				u32 samples = 1;
+				u32 variant = SHADER_BASE_VARIANT;
+				ShaderProgramKind kind = ShaderProgramKind::Forward;
+				bool lodFade = false;
+				bool moments = false;
+				bool gamma = false;
+				u32 pcfTaps = 0;
+			};
+			enum class PipelineStage : u8 {
+				Wanted = 0,
+				Building,
+				Done
+			};
 			struct PipelineEntry {
 				RHI::PipelineHandle pipeline;
-				u64 shaderId = 0;
 				u32 shaderVersion = 0;
 				bool instanced = false;
+				PipelineStage stage = PipelineStage::Done;
+				u64 missedFrame = 0;
+				u64 readyFrame = 0;
+				PipelineRequest request;
 			};
 			HashMap<u64, PipelineEntry> pipelineCache{GetMemoryResource(MemTag::Graphics)};
 			u32 pipelineCacheSwept = 0;
+			Vector<u64> unbuiltPipelines{GetMemoryResource(MemTag::Graphics)};
+			Vector<Handle<MaterialAsset>> preparedMaterials{GetMemoryResource(MemTag::Graphics)};
+			HashMap<u64, u64> materialLooks{GetMemoryResource(MemTag::Graphics)};
+			u64 missedDraws = 0;
+			bool drawsWait = false;
+			bool lastFrameMissed = false;
+			bool preparedUnread = true;
+
+			void DropPipelines() {
+				for (auto& [key, entry] : pipelineCache) {
+					device->DestroyResource(entry.pipeline);
+				}
+				pipelineCache.clear();
+				pipelineCacheSwept = 0;
+				unbuiltPipelines.clear();
+				materialLooks.clear();
+			}
 
 			HashMap<u64, Handle<ShaderAsset>> shaderRegistry{GetMemoryResource(MemTag::Graphics)};
 
@@ -1576,15 +1617,9 @@ namespace Shalltear {
 			return key;
 		}
 
-		void SweepDeadPipelines() {
-			RenderState& state = *_state;
-			constexpr u32 FIRST_SWEEP = 64;
-			const u32 size = static_cast<u32>(state.pipelineCache.size());
-			if (size < FIRST_SWEEP || size < state.pipelineCacheSwept * 2) {
-				return;
-			}
+		void DropDeadPipelines(RenderState& state) {
 			for (auto it = state.pipelineCache.begin(); it != state.pipelineCache.end();) {
-				const auto* shader = static_cast<const ShaderAsset*>(ObjectRegistry::Resolve(it->second.shaderId));
+				const ShaderAsset* shader = it->second.request.shader.Get();
 				if (shader == nullptr || shader->version != it->second.shaderVersion) {
 					state.device->DestroyResource(it->second.pipeline);
 					it = state.pipelineCache.erase(it);
@@ -1592,6 +1627,17 @@ namespace Shalltear {
 					++it;
 				}
 			}
+			std::erase_if(state.unbuiltPipelines, [&state](u64 key) { return !state.pipelineCache.contains(key); });
+		}
+
+		void SweepDeadPipelines() {
+			RenderState& state = *_state;
+			constexpr u32 FIRST_SWEEP = 64;
+			const u32 size = static_cast<u32>(state.pipelineCache.size());
+			if (size < FIRST_SWEEP || size < state.pipelineCacheSwept * 2) {
+				return;
+			}
+			DropDeadPipelines(state);
 			for (auto it = state.shaderRegistry.begin(); it != state.shaderRegistry.end();) {
 				it = it->second.Get() == nullptr ? state.shaderRegistry.erase(it) : std::next(it);
 			}
@@ -1671,11 +1717,50 @@ namespace Shalltear {
 		constexpr u32 SHADER_GLOBALS_BINDING = 10;
 		constexpr u32 SHADER_GLOBAL_RESOURCE_BINDING = 11;
 
+		i32 _pipelineBuildFrames = -1;
+
+		bool BuildsInBackground() {
+			return _pipelineBuildFrames < 0 ? RHI::BuildsPipelinesInBackground() : _pipelineBuildFrames > 0;
+		}
+
+		u64 MissedDraws(const RenderState& state) {
+			return state.missedDraws + RHI::GetPipelineBuilds(*state.device).droppedDraws;
+		}
+
+		RHI::PipelineHandle CreatePipeline(RHI::Device& device, const RenderState::PipelineRequest& request, bool background, bool& outInstanced);
+
+		bool SettlePipeline(RenderState& state, RenderState::PipelineEntry& entry) {
+			const RHI::PipelineStatus status = RHI::GetPipelineStatus(*state.device, entry.pipeline);
+			if (status == RHI::PipelineStatus::Building) {
+				return false;
+			}
+			if (status == RHI::PipelineStatus::Failed) {
+				state.device->DestroyResource(entry.pipeline);
+				entry.pipeline = {};
+			}
+			entry.stage = RenderState::PipelineStage::Done;
+			return true;
+		}
+
+		void StartPipeline(RenderState& state, RenderState::PipelineEntry& entry) {
+			entry.pipeline = CreatePipeline(*state.device, entry.request, true, entry.instanced);
+			entry.stage = RenderState::PipelineStage::Building;
+			const i32 frames = entry.request.kind == ShaderProgramKind::Forward ? _pipelineBuildFrames : std::min(_pipelineBuildFrames, 1);
+			entry.readyFrame = state.renderedFrames + static_cast<u64>(std::max(frames, 0));
+		}
+
+		enum class PipelineUse : u8 {
+			Wait = 0,
+			// material's last look until built, {} without one
+			Draw,
+			Prepare
+		};
+
 		RHI::PipelineHandle GetOrCreatePipeline(ShaderAsset* shader, RHI::Format colorFormat, RHI::Format depthFormat,
 												const RHI::ShaderRenderState* stateOverride = nullptr, u32 samples = 1,
 												u32 variant = SHADER_BASE_VARIANT,
 												ShaderProgramKind kind = ShaderProgramKind::Forward, bool* outInstanced = nullptr,
-												bool lodFade = false) {
+												bool lodFade = false, PipelineUse use = PipelineUse::Wait, u64 materialId = 0) {
 			RenderState& state = *_state;
 			if (outInstanced) {
 				*outInstanced = false;
@@ -1688,7 +1773,7 @@ namespace Shalltear {
 			if (!code) {
 				return {};
 			}
-			if (!code->HasProgram(kind)) {
+			if (!code->HasProgram(kind) || (kind == ShaderProgramKind::Depth && colorFormat == VALUE_FORMAT && code->depthValuePixelCode.empty())) {
 				return {};
 			}
 			u64 shaderId = shader->GetInstanceId();
@@ -1701,41 +1786,91 @@ namespace Shalltear {
 			const u32 pcfTaps = samplesShadows ? state.shadowPcfTaps : 0u;
 			u64 key = PipelineKey(shaderId, shader->version, variant, kind, colorFormat, depthFormat, RenderStateKey(pipelineState), samples,
 								  lodFade, moments, gamma, pcfTaps);
+			use = use == PipelineUse::Draw && state.drawsWait ? PipelineUse::Wait : use;
 			auto it = state.pipelineCache.find(key);
-			if (it != state.pipelineCache.end()) {
-				if (outInstanced) {
-					*outInstanced = it->second.instanced;
-				}
-				return it->second.pipeline;
-			}
-			auto remember = [&](RHI::PipelineHandle pipeline, bool instanced = false) {
-				if (pipeline.IsValid() || !state.device->IsLost()) {
-					SweepDeadPipelines();
-					state.pipelineCache.emplace(key, RenderState::PipelineEntry{pipeline, shaderId, shader->version, instanced});
-					state.shaderRegistry.emplace(shaderId, Handle<ShaderAsset>(shader));
-					if (outInstanced) {
-						*outInstanced = instanced;
+			if (it == state.pipelineCache.end()) {
+				RenderState::PipelineEntry entry;
+				entry.request = {Handle<ShaderAsset>(shader), pipelineState, colorFormat, depthFormat, samples, variant, kind, lodFade, moments, gamma, pcfTaps};
+				entry.shaderVersion = shader->version;
+				const bool background = use != PipelineUse::Wait && BuildsInBackground();
+				if (!background) {
+					entry.pipeline = CreatePipeline(*state.device, entry.request, false, entry.instanced);
+					if (!entry.pipeline.IsValid() && state.device->IsLost()) {
+						return {};
 					}
+				} else if (kind == ShaderProgramKind::Compute) {
+					StartPipeline(state, entry);
+				} else {
+					entry.stage = RenderState::PipelineStage::Wanted;
 				}
-				return pipeline;
-			};
+				SweepDeadPipelines();
+				it = state.pipelineCache.emplace(key, entry).first;
+				state.shaderRegistry.emplace(shaderId, Handle<ShaderAsset>(shader));
+				if (background) {
+					state.unbuiltPipelines.push_back(key);
+				}
+			}
+			RenderState::PipelineEntry* entry = &it->second;
+			if (entry->stage != RenderState::PipelineStage::Done && use == PipelineUse::Wait) {
+				if (entry->stage == RenderState::PipelineStage::Wanted) {
+					StartPipeline(state, *entry);
+				}
+				RHI::WaitForPipeline(*state.device, entry->pipeline);
+				SettlePipeline(state, *entry);
+			}
+			const bool built = entry->stage == RenderState::PipelineStage::Done;
+			if (!built && use == PipelineUse::Draw) {
+				entry->missedFrame = state.renderedFrames;
+				++state.missedDraws;
+			}
+			constexpr u64 LOOK_FRAMES = 16;
+			const bool notes = !built || use == PipelineUse::Prepare || (state.renderedFrames + materialId) % LOOK_FRAMES == 0;
+			if (materialId != 0 && notes && BuildsInBackground()) {
+				GraphicsInternal::KeyMixer look;
+				look.Add(materialId);
+				look.Add(shaderId);
+				look.Add((static_cast<u64>(colorFormat) << 32) | (static_cast<u64>(depthFormat) << 16) | (static_cast<u64>(samples) << 8) |
+						 (static_cast<u64>(kind) << 1) | (pipelineState.dynamicDepthBias ? 1u : 0u));
+				constexpr size_t MAX_LOOKS = 4096;
+				if (state.materialLooks.size() >= MAX_LOOKS) {
+					state.materialLooks.clear();
+				}
+				u64& last = state.materialLooks.try_emplace(look.Get(), key).first->second;
+				if (built) {
+					last = key;
+				} else if (const auto drawn = state.pipelineCache.find(last); drawn != state.pipelineCache.end()) {
+					entry = &drawn->second;
+				}
+			}
+			if (entry->stage != RenderState::PipelineStage::Done) {
+				return {};
+			}
+			if (outInstanced) {
+				*outInstanced = entry->instanced;
+			}
+			return entry->pipeline;
+		}
 
+		RHI::PipelineHandle CreatePipeline(RHI::Device& device, const RenderState::PipelineRequest& request, bool background, bool& outInstanced) {
+			const ShaderAsset* shader = request.shader.Get();
+			const ShaderVariant* code = shader ? shader->GetVariant(request.variant) : nullptr;
+			if (!code || !code->HasProgram(request.kind)) {
+				return {};
+			}
+			const auto& [handle, pipelineState, colorFormat, depthFormat, samples, variant, kind, lodFade, moments, gamma, pcfTaps] = request;
 			if (kind == ShaderProgramKind::Compute) {
 				RHI::ComputePipelineDesc desc;
 				desc.code = {code->computeCode.data(), code->computeCode.size()};
 				desc.bindings = {shader->bindings.data(), shader->bindings.size()};
 				desc.pushConstantSize = shader->pushConstantSize;
 				desc.debugName = shader->virtualPath.c_str();
-				return remember(state.device->CreateComputePipeline(desc));
+				return background ? RHI::StartComputePipeline(device, desc) : device.CreateComputePipeline(desc);
 			}
 
 			const bool depthOnly = kind == ShaderProgramKind::Depth;
 			const bool noColor = colorFormat == RHI::Format::Unknown;
 			auto blob = [](const Vector<u8>& bytes) { return std::span<const u8>{bytes.data(), bytes.size()}; };
 			const bool valuePass = depthOnly && colorFormat == VALUE_FORMAT;
-			if (valuePass && code->depthValuePixelCode.empty()) {
-				return RHI::PipelineHandle{};
-			}
 			const bool clips = shader->integrator == ShaderTemplate::None
 								   ? !code->depthClipPixelCode.empty()
 								   : std::find(code->keywords.begin(), code->keywords.end(), ShaderAlphaClipKeyword) != code->keywords.end();
@@ -1777,7 +1912,8 @@ namespace Shalltear {
 			desc.samples = samples;
 			desc.debugName = shader->virtualPath.c_str();
 
-			return remember(state.device->CreateGraphicsPipeline(desc), ReadsInstanceIndex(desc.vertexCode));
+			outInstanced = ReadsInstanceIndex(desc.vertexCode);
+			return background ? RHI::StartGraphicsPipeline(device, desc) : device.CreateGraphicsPipeline(desc);
 		}
 
 		void WriteShaderGlobals(RenderState& state, RHI::Device& device, RHI::TransientSetWriter& writer, const ShaderAsset& shader);
@@ -1808,18 +1944,6 @@ namespace Shalltear {
 			writer.WriteSampler(AMBIENT_OCCLUSION_SAMPLER_BINDING, state.linearClampSampler);
 			WriteShaderGlobals(state, device, writer, shader);
 			return writer.Commit();
-		}
-
-		void InvalidateShaderPipelines(u64 shaderId) {
-			RenderState& state = *_state;
-			for (auto it = state.pipelineCache.begin(); it != state.pipelineCache.end();) {
-				if (it->second.shaderId == shaderId) {
-					state.device->DestroyResource(it->second.pipeline);
-					it = state.pipelineCache.erase(it);
-				} else {
-					++it;
-				}
-			}
 		}
 
 		str NormalizePathKey(std::string_view path) {
@@ -1886,7 +2010,7 @@ namespace Shalltear {
 				return std::find(changedKeys.begin(), changedKeys.end(), key) != changedKeys.end();
 			};
 
-			for (auto& [shaderId, handle] : state.shaderRegistry) {
+			for (auto& [id, handle] : state.shaderRegistry) {
 				ShaderAsset* shader = handle.Get();
 				if (!shader) {
 					continue;
@@ -1913,7 +2037,7 @@ namespace Shalltear {
 					state.device->WaitIdle();
 					shader->AdoptImportedPayload(*scratch);
 					++shader->version;
-					InvalidateShaderPipelines(shaderId);
+					DropDeadPipelines(state);
 					SLT_LOG_INFO("Graphics", "shader '{}' hot-reloaded", shader->virtualPath);
 				} else {
 					SLT_LOG_ERROR("Graphics", "shader '{}' hot reload failed (using the last-good binary)", shader->virtualPath);
@@ -5249,7 +5373,7 @@ namespace Shalltear {
 						   const RHI::TransientAllocation& viewAllocation, u64 drawAddress, u32 value, bool& instanced,
 						   u32 samples = 1) {
 			RHI::PipelineHandle pipeline = GetOrCreatePipeline(entry.shader, colorFormat, depthFormat, &drawState, samples, entry.variant,
-															   ShaderProgramKind::Depth, &instanced, entry.lodFade != 0);
+															   ShaderProgramKind::Depth, &instanced, entry.lodFade != 0, PipelineUse::Draw, entry.materialId);
 			if (!pipeline.IsValid()) {
 				return false;
 			}
@@ -5919,6 +6043,7 @@ namespace Shalltear {
 				std::memcpy(viewAllocation.cpu, &casterUniforms, sizeof(GPUViewUniforms));
 
 				complete = true;
+				const u64 missed = MissedDraws(state);
 				DepthDrawBinding bound;
 				const u64 mapBits = ((1ull << plan.volumeCount) - 1) << plan.firstVolume;
 				auto draws = [mapBits, required = plan.required](const DrawEntry& entry) {
@@ -5973,6 +6098,7 @@ namespace Shalltear {
 					itemView.volumes = {listed.volumes.data() + plan.firstVolume, plan.volumeCount};
 					drawCalls += RecordProceduralDepth(cmd, device, casters, itemView);
 				}
+				complete = complete && MissedDraws(state) == missed;
 				++state.frameShadowMapsRendered;
 				return true;
 			};
@@ -7240,7 +7366,7 @@ namespace Shalltear {
 			auto bindShaded = [&](const DrawEntry& entry, u64 drawAddress, bool& instanced) {
 				RHI::PipelineHandle pipeline =
 					GetOrCreatePipeline(entry.shader, targets.colorFormat, targets.depthFormat, &entry.renderState, targets.samples,
-										entry.variant, ShaderProgramKind::Forward, &instanced, entry.lodFade != 0);
+										entry.variant, ShaderProgramKind::Forward, &instanced, entry.lodFade != 0, PipelineUse::Draw, entry.materialId);
 				if (!pipeline.IsValid()) {
 					return false;
 				}
@@ -7356,8 +7482,11 @@ namespace Shalltear {
 				const u32 skyVariant = skyMaterial ? skyShader->FindVariant(skyMaterial->keywordHash) : SHADER_BASE_VARIANT;
 				RHI::ShaderRenderState skyState = skyShader->renderState;
 				skyState.blend = alpha >= 1.0f ? RHI::BlendMode::Opaque : RHI::BlendMode::Alpha;
+				// a sky blended in should not show its opaque look
+				const u64 lookId = skyMaterial && alpha >= 1.0f ? skyMaterial->GetInstanceId() : 0;
 				RHI::PipelineHandle skyPipeline =
-					GetOrCreatePipeline(skyShader, targets.colorFormat, targets.depthFormat, &skyState, targets.samples, skyVariant);
+					GetOrCreatePipeline(skyShader, targets.colorFormat, targets.depthFormat, &skyState, targets.samples, skyVariant,
+										ShaderProgramKind::Forward, nullptr, false, PipelineUse::Draw, lookId);
 				if (skyPipeline.IsValid()) {
 					cmd.SetPipeline(skyPipeline);
 					boundPipeline = RHI::PipelineHandle{};
@@ -9232,6 +9361,24 @@ namespace Shalltear {
 		void PassRecordSkyCapture(GraphExecution& exec, const GraphPass& pass);
 		void PassRecordSkyPrefilter(GraphExecution& exec, const GraphPass& pass);
 
+		RHI::PipelineHandle GetSkyCapturePipeline(const MaterialAsset& material, PipelineUse use) {
+			ShaderAsset* shader = material.shader.Get();
+			RHI::ShaderRenderState captureState = shader->renderState;
+			captureState.depth = RHI::DepthMode::Off;
+			return GetOrCreatePipeline(shader, RHI::Format::RGBA16Float, RHI::Format::Unknown, &captureState, 1, shader->FindVariant(material.keywordHash),
+									   ShaderProgramKind::Forward, nullptr, false, use);
+		}
+
+		RHI::PipelineHandle GetSkyPrefilterPipeline(PipelineUse use) {
+			return GetOrCreatePipeline(_state->skyPrefilterShader.Get(), RHI::Format::RGBA16Float, RHI::Format::Unknown, nullptr, 1, SHADER_BASE_VARIANT,
+									   ShaderProgramKind::Forward, nullptr, false, use);
+		}
+
+		bool HasSkyCapturePipelines(const MaterialAsset& material) {
+			const bool captures = GetSkyCapturePipeline(material, PipelineUse::Draw).IsValid();
+			return GetSkyPrefilterPipeline(PipelineUse::Draw).IsValid() && captures;
+		}
+
 		MaterialAsset* SkyMaterialOf(Environment* environment) {
 			if (!environment || !environment->GetOwner().Get() || environment->GetSkyMode() != SkyMode::Material) {
 				return nullptr;
@@ -9371,7 +9518,7 @@ namespace Shalltear {
 					const bool update = !capture->filled || mode == SkyUpdateMode::Realtime ||
 										(mode == SkyUpdateMode::OnChanged && key != capture->key) ||
 										(mode == SkyUpdateMode::OnDemand && requests != capture->servedRequests);
-					if (!update || !EnsureSkyPrefilterShader()) {
+					if (!update || !EnsureSkyPrefilterShader() || !HasSkyCapturePipelines(*material)) {
 						continue;
 					}
 					capture->key = key;
@@ -9405,10 +9552,7 @@ namespace Shalltear {
 			}
 			RHI::CommandList& cmd = *exec.cmd;
 			RHI::Device& device = *exec.device;
-			RHI::ShaderRenderState captureState = shader->renderState;
-			captureState.depth = RHI::DepthMode::Off;
-			const u32 variant = shader->FindVariant(material->keywordHash);
-			RHI::PipelineHandle pipeline = GetOrCreatePipeline(shader, RHI::Format::RGBA16Float, RHI::Format::Unknown, &captureState, 1, variant);
+			RHI::PipelineHandle pipeline = GetSkyCapturePipeline(*material, PipelineUse::Wait);
 			if (!pipeline.IsValid()) {
 				return;
 			}
@@ -9489,8 +9633,7 @@ namespace Shalltear {
 						 Chain = 1 };
 			RenderState& state = *_state;
 			RenderState::SkyCapture& capture = state.skyCaptures[pass.work.index];
-			ShaderAsset* shader = state.skyPrefilterShader.Get();
-			RHI::PipelineHandle pipeline = shader ? GetOrCreatePipeline(shader, RHI::Format::RGBA16Float, RHI::Format::Unknown) : RHI::PipelineHandle{};
+			RHI::PipelineHandle pipeline = state.skyPrefilterShader.Get() ? GetSkyPrefilterPipeline(PipelineUse::Wait) : RHI::PipelineHandle{};
 			if (!pipeline.IsValid() || !state.linearClampSampler.IsValid()) {
 				return;
 			}
@@ -9695,7 +9838,9 @@ namespace Shalltear {
 													 std::span<const u64> scenes, u32 renderingLayerMask, const LODViewpoint& lod,
 													 const ProceduralSlice& procedural) {
 			using GraphicsInternal::OcclusionHistory;
-			if (!GraphicsInternal::CullsOccluded() || (state.occluderCellsShaderTried && !EnsureOccluderCellsShader(state))) {
+			// an occluder may lack its draw
+			if (state.lastFrameMissed || !GraphicsInternal::CullsOccluded() ||
+				(state.occluderCellsShaderTried && !EnsureOccluderCellsShader(state))) {
 				return nullptr;
 			}
 			RenderState::OcclusionView& view = state.occlusionViews.try_emplace(key).first->second;
@@ -11048,6 +11193,30 @@ namespace Shalltear {
 			return -1;
 		}
 
+		void RequestPipelinesAgain(RenderState& state, u32 previousSamples) {
+			if (!BuildsInBackground()) {
+				return;
+			}
+			const size_t unbuilt = state.unbuiltPipelines.size();
+			Vector<u64> keys{GetMemoryResource(MemTag::Graphics)};
+			for (const auto& [key, entry] : state.pipelineCache) {
+				keys.push_back(key);
+			}
+			for (const u64 key : keys) {
+				const auto cached = state.pipelineCache.find(key);
+				if (cached == state.pipelineCache.end()) {
+					continue;
+				}
+				const RenderState::PipelineRequest request = cached->second.request;
+				if (ShaderAsset* shader = request.shader.Get()) {
+					const bool scene = request.kind == ShaderProgramKind::Forward && request.depthFormat == SCENE_DEPTH_FORMAT && request.samples == previousSamples;
+					GetOrCreatePipeline(shader, request.colorFormat, request.depthFormat, &request.renderState, scene ? state.msaaSamples : request.samples,
+										request.variant, request.kind, nullptr, request.lodFade, PipelineUse::Prepare);
+				}
+			}
+			state.drawsWait = state.drawsWait || state.unbuiltPipelines.size() > unbuilt;
+		}
+
 		void ReconcileGraphicsConfig(RenderState& state) {
 			state.vsyncOverride = ResolveVSyncOverride(state);
 			for (auto& [id, context] : state.windowContexts) {
@@ -11084,13 +11253,68 @@ namespace Shalltear {
 				state.device->WaitIdle();
 			}
 
+			const u32 previousSamples = state.msaaSamples;
 			CopyProfileFields(*live, *state.applied);
 			ApplyProfileToState(state, *state.applied);
 			EnsureShadowAtlases(state);
+			RequestPipelinesAgain(state, previousSamples);
 
 			SLT_LOG_INFO("Graphics", "quality level {}: {}x MSAA, render scale {:.2f}, {}-texel shadow atlas",
 						 state.graphicsSettings ? state.graphicsSettings->qualityLevel : -1,
 						 state.msaaSamples, state.renderScale, state.ShadowAtlasSize());
+		}
+
+		void PreparePipelines(RenderState& state) {
+			for (const Handle<MaterialAsset>& handle : state.preparedMaterials) {
+				MaterialAsset* material = handle.Get();
+				ShaderAsset* shader = material ? material->shader.Get() : nullptr;
+				if (!shader) {
+					continue;
+				}
+				if (shader->integrator == ShaderTemplate::Sky) {
+					GetSkyCapturePipeline(*material, PipelineUse::Prepare);
+				} else if (!DrawsProceduralItem(*shader, *material)) {
+					continue;
+				}
+				const u32 variant = shader->FindVariant(material->keywordHash);
+				RHI::ShaderRenderState renderState = material->ResolveRenderState(shader->renderState);
+				GetOrCreatePipeline(shader, SCENE_COLOR_FORMAT, SCENE_DEPTH_FORMAT, &renderState, state.msaaSamples, variant, ShaderProgramKind::Forward,
+									nullptr, false, PipelineUse::Prepare, material->GetInstanceId());
+				if (renderState.blend == RHI::BlendMode::Opaque && state.ShadowsEnabled()) {
+					renderState.depth = RHI::DepthMode::TestWrite;
+					renderState.depthCompare = RHI::DepthCompare::NearerOrEqual;
+					renderState.fill = RHI::FillMode::Solid;
+					GetOrCreatePipeline(shader, RHI::Format::Unknown, SHADOW_ATLAS_FORMAT, &renderState, state.MomentsActive() ? state.momentSamples : 1,
+										variant, ShaderProgramKind::Depth, nullptr, false, PipelineUse::Prepare, material->GetInstanceId());
+				}
+			}
+			state.preparedMaterials.clear();
+			state.preparedUnread = false;
+		}
+
+		void UpdatePipelines(RenderState& state, bool presented) {
+			if (!BuildsInBackground()) {
+				return;
+			}
+			RHI::PollPipelineBuilds(*state.device, !presented);
+			using Stage = RenderState::PipelineStage;
+			std::erase_if(state.unbuiltPipelines, [&state](u64 key) {
+				RenderState::PipelineEntry& entry = state.pipelineCache.find(key)->second;
+				const bool ready = entry.stage == Stage::Building && entry.readyFrame <= state.renderedFrames;
+				return entry.stage == Stage::Done || (ready && SettlePipeline(state, entry));
+			});
+			PreparePipelines(state);
+			// WGSL is parsed on browser's drawing thread
+			constexpr size_t PARSED_AT_ONCE = 128 << 10;
+			for (const bool missedOnly : {true, false}) {
+				for (const u64 key : state.unbuiltPipelines) {
+					RenderState::PipelineEntry& entry = state.pipelineCache.find(key)->second;
+					const bool due = entry.stage == Stage::Wanted && (!missedOnly || entry.missedFrame == state.renderedFrames);
+					if (due && (state.drawsWait || RHI::GetPipelineBuilds(*state.device).unparsedBytes < PARSED_AT_ONCE)) {
+						StartPipeline(state, entry);
+					}
+				}
+			}
 		}
 
 	} // anonymous namespace
@@ -11404,7 +11628,8 @@ namespace Shalltear {
 			}
 		}
 		const u32 variant = shader->FindVariant(material->keywordHash);
-		RHI::PipelineHandle pipeline = GetOrCreatePipeline(shader, _colorFormat, _depthFormat, &renderState, _samples, variant, program);
+		RHI::PipelineHandle pipeline = GetOrCreatePipeline(shader, _colorFormat, _depthFormat, &renderState, _samples, variant, program, nullptr, false,
+														   PipelineUse::Draw, material->GetInstanceId());
 		if (!pipeline.IsValid()) {
 			return false;
 		}
@@ -11578,15 +11803,12 @@ namespace Shalltear {
 			state.passScopes.clear();
 			state.cameraSubmissions.clear();
 			state.submittedCameras.clear();
+			state.drawsWait = false;
 		}
 
 		void RestoreDeviceContent(RenderState& state) {
 			RHI::Device& device = *state.device;
-			for (auto& [key, entry] : state.pipelineCache) {
-				device.DestroyResource(entry.pipeline);
-			}
-			state.pipelineCache.clear();
-			state.pipelineCacheSwept = 0;
+			state.DropPipelines();
 
 			for (u32 dimension = 0; dimension < RenderState::FALLBACK_DIMENSIONS; ++dimension) {
 				for (u32 kind = 0; kind < RenderState::FALLBACK_KINDS; ++kind) {
@@ -11700,6 +11922,7 @@ namespace Shalltear {
 		}
 		_state = New<RenderState>(MemTag::Graphics);
 		RenderState& state = *_state;
+		SceneInternal::SetPendingLoadWork(BuildsInBackground() ? &RenderSystem::GetPendingPipelineCount : nullptr);
 
 		FrameStages::Register(
 			FrameStage::Render, FrameStagePosition::Normal,
@@ -11966,10 +12189,7 @@ namespace Shalltear {
 			state.cameraSubmissions.clear();
 			state.submittedCameras.clear();
 
-			for (auto& [key, entry] : state.pipelineCache) {
-				state.device->DestroyResource(entry.pipeline);
-			}
-			state.pipelineCache.clear();
+			state.DropPipelines();
 
 			Vector<u64> ids{GetMemoryResource(MemTag::Graphics)};
 			for (auto& [windowId, context] : state.windowContexts) {
@@ -12270,7 +12490,8 @@ namespace Shalltear {
 			return;
 		}
 		RenderState& state = *_state;
-		if (state.viewTargets.find(target) == state.viewTargets.end()) {
+		const auto drawnTarget = state.viewTargets.find(target);
+		if (drawnTarget == state.viewTargets.end()) {
 			return;
 		}
 
@@ -12285,6 +12506,8 @@ namespace Shalltear {
 			SLT_LOG_WARN("Graphics", "SubmitView: a view has world scenes AND isolated ones. Dropped");
 			return;
 		}
+		// a target drawn once can't get late draws
+		state.drawsWait = state.drawsWait || desc.radianceCapture || !drawnTarget->second.drawn;
 
 		RenderState::PendingView pending;
 		pending.kind = namedIsolated ? SceneKind::Isolated : SceneKind::World;
@@ -12417,9 +12640,11 @@ namespace Shalltear {
 			return;
 		}
 		RenderState& state = *_state;
-		if (state.viewTargets.find(target) == state.viewTargets.end()) {
+		const auto drawnTarget = state.viewTargets.find(target);
+		if (drawnTarget == state.viewTargets.end()) {
 			return;
 		}
+		state.drawsWait = state.drawsWait || !drawnTarget->second.drawn;
 		RenderState::CameraSubmission submission;
 		submission.target = target;
 		submission.firstCamera = static_cast<u32>(state.submittedCameras.size());
@@ -12770,6 +12995,33 @@ namespace Shalltear {
 		return !state.device->IsLost();
 	}
 
+	void RenderSystem::PreparePipelines(const Handle<MaterialAsset>& material) {
+		if (IsRenderingAvailable() && BuildsInBackground()) {
+			_state->preparedMaterials.push_back(material);
+			_state->preparedUnread = true;
+		}
+	}
+
+	void RenderSystem::PreparePipelines(const Handle<ShaderAsset>& kernel) {
+		ShaderAsset* shader = kernel.Get();
+		if (shader && shader->IsKernel() && IsRenderingAvailable() && BuildsInBackground()) {
+			GetOrCreatePipeline(shader, RHI::Format::Unknown, RHI::Format::Unknown, nullptr, 1, SHADER_BASE_VARIANT, ShaderProgramKind::Compute, nullptr,
+								false, PipelineUse::Prepare);
+		}
+	}
+
+	u32 RenderSystem::GetPendingPipelineCount() {
+		if (!IsRenderingAvailable() || !BuildsInBackground() || _state->device->IsLost()) {
+			return 0;
+		}
+		const RenderState& state = *_state;
+		return (state.preparedUnread ? 1 : 0) + static_cast<u32>(state.unbuiltPipelines.size()) + RHI::GetPipelineBuilds(*state.device).faceBiasBuilds;
+	}
+
+	void GraphicsInternal::SetPipelineBuildFrames(i32 frames) {
+		_pipelineBuildFrames = frames;
+	}
+
 	void RenderSystem::NotifyShaderFileChanged(const str& physicalPath) {
 		if (!_state) {
 			return;
@@ -12785,6 +13037,7 @@ namespace Shalltear {
 		SLT_PROFILE_ZONE("Render.Frame");
 		RenderState& state = *_state;
 		RHI::Device& device = *state.device;
+		const bool presented = state.lastPresents.windows > 0;
 		state.lastPresents = {};
 
 		if (device.IsLost() && !RecoverDevice(state)) {
@@ -12795,6 +13048,9 @@ namespace Shalltear {
 		ReconcileGraphicsConfig(state);
 
 		DrainHotReloads();
+
+		UpdatePipelines(state, presented);
+		const u64 missed = MissedDraws(state);
 
 		ReconcileReflectionProbeArray(state);
 
@@ -12978,6 +13234,7 @@ namespace Shalltear {
 		exec.cmd = cmd;
 		exec.device = &device;
 		state.graph.Execute(exec);
+		state.lastFrameMissed = MissedDraws(state) != missed;
 		AgeCameraDepths(state, device);
 
 		SweepRowVolumes(state);

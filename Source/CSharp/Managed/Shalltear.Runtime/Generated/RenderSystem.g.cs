@@ -169,6 +169,49 @@ public static unsafe partial class RenderSystem {
 		return slots[1] != 0;
 	}
 
+	/// <summary>Builds a material's pipelines ahead of its 1st draw (loaded assets need no call).</summary>
+	public static void PreparePipelines(Material material) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("RenderSystem.PreparePipelines");
+		}
+		ArgumentNullException.ThrowIfNull(material);
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = material._id;
+		int status = Bindings.table.renderSystemPrepareMaterialPipelines(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "RenderSystem.PreparePipelines");
+		}
+	}
+
+	/// <summary>Builds a kernel's pipeline ahead of its 1st dispatch (loaded assets need no call).</summary>
+	public static void PreparePipelines(ShaderAsset kernel) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("RenderSystem.PreparePipelines");
+		}
+		ArgumentNullException.ThrowIfNull(kernel);
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = kernel._id;
+		int status = Bindings.table.renderSystemPrepareKernelPipelines(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "RenderSystem.PreparePipelines");
+		}
+	}
+
+	/// <summary>Pipelines still being built in the background. Always 0 on desktop and Android (built at the 1st draw there).</summary>
+	public static uint PendingPipelineCount {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("RenderSystem.PendingPipelineCount");
+			}
+			ulong* slots = stackalloc ulong[1];
+			int status = Bindings.table.renderSystemGetPendingPipelineCount(slots, slots);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "RenderSystem.PendingPipelineCount");
+			}
+			return (uint)slots[0];
+		}
+	}
+
 	public static GraphicsProfile? ActiveProfile {
 		get {
 			if (Bridge.OffMainThread) {

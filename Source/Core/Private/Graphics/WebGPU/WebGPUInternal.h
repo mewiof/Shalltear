@@ -12,6 +12,7 @@
 #include "Shalltear/Core/Graphics/RHISwapChain.h"
 #include "Shalltear/Core/Graphics/RHITypes.h"
 #include "Shalltear/Core/Log.h"
+#include "Shalltear/Core/Memory.h"
 
 #include <webgpu/webgpu.h>
 
@@ -152,11 +153,30 @@ namespace Shalltear::RHI {
 		FrontFace face = FrontFace::Clockwise;
 		f32 biasConstant = 0.0f;
 		f32 biasSlope = 0.0f;
+		bool building = false;
 		WGPURenderPipeline pipeline = nullptr;
+	};
+
+	// written by callbacks, should outlive its owner while a future is pending
+	struct PipelineBuild {
+		PipelineHandle owner;
+		FrontFace face = FrontFace::Clockwise;
+		f32 biasConstant = 0.0f;
+		f32 biasSlope = 0.0f;
+		bool faceBias = false;
+		bool parsed = false;
+		bool failed = false;
+		size_t codeBytes = 0;
+		WGPUFuture modules{};
+		WGPUFuture created{};
+		WGPURenderPipeline render = nullptr;
+		WGPUComputePipeline compute = nullptr;
+		str error;
 	};
 
 	struct PipelineResource {
 		bool compute = false;
+		bool background = false;
 		WGPUComputePipeline computePipeline = nullptr;
 		WGPUPipelineLayout layout = nullptr;
 		WGPUShaderModule vertexModule = nullptr;
@@ -189,8 +209,11 @@ namespace Shalltear::RHI {
 		bool skipWarned = false;
 		str debugName;
 
-		bool IsLive() const { return compute ? computePipeline != nullptr : !variants.empty(); }
+		bool IsLive() const { return layout != nullptr; }
+		bool IsReady() const { return compute ? computePipeline != nullptr : !variants.empty() && variants.front().pipeline; }
 	};
+
+	void ReleasePipelineObjects(PipelineResource& resource);
 
 	struct HeapBase {
 		u32 word;
@@ -414,6 +437,8 @@ namespace Shalltear::RHI {
 		ResourcePool<TextureResource> textures;
 		ResourcePool<SamplerResource> samplers;
 		ResourcePool<PipelineResource> pipelines;
+		Vector<UniquePtr<PipelineBuild>> pipelineBuilds{GetMemoryResource(MemTag::Graphics)};
+		u64 droppedDraws = 0;
 
 		WGPUBuffer heap = nullptr;
 		u64 heapCapacity = 0;
@@ -535,7 +560,14 @@ namespace Shalltear::RHI {
 		void RecordCanvasCopies(WGPUCommandEncoder encoder);
 		static FrameSync SyncFrame(std::span<SwapChain* const> presented, f64 refreshSeconds);
 
-		WGPURenderPipeline RenderVariant(PipelineResource& pipeline, FrontFace face, f32 biasConstant, f32 biasSlope);
+		static DeviceImpl* Of(const Device& device) { return device._impl; }
+		PipelineHandle AddPipeline(PipelineResource&& resource);
+		PipelineBuild& AddPipelineBuild(PipelineHandle owner);
+		void StartRenderVariant(PipelineBuild& build, FrontFace face, f32 biasConstant, f32 biasSlope);
+		void EndPipelineBuild(PipelineBuild& build);
+		void FinishPipelineBuilds(PipelineHandle owner);
+		PipelineHandle KeepBuilt(PipelineHandle pipeline);
+		WGPURenderPipeline RenderVariant(u32 pipelineIndex, FrontFace face, f32 biasConstant, f32 biasSlope);
 		bool EnsureBlitObjects();
 		WGPURenderPipeline BlitPipeline(WGPUTextureFormat format, BlitKind kind);
 		WGPURenderPipeline DepthClearPipeline(u32 samples);

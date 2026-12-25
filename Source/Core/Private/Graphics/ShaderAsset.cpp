@@ -3,6 +3,7 @@
 #include "Asset/ImportTierInternal.h"
 #include "Graphics/SceneRequests.h"
 
+#include "Shalltear/Core/Graphics/RenderSystem.h"
 #include "Shalltear/Core/Graphics/ShaderReflection.h"
 
 #include "Shalltear/Core/Asset/PakFormat.h"
@@ -33,6 +34,12 @@ namespace Shalltear {
 	ShaderAsset::~ShaderAsset() {
 		if (_meshReader) {
 			liveMeshReaders.fetch_sub(1, std::memory_order_relaxed);
+		}
+	}
+
+	void ShaderAsset::OnLoad() {
+		if (IsKernel()) {
+			RenderSystem::PreparePipelines(Handle<ShaderAsset>(this));
 		}
 	}
 

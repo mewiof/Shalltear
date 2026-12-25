@@ -4,6 +4,7 @@
 #include "TestHelperProcess.h"
 #include "TestPlatform.h"
 
+#include "Graphics/PipelineBuilds.h"
 #include "Graphics/PrebuiltShaders.h"
 #include "Input/TextInputInternal.h"
 
@@ -123,6 +124,7 @@ int Shalltear::TestHelpers::RunTestBinary(int argc, char** argv) {
 
 	::testing::InitGoogleTest(&argc, argv);
 	Shalltear::ImportTier::Install();
+	Shalltear::GraphicsInternal::SetPipelineBuildFrames(0);
 	if (const Shalltear::TextInputBackend* backend = TestPlatform::DefaultTextInputBackend()) {
 		Shalltear::TextInputInternal::InstallBackend(backend);
 	}

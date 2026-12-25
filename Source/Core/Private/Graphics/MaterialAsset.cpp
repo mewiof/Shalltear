@@ -5,6 +5,7 @@
 
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Asset/PakFormat.h"
+#include "Shalltear/Core/Graphics/RenderSystem.h"
 #include "Shalltear/Core/Graphics/ShaderAsset.h"
 #include "Shalltear/Core/Graphics/TextureAsset.h"
 #include "Shalltear/Core/Log.h"
@@ -616,6 +617,7 @@ namespace Shalltear {
 		for (TextureParam& param : textures) {
 			param.resolved = ResolveTexture(param.texture, virtualPath);
 		}
+		RenderSystem::PreparePipelines(Handle<MaterialAsset>(this));
 	}
 
 	Handle<MaterialAsset> MaterialAsset::CreateInstance(Handle<MaterialAsset> source) {

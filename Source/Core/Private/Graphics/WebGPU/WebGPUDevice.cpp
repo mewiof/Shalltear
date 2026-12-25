@@ -639,25 +639,10 @@ namespace Shalltear::RHI {
 			slot.resource.sampler = nullptr;
 		}
 		for (auto& slot : pipelines.slots) {
-			PipelineResource& resource = slot.resource;
-			for (PipelineVariant& variant : resource.variants) {
-				wgpuRenderPipelineRelease(variant.pipeline);
-			}
-			resource.variants.clear();
-			if (resource.computePipeline) {
-				wgpuComputePipelineRelease(resource.computePipeline);
-			}
-			for (WGPUShaderModule* module : {&resource.vertexModule, &resource.pixelModule, &resource.computeModule}) {
-				if (*module) {
-					wgpuShaderModuleRelease(*module);
-				}
-				*module = nullptr;
-			}
-			if (resource.layout) {
-				wgpuPipelineLayoutRelease(resource.layout);
-			}
-			resource.computePipeline = nullptr;
-			resource.layout = nullptr;
+			ReleasePipelineObjects(slot.resource);
+		}
+		for (const UniquePtr<PipelineBuild>& build : pipelineBuilds) {
+			build->owner = {};
 		}
 		dirtyBuffers.clear();
 		frameIndex = 0;

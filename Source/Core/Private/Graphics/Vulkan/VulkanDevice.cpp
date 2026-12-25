@@ -1749,4 +1749,30 @@ namespace Shalltear::RHI {
 		return ShaderTarget::Spirv;
 	}
 
+	bool BuildsPipelinesInBackground() {
+		return false;
+	}
+
+	PipelineHandle StartGraphicsPipeline(Device& device, const GraphicsPipelineDesc& desc) {
+		return device.CreateGraphicsPipeline(desc);
+	}
+
+	PipelineHandle StartComputePipeline(Device& device, const ComputePipelineDesc& desc) {
+		return device.CreateComputePipeline(desc);
+	}
+
+	PipelineStatus GetPipelineStatus(const Device&, PipelineHandle pipeline) {
+		return pipeline.IsValid() ? PipelineStatus::Ready : PipelineStatus::Failed;
+	}
+
+	void WaitForPipeline(Device&, PipelineHandle) {
+	}
+
+	void PollPipelineBuilds(Device&, bool) {
+	}
+
+	PipelineBuilds GetPipelineBuilds(const Device&) {
+		return {};
+	}
+
 } // namespace Shalltear::RHI

@@ -222,6 +222,30 @@ static class RenderingProbe {
 		device.DestroyResource(depth);
 	}
 
+	static void RecordPending(string what, string type, Action<ulong> prepare) {
+		uint before = RenderSystem.PendingPipelineCount;
+		ulong id = BindingProbe.MakeAsset(type);
+		prepare(id);
+		BindingProbe.Record(what + " " + before + " " + RenderSystem.PendingPipelineCount);
+		BindingProbe.FreeAsset(id);
+	}
+
+	[ConformanceTest]
+	internal static void PreparesAMaterial() {
+		RecordPending("material", "MaterialAsset", id => RenderSystem.PreparePipelines(ObjectCache.Find<Material>(id)!));
+	}
+
+	[ConformanceTest]
+	internal static void PreparesAKernel() {
+		RecordPending("kernel", "ShaderAsset", id => {
+			ShaderAsset kernel = ObjectCache.Find<ShaderAsset>(id)!;
+			using ShaderVariant variant = new() { ComputeCode = _samplerKernel };
+			kernel.Variants = [variant];
+			kernel.BindingsField = [new() { binding = 0, type = RHIDescriptorType.Sampler, stages = RHIShaderStage.Compute }];
+			RenderSystem.PreparePipelines(kernel);
+		});
+	}
+
 	[ConformanceTest]
 	internal static void DrawsLines() {
 		DebugLines.Draw(Vec3.Zero, new Vec3(1f, 2f, 3f), Color.Red);

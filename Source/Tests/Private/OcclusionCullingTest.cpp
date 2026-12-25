@@ -2,6 +2,7 @@
 
 #include "Graphics/GraphicsSettings.h"
 #include "Graphics/OcclusionCulling.h"
+#include "Graphics/PipelineBuilds.h"
 #include "Graphics/RenderGraph.h"
 
 #include "ShadingHarness.h"
@@ -106,6 +107,7 @@ namespace {
 			}
 			_whites.clear();
 			MaterialReadbackFixture::TearDown();
+			GraphicsInternal::SetPipelineBuildFrames(0);
 		}
 
 		Handle<MaterialAsset> UnlitMaterial(const char* name, const Color& color, const str& more = "") {
@@ -468,6 +470,29 @@ TEST_F(OcclusionCullingFixture, CrateChangesShowAtOnce) {
 	_crates.push_back(AddBox(Vec3(2.0f, 1.0f, 12.0f), Vec3(0.5f, 0.5f, 0.5f), _white));
 	expectShown("add behind the wall", 0);
 	EXPECT_EQ(last.hidden, CRATES - 1);
+}
+
+TEST_F(OcclusionCullingFixture, UnbuiltWallHidesNothing) {
+	BuildYard();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	SceneSystem::Destroy(_wall->GetOwner());
+	Asset* lit = AssetDatabase::LoadAsset(Path("engine://Shaders/Lit.hlsl"));
+	ASSERT_TRUE(lit);
+	const Handle<MaterialAsset> brick(LoadMaterial("Brick.mat", lit->assetId, ""));
+	for (u32 frame = 0; frame < 12; ++frame) {
+		Frame();
+	}
+	constexpr i32 BUILD_FRAMES = 60;
+	GraphicsInternal::SetPipelineBuildFrames(BUILD_FRAMES);
+	_wall = AddBox(Vec3(0.0f, 2.0f, 8.0f), Vec3(12.0f, 4.0f, 0.5f), brick);
+	for (i32 frame = 0; frame < BUILD_FRAMES; ++frame) {
+		EXPECT_EQ(Frame(), 0u) << "frame " << frame;
+	}
+	const Pair pair = Draw();
+	EXPECT_EQ(Differing(pair.culled, pair.whole), 0u);
+	Settle();
 }
 
 TEST_F(OcclusionCullingFixture, WalkMatchesWholeView) {

@@ -211,6 +211,23 @@ TEST_F(IsolatedSceneFixture, IsolatedScenesLifecycleIsAnnouncedToNobody) {
 	bus.UnsubscribeAll(listener.GetInstanceId());
 }
 
+TEST_F(IsolatedSceneFixture, UnloadAllScenesSparesIsolatedOnes) {
+	Handle<Scene> world = SceneSystem::CreateScene("World");
+	Handle<Scene> stage = SceneSystem::CreateIsolatedScene("Stage");
+	Handle<SceneObject> object = SceneSystem::CreateObject("Sphere", stage);
+
+	SceneSystem::UnloadAllScenes();
+	SceneSystem::EndFrame();
+	EXPECT_FALSE(world.IsValid());
+	EXPECT_TRUE(SceneSystem::GetLoadedScenes().empty());
+	EXPECT_TRUE(object.IsValid());
+	EXPECT_EQ(SceneSystem::GetIsolatedSceneCount(), 1u);
+
+	SceneSystem::UnloadScene(stage);
+	SceneSystem::EndFrame();
+	EXPECT_EQ(SceneSystem::GetIsolatedSceneCount(), 0u);
+}
+
 TEST_F(IsolatedSceneFixture, TerminateCollectsAnIsolatedSceneNobodyDestroyed) {
 	Handle<Scene> preview = SceneSystem::CreateIsolatedScene("Leaked");
 	Handle<SceneObject> object = SceneSystem::CreateObject("Sphere", preview);

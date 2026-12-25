@@ -64,6 +64,13 @@ namespace Shalltear {
 				nullptr, &_FRAME_STAGE_OWNER);
 		}
 
+		void UnloadEach(const Vector<Handle<Scene>>& scenes) {
+			const Vector<Handle<Scene>> snapshot{scenes, GetMemoryResource(MemTag::Scene)};
+			for (const Handle<Scene>& scene : snapshot) {
+				SceneSystem::UnloadScene(scene);
+			}
+		}
+
 	} // anonymous namespace
 
 	void SceneSystem::Initialize() {
@@ -97,7 +104,7 @@ namespace Shalltear {
 		SLT_SCENE_ASSERT_MAIN_THREAD();
 
 		CancelAllLoads();
-		UnloadAllScenes();
+		UnloadEach(state.allScenes);
 		state.frameEnd.Drain();
 		SceneInternal::ReleaseUnresolvedReportHold(true);
 		for (const DetachedAsset& held : state.detachedAssets) {
@@ -251,11 +258,7 @@ namespace Shalltear {
 
 	void SceneSystem::UnloadAllScenes() {
 		SLT_SCENE_ASSERT_MAIN_THREAD();
-		SystemState& state = GetState();
-		Vector<Handle<Scene>> snapshot{state.allScenes, GetMemoryResource(MemTag::Scene)};
-		for (const Handle<Scene>& handle : snapshot) {
-			UnloadScene(handle);
-		}
+		UnloadEach(GetState().worldScenes);
 	}
 
 	void SceneSystem::SetPlaying(bool playing) {

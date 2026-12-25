@@ -676,6 +676,29 @@ TEST_F(MaterialGoldenTest, PreviewSphereWearsMaterialColor) {
 	AssetDatabase::UnloadAsset(asset);
 }
 
+TEST_F(MaterialGoldenTest, ThumbnailSurvivesSceneChange) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	Asset* material = AssetDatabase::LoadAsset(Path("engine://Materials/Default.mat"));
+	if (!material) {
+		GTEST_SKIP() << "engine://Materials/Default.mat unavailable (no dxcompiler.dll?)";
+	}
+	SceneSystem::CreateScene("Outgoing");
+	AssetPreviewEntry entry;
+	EditorPreviewStore::Request(material->assetId, entry);
+	EditorPreviewStore::Drain();
+	ASSERT_EQ(EditorPreviewStore::GetPendingCount(), 1u);
+
+	SceneSystem::UnloadAllScenes();
+	SceneSystem::EndFrame();
+	RenderSystem::RenderAll();
+	EXPECT_GT(RenderSystem::GetStats().triangles, 100u);
+	EditorPreviewStore::Drain();
+	EXPECT_TRUE(EditorPreviewStore::Peek(material->assetId, entry));
+	AssetDatabase::UnloadAsset(material);
+}
+
 namespace {
 
 	class MeshAndPrefabProducerTest : public ::testing::Test {

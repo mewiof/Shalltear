@@ -2682,6 +2682,7 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> skinnedMeshRendererSlotsSetMaterial;
 	public delegate* unmanaged<ulong*, ulong*, int> skinnedMeshRendererSlotsGetMaterialInstance;
 	public delegate* unmanaged<ulong*, ulong*, int> skinnedMeshRendererSlotsGetBlendShapeWeights;
+	public delegate* unmanaged<ulong*, ulong*, int> skinnedMeshRendererSlotsGetWorldBounds;
 	public delegate* unmanaged<ulong*, ulong*, int> slotProbeKeptFieldCount;
 	public delegate* unmanaged<ulong*, ulong*, int> slotProbeEchoI8;
 	public delegate* unmanaged<ulong*, ulong*, int> slotProbeEchoI16;
@@ -4565,7 +4566,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xef7397413ff93682;
+	internal const ulong LAYOUT_HASH = 0x211f94a509410c26;
 
 	internal static SltBindings table;
 

@@ -8,6 +8,7 @@
 #include "Shalltear/Core/Graphics/Skeleton.h"
 #include "Shalltear/Core/Graphics/SkinAsset.h"
 #include "Shalltear/Core/Handle.h"
+#include "Shalltear/Core/Math/Geometry.h"
 #include "Shalltear/Core/Memory.h"
 #include "Shalltear/Core/Scene/Component.h"
 #include "Shalltear/Core/Types.h"
@@ -87,6 +88,9 @@ namespace Shalltear {
 		std::span<const f32> GetBlendShapeWeights() const {
 			return {_blendShapeWeights.data(), _blendShapeWeights.size()};
 		}
+
+		// in rest pose, invalid without a mesh
+		AABB GetWorldBounds() const;
 	protected:
 		void OnEnable() override;
 		void OnDisable() override;

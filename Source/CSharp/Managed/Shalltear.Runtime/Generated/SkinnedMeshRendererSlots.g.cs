@@ -52,4 +52,22 @@ public unsafe partial class SkinnedMeshRenderer {
 			return SlotValues.Array<float>(slots + 1);
 		}
 	}
+
+	/// <summary>Box of the mesh in rest pose (invalid without a mesh).</summary>
+	public AABB WorldBounds {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("SkinnedMeshRenderer.WorldBounds");
+			}
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = _id;
+			AABB result = default;
+			slots[1] = (ulong)&result;
+			int status = Bindings.table.skinnedMeshRendererSlotsGetWorldBounds(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "SkinnedMeshRenderer.WorldBounds");
+			}
+			return result;
+		}
+	}
 }

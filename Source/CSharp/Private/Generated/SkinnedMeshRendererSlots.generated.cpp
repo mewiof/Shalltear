@@ -49,12 +49,25 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t SkinnedMeshRendererSlotsGetWorldBounds(const uint64_t* arguments, uint64_t* results) noexcept {
+			::Shalltear::SkinnedMeshRenderer* const self = ResolveObject<::Shalltear::SkinnedMeshRenderer>(arguments[0]);
+			if (!self) {
+				return SLT_ERR_DESTROYED;
+			}
+			const int32_t status = ScriptRuntime::Guard([&] {
+				Slots::StructOut<::Shalltear::AABB>(results[0], self->GetWorldBounds());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 	} // anonymous namespace
 
 	void FillSkinnedMeshRendererSlotsBindings(SltBindings& table) {
 		table.skinnedMeshRendererSlotsSetMaterial = &SkinnedMeshRendererSlotsSetMaterial;
 		table.skinnedMeshRendererSlotsGetMaterialInstance = &SkinnedMeshRendererSlotsGetMaterialInstance;
 		table.skinnedMeshRendererSlotsGetBlendShapeWeights = &SkinnedMeshRendererSlotsGetBlendShapeWeights;
+		table.skinnedMeshRendererSlotsGetWorldBounds = &SkinnedMeshRendererSlotsGetWorldBounds;
 	}
 
 } // namespace Shalltear::CSharpImpl::Generated

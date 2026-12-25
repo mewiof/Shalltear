@@ -585,7 +585,10 @@ static class RenderingTests {
 		SceneObject face = SceneSystem.CreateObject("Face");
 		SkinnedMeshRenderer skin = face.AddComponent<SkinnedMeshRenderer>();
 		Check.Equal("SkinnedMeshRenderer's mesh has no blend shape 0 (0 blend shape(s))", Refusal(() => skin.SetBlendShapeWeight(0, 50f)));
+		Check.True(!skin.WorldBounds.IsValid, "no mesh");
 		skin.Mesh = shaped;
+		face.LocalPosition = new Vec3(4f, 0f, 0f);
+		Check.Equal(shaped.Bounds.min.x + 4f, skin.WorldBounds.min.x);
 		skin.SetBlendShapeWeightCount(2);
 		Check.Equal(2u, skin.BlendShapeWeightCount);
 		skin.SetBlendShapeWeight(0, 25f);

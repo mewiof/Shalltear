@@ -950,6 +950,22 @@ TEST(SkinningKernelTest, RestBoundsIgnoreNegativeWeight) {
 	Delete(skeleton);
 }
 
+TEST(SkinningKernelTest, MeshLoadedWithoutDeviceHasJointBoxes) {
+	MeshAsset* mesh = New<MeshAsset>(MemTag::Asset);
+	const Vec3 positions[] = {Vec3(0.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f)};
+	AddVertices(*mesh, positions);
+	AddInfluence(*mesh, 0, 0, 1.0f);
+	AddInfluence(*mesh, 1, 1, 1.0f);
+	ASSERT_FALSE(RenderSystem::IsRenderingAvailable());
+	mesh->NotifyLoaded();
+	const GraphicsInternal::MeshDeform* deform = GraphicsInternal::MeshDeform::Of(*mesh);
+	ASSERT_NE(deform, nullptr);
+	EXPECT_EQ(deform->bounds.joints.size(), 2u);
+	mesh->NotifyUnloaded();
+	EXPECT_EQ(GraphicsInternal::MeshDeform::Of(*mesh), nullptr);
+	Delete(mesh);
+}
+
 TEST_F(SkinningFixture, SkinnedDrawFollowsSkeletonNotObject) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no Vulkan device available";
@@ -1005,6 +1021,56 @@ TEST_F(SkinningFixture, SkinnedDrawFollowsSkeletonNotObject) {
 	RenderSystem::DestroyViewTarget(target);
 	SceneSystem::UnloadScene(scene);
 	SceneSystem::EndFrame();
+}
+
+TEST_F(SkinningFixture, WorldBoundsFollowRigNotPose) {
+	MeshAsset* mesh = New<MeshAsset>(MemTag::Asset);
+	const Vec3 positions[] = {Vec3(-1.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f), Vec3(0.0f, 2.0f, 0.0f)};
+	AddVertices(*mesh, positions);
+	AddInfluence(*mesh, 0, 0, 1.0f);
+	AddInfluence(*mesh, 1, 0, 1.0f);
+	AddInfluence(*mesh, 2, 1, 1.0f);
+	mesh->bounds = AABB(Vec3(-1.0f, 0.0f, 0.0f), Vec3(1.0f, 2.0f, 0.0f));
+	mesh->indices.assign({0, 1, 2});
+	mesh->NotifyLoaded();
+	SkeletonAsset* bones = MakeTwoBoneSkeleton();
+	SkinAsset* skin = MakeTwoBoneSkin();
+
+	Handle<Scene> scene = SceneSystem::CreateScene("Bounds");
+	Handle<SceneObject> rig = SceneSystem::CreateObject("Rig", scene);
+	rig->SetLocalPosition(Vec3(10.0f, 0.0f, 0.0f));
+	rig->SetLocalScale(Vec3(2.0f, 2.0f, 2.0f));
+	Handle<Skeleton> skeleton = rig->AddComponent<Skeleton>();
+	skeleton->SetSkeleton(Handle<SkeletonAsset>(bones));
+	Handle<SceneObject> body = SceneSystem::CreateObject("Body", scene, rig);
+	body->SetLocalScale(Vec3(0.001f, 0.001f, 0.001f));
+	Handle<SkinnedMeshRenderer> renderer = body->AddComponent<SkinnedMeshRenderer>();
+	EXPECT_FALSE(renderer->GetWorldBounds().IsValid());
+
+	renderer->SetMesh(Handle<MeshAsset>(mesh));
+	renderer->SetSkin(Handle<SkinAsset>(skin));
+	renderer->SetSkeleton(skeleton);
+	AABB bounds = renderer->GetWorldBounds();
+	EXPECT_TRUE(Vec3::Approximately(bounds.min, Vec3(8.0f, 0.0f, 0.0f)));
+	EXPECT_TRUE(Vec3::Approximately(bounds.max, Vec3(12.0f, 4.0f, 0.0f)));
+
+	skeleton->SetBoneLocalPose(1, {Vec3(0.0f, 4.0f, 3.0f), Quat::Identity(), Vec3::One()});
+	bones->restPose[1].position.y += 3.0f;
+	rig->SetLocalPosition(Vec3(20.0f, 0.0f, 0.0f));
+	bounds = renderer->GetWorldBounds();
+	EXPECT_TRUE(Vec3::Approximately(bounds.min, Vec3(18.0f, 0.0f, 0.0f)));
+	EXPECT_TRUE(Vec3::Approximately(bounds.max, Vec3(22.0f, 10.0f, 0.0f)));
+
+	renderer->SetSkeleton({});
+	bounds = renderer->GetWorldBounds();
+	EXPECT_NEAR(bounds.Size().y, 0.004f, 1e-5f);
+
+	SceneSystem::UnloadScene(scene);
+	SceneSystem::EndFrame();
+	mesh->NotifyUnloaded();
+	Delete(mesh);
+	Delete(skin);
+	Delete(bones);
 }
 
 TEST_F(SkinningFixture, LODGroupMeasuresDrawnSkin) {

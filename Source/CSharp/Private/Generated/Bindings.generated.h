@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xef7397413ff93682ull
-#define SLT_BINDINGS_INPUT_DIGEST 0x6604231b59cd1bc9ull
+#define SLT_BRIDGE_LAYOUT_HASH 0x211f94a509410c26ull
+#define SLT_BINDINGS_INPUT_DIGEST 0xe7106a6680d05a43ull
 
 typedef struct SltString SltString;
 
@@ -2734,6 +2734,7 @@ typedef struct SltBindings {
 	int32_t (*skinnedMeshRendererSlotsSetMaterial)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*skinnedMeshRendererSlotsGetMaterialInstance)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*skinnedMeshRendererSlotsGetBlendShapeWeights)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*skinnedMeshRendererSlotsGetWorldBounds)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*slotProbeKeptFieldCount)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*slotProbeEchoI8)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*slotProbeEchoI16)(const uint64_t* arguments, uint64_t* results);

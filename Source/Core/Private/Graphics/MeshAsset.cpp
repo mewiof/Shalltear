@@ -46,7 +46,11 @@ namespace Shalltear {
 	}
 
 	void MeshAsset::OnLoad() {
-		if (!RenderSystem::IsRenderingAvailable() || vertices.empty()) {
+		if (vertices.empty()) {
+			return;
+		}
+		if (!RenderSystem::IsRenderingAvailable()) {
+			GraphicsInternal::MeshDeform::Build(*this, nullptr);
 			return;
 		}
 		RHI::Device* device = RenderSystem::GetDevice();

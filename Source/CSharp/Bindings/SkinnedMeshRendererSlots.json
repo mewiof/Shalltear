@@ -31,6 +31,14 @@
 			"returns": "list<f32>",
 			"params": [],
 			"csharp": { "member": "BlendShapeWeights", "kind": "getter" }
+		},
+		{
+			"id": "GetWorldBounds",
+			"cpp": "self->GetWorldBounds()",
+			"returns": "AABB",
+			"params": [],
+			"csharp": { "member": "WorldBounds", "kind": "getter" },
+			"doc": "Box of the mesh in rest pose (invalid without a mesh)."
 		}
 	]
 }

@@ -3,6 +3,7 @@
 #include "Shalltear/Core/Assert.h"
 #include "Shalltear/Core/Input/Input.h"
 #include "Shalltear/Core/Input/InputEvent.h"
+#include "Shalltear/Core/Time.h"
 
 #include "Input/InputInternal.h"
 
@@ -156,11 +157,15 @@ namespace Shalltear {
 		_seedPending = false;
 
 		const u64 pump = InputInternal::CurrentPumpSequence();
-		if (_lastEvaluatePump != 0 && !_cadenceReported && pump - _lastEvaluatePump != 1) {
+		const u64 frame = Time::GetFrameCount();
+		// paused game has pumps without frames
+		const bool skipped = pump - _lastEvaluatePump != 1 && frame - _lastEvaluateFrame != 1;
+		if (_lastEvaluatePump != 0 && !_cadenceReported && skipped) {
 			_cadenceReported = true;
 			InputInternal::ReportEvaluationCadence(pump - _lastEvaluatePump);
 		}
 		_lastEvaluatePump = pump;
+		_lastEvaluateFrame = frame;
 
 		for (Action& action : _actions) {
 			switch (action.type) {

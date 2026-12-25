@@ -76,6 +76,7 @@ namespace Shalltear {
 		bool _enabled = false;
 		bool _seedPending = false;
 		u64 _lastEvaluatePump = 0;
+		u64 _lastEvaluateFrame = 0;
 		bool _cadenceReported = false;
 	};
 

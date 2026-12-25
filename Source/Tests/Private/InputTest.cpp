@@ -845,6 +845,23 @@ TEST_F(InputCadenceLogFixture, SkippingPumpsIsReportedWithTheCount) {
 	EXPECT_EQ(Saying("ran once in 20 input pumps"), 1u);
 }
 
+TEST_F(InputCadenceLogFixture, PumpsOfAPausedGameSayNothing) {
+	InputActionMap actions;
+	BuildMap(actions);
+	WindowSystem::PumpEvents();
+	Time::BeginFrame(0.016);
+	actions.Evaluate();
+
+	for (int pump = 0; pump < 20; ++pump) {
+		WindowSystem::PumpEvents();
+	}
+	Time::BeginFrame(0.016);
+	actions.Evaluate();
+
+	Drain();
+	EXPECT_EQ(Complaints(), 0u);
+}
+
 TEST_F(InputCadenceLogFixture, ReadingOnePumpTwiceIsReported) {
 	InputActionMap actions;
 	BuildMap(actions);

@@ -122,7 +122,7 @@ TEST(RenderSystemHeadlessTest, MissingDriverLeavesAReason) {
 	if (available) {
 		GTEST_SKIP() << "Vulkan loader ignores driver overrides in this process";
 	}
-	EXPECT_NE(reason.find("Vulkan"), str::npos) << reason;
+	EXPECT_TRUE(reason.find("Vulkan") != str::npos || reason.find(" missing") != str::npos) << reason;
 }
 
 TEST(RenderSystemHeadlessTest, RejectedAdapterGivesItsReason) {

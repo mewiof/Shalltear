@@ -233,6 +233,18 @@ TEST_F(WindowTest, PlacementSurvivesMinimize) {
 	EXPECT_EQ(placement.state, WindowState::Minimized);
 }
 
+TEST_F(WindowTest, RestoreEndsMinimized) {
+	Handle<Window> window = WindowSystem::Create(HiddenDesc({640, 480}));
+	ASSERT_TRUE(window.IsValid());
+	window->Show();
+	for (i32 round = 0; round < 5; ++round) {
+		window->Minimize();
+		ASSERT_TRUE(window->IsMinimized());
+		window->Restore();
+		ASSERT_FALSE(window->IsMinimized()) << "round " << round;
+	}
+}
+
 TEST_F(WindowTest, PlacementReportsTheRestoredRectWhileMaximized) {
 	WindowDesc desc = HiddenDesc({640, 480});
 	desc.position = Vec2I{220, 160};

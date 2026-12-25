@@ -721,6 +721,10 @@ namespace Shalltear::Linux {
 	void X11Server::Show(Window::Impl& impl) {
 		X11Window& w = Native(impl);
 		w.shown = true;
+		if (w.iconic && w.mapped) {
+			// map request ignored before window manager's pending unmap
+			Settle([&] { return !w.mapped; });
+		}
 		x.XMapRaised(display, w.handle);
 		Settle([&] { return w.mapped; });
 	}

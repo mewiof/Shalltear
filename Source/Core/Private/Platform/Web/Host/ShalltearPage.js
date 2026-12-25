@@ -86,6 +86,7 @@ if (ENVIRONMENT_IS_WEB) {
 		let sending = Promise.resolve();
 		let forwarding = false;
 		let stopped = false;
+		let loaded = 0;
 		let visible = true;
 		let focused = false;
 		let userData = null;
@@ -902,6 +903,18 @@ if (ENVIRONMENT_IS_WEB) {
 			}
 		}
 
+		function showLoadProgress(percent) {
+			if (stopped) {
+				return;
+			}
+			loaded = Math.max(loaded, percent);
+			if (loaded < 100) {
+				show("shalltear-progress", `graphics ${loaded}%`);
+			} else {
+				hide("shalltear-progress");
+			}
+		}
+
 		function showErrorDialog(title, text) {
 			const dialog = document.createElement("dialog");
 			const heading = document.createElement("h3");
@@ -981,7 +994,6 @@ if (ENVIRONMENT_IS_WEB) {
 		}
 
 		function attach() {
-			hide("shalltear-progress");
 			// a module without window backend has no event ring
 			if (typeof _ShalltearWebRingLayout !== "function") {
 				return;
@@ -1035,7 +1047,7 @@ if (ENVIRONMENT_IS_WEB) {
 			postSize: () => canvas && postSize(null, true), measureRefresh,
 			postFocus: () => post({ kind: KIND_FOCUS, values: [focused ? 1 : 0] }),
 			request, setCursor, pastedText, readClipboard, keepAwake, hasAPI, vibrate, sensors, beginText, setTextState, endText,
-			setAudio, audioContext: () => audioContext, showErrorDialog,
+			setAudio, audioContext: () => audioContext, showErrorDialog, showLoadProgress,
 		};
 	})();
 }

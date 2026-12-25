@@ -20,6 +20,9 @@ void ShalltearTestsPostValues(u32 kind, i32 first, i32 second, i32 third, i32 fo
 i32 ShalltearTestsStandInCalls(char* buffer, i32 size);
 i32 ShalltearTestsReadDialog(char* buffer, i32 size);
 void ShalltearTestsCloseDialog();
+void ShalltearTestsReadLoadingCard(char* buffer, i32 size);
+void ShalltearTestsRemoveLoadingCard();
+void ShalltearHostShowLoadProgress(int percent);
 }
 
 namespace {
@@ -80,6 +83,21 @@ TEST(WebServicesTest, ErrorDialogOpensOverThePage) {
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	}
 	EXPECT_EQ(ShalltearTestsReadDialog(text, static_cast<i32>(sizeof(text))), 0);
+}
+
+TEST(WebServicesTest, LoadProgressNeverGoesBack) {
+	char text[64] = {};
+	const auto shown = [&text](int percent) {
+		ShalltearHostShowLoadProgress(percent);
+		ShalltearTestsReadLoadingCard(text, static_cast<i32>(sizeof(text)));
+		return str(text);
+	};
+	ShalltearTestsReadLoadingCard(text, static_cast<i32>(sizeof(text)));
+	EXPECT_EQ(shown(35), "graphics 35%");
+	EXPECT_EQ(shown(20), "graphics 35%");
+	EXPECT_EQ(shown(100), "hidden");
+	EXPECT_EQ(shown(60), "hidden");
+	ShalltearTestsRemoveLoadingCard();
 }
 
 TEST(WebServicesTest, InsetsReachTheSafeArea) {

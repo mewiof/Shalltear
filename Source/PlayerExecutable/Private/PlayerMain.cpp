@@ -205,12 +205,31 @@ namespace Shalltear {
 			}
 		}
 
-		FramePacer pacer(options.frames > 0);
+		bool loading = RenderSystem::GetPendingPipelineCount() > 0;
+		u32 mostPending = 0;
+		if (!loading) {
+			ShowLoadProgress(1.0f);
+		}
+		// a game without focus should load too
+		FramePacer pacer(options.frames > 0 || loading);
 		FixedTimestep fixed(Time::GetFrame().fixedDeltaTime, Time::GetFrame().maximumDeltaTime);
 		i32 framesRemaining = options.frames;
 		i32 frameIndex = 0;
 		while (WindowSystem::GetWindowCount() > 0 && framesRemaining != 0) {
 			if (!pacer.BeginFrame()) {
+				continue;
+			}
+			if (loading && frameIndex > 0) {
+				const u32 pending = RenderSystem::GetPendingPipelineCount();
+				mostPending = std::max(mostPending, pending);
+				loading = pending > 0;
+				if (loading) {
+					ShowLoadProgress(1.0f - static_cast<f32>(pending) / static_cast<f32>(mostPending));
+					FrameStages::Run(FrameStage::Render, FrameStageArgs{});
+				} else {
+					ShowLoadProgress(1.0f);
+					pacer = FramePacer(options.frames > 0);
+				}
 				continue;
 			}
 			if (frameIndex++ == options.loseDeviceFrame && RenderSystem::IsRenderingAvailable()) {

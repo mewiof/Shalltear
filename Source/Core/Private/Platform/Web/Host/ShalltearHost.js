@@ -48,6 +48,9 @@ addToLibrary({
 	ShalltearHostShowEnded__proxy: "sync",
 	ShalltearHostShowEnded: (code) => Module["shalltearPage"]?.ended(code),
 
+	ShalltearHostShowLoadProgress__proxy: "async",
+	ShalltearHostShowLoadProgress: (percent) => Module["shalltearPage"]?.showLoadProgress(percent),
+
 	ShalltearHostRequest__proxy: "async",
 	ShalltearHostRequest: (kind) => {
 		Module["shalltearPage"]?.request(kind, "");

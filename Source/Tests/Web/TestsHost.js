@@ -362,6 +362,22 @@ addToLibrary({
 		return document.querySelectorAll("dialog").length;
 	},
 
+	ShalltearTestsReadLoadingCard__proxy: "sync",
+	ShalltearTestsReadLoadingCard__deps: ["$stringToUTF8"],
+	ShalltearTestsReadLoadingCard: (buffer, size) => {
+		let card = document.getElementById("shalltear-progress");
+		if (!card) {
+			card = document.createElement("div");
+			card.id = "shalltear-progress";
+			card.innerHTML = "<span data-shalltear-text></span>";
+			document.body.append(card);
+		}
+		stringToUTF8(card.hidden ? "hidden" : card.textContent, buffer, size);
+	},
+
+	ShalltearTestsRemoveLoadingCard__proxy: "sync",
+	ShalltearTestsRemoveLoadingCard: () => document.getElementById("shalltear-progress")?.remove(),
+
 	ShalltearTestsCloseDialog__proxy: "sync",
 	ShalltearTestsCloseDialog: () => document.querySelector("dialog[open] button")?.click(),
 

@@ -575,11 +575,16 @@ TEST_F(TerrainPlayerTest, WebPlayerRunsInABrowser) {
 	int exitCode = -1;
 	const str log = Build("Page", exitCode);
 	ASSERT_EQ(exitCode, 0) << log;
-	const str command = std::format("\"{}\" \"{}/Scripts/web_run.py\" \"{}\" --browser cft \"--args=--frames 300\" --timeout 180 --log \"{}/web.log\"",
+	const fs::path session = _suite->root / "card.json";
+	std::ofstream(session, std::ios::binary) << "[{ \"watch\": [\"shalltear-progress\"] }]\n";
+	const str command = std::format("\"{}\" \"{}/Scripts/web_run.py\" \"{}\" --browser cft \"--args=--frames 300\" --timeout 180 --log \"{}/web.log\" --session \"{}\"",
 									WebToolchain::FindPython(WebToolchain::DiscoverInCheckout()), checkout, (_suite->project / "Builds" / "Page").generic_string(),
-									_suite->root.generic_string());
+									_suite->root.generic_string(), session.generic_string());
 	const str output = TestPlatform::RunCommand(command, exitCode);
 	EXPECT_EQ(exitCode, 0) << output;
+	const size_t counted = output.find("[session] shalltear-progress text graphics ");
+	ASSERT_NE(counted, str::npos) << output;
+	EXPECT_LT(output.find("[session] shalltear-progress hidden", counted), output.find("SHALLTEAR_TERRAIN_WALK gap=")) << output;
 	ExpectAnswers(output);
 	EXPECT_GT(ParseDrawn(output), 0u) << output;
 	ExpectDetails(output);

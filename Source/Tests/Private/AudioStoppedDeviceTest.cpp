@@ -30,6 +30,10 @@ namespace {
 			return true;
 		}
 
+		static void StampLastCallback(u64 ticks) {
+			const_cast<AudioRenderCounters&>(GetAudioSystem().GetRenderer().GetCounters()).lastCallbackEndTicks.store(ticks);
+		}
+
 		static AudioCommand ListenerCommand() {
 			AudioCommand command;
 			command.kind = AudioCommandKind::SetListenerPresent;
@@ -85,6 +89,38 @@ TEST_F(AudioStoppedDeviceTest, RunningDeviceAppliesNothingOnGameThread) {
 		applied += idle && std::chrono::steady_clock::now() - changed < std::chrono::milliseconds(90) ? 1 : 0;
 		std::this_thread::sleep_for(std::chrono::milliseconds(5));
 	}
+	EXPECT_EQ(applied, 0u);
+}
+
+TEST_F(AudioStoppedDeviceTest, ClockAheadStillDrainsStoppedDevice) {
+	ASSERT_TRUE(WaitForCallbacks(3));
+	GetAudioSystem().SetSuspended(true);
+	StampLastCallback(Time::GetTicks() + 3600 * Time::GetTicksPerSecond());
+	EXPECT_TRUE(WaitFor([]() { return GetAudioSystem().GetDevice().ApplyWhileIdle(); }));
+	GetAudioSystem().SetSuspended(false);
+}
+
+TEST_F(AudioStoppedDeviceTest, ClockBehindLeavesRunningDeviceAlone) {
+	AudioDevice& device = GetAudioSystem().GetDevice();
+	ASSERT_TRUE(WaitForCallbacks(3));
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	device.ApplyWhileIdle();
+	u32 compared = 0;
+	u32 applied = 0;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	while (compared < 30 && std::chrono::steady_clock::now() < deadline) {
+		const auto polled = std::chrono::steady_clock::now();
+		const u64 callbacks = Callbacks();
+		std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		const bool ran = Callbacks() != callbacks;
+		StampLastCallback(1);
+		const bool idle = device.ApplyWhileIdle();
+		if (ran && std::chrono::steady_clock::now() - polled < std::chrono::milliseconds(90)) {
+			applied += idle ? 1 : 0;
+			++compared;
+		}
+	}
+	EXPECT_EQ(compared, 30u);
 	EXPECT_EQ(applied, 0u);
 }
 

@@ -225,6 +225,9 @@ namespace Shalltear {
 
 			_backend = backend;
 			_openedTicks = Time::GetTicks();
+			_polledTicks = _openedTicks;
+			_polledCallbacks = 0;
+			_lastCallbackTicks = 0;
 			const f64 period = _format.sampleRate != 0 ? static_cast<f64>(_format.periodFrames) * (_format.periods != 0 ? _format.periods : 1) / _format.sampleRate : 0.0;
 			_idleTicks = static_cast<u64>(std::max(IDLE_MIN_SECONDS, 3.0 * period) * static_cast<f64>(Time::GetTicksPerSecond()));
 			if (prepared) {
@@ -310,8 +313,17 @@ namespace Shalltear {
 			if (!_backend || !_backend->deviceReady) {
 				return false;
 			}
-			const u64 lastCallback = std::max(_openedTicks, _backend->renderer->GetCounters().lastCallbackEndTicks.load(std::memory_order_relaxed));
-			if (Time::GetTicks() < lastCallback + _idleTicks) {
+			const AudioRenderCounters& counters = _backend->renderer->GetCounters();
+			const u64 callbacks = counters.callbacks.load(std::memory_order_acquire);
+			const u64 endTicks = counters.lastCallbackEndTicks.load(std::memory_order_relaxed);
+			const u64 now = Time::GetTicks();
+			if (callbacks != _polledCallbacks) {
+				_polledCallbacks = callbacks;
+				// page's audio thread has another clock (apart after machine sleep)
+				_lastCallbackTicks = std::clamp(endTicks, _polledTicks, now);
+			}
+			_polledTicks = now;
+			if (now < std::max(_openedTicks, _lastCallbackTicks) + _idleTicks) {
 				return false;
 			}
 			RenderGate idle = RenderGate::Idle;

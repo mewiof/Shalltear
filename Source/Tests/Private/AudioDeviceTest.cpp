@@ -158,6 +158,21 @@ TEST(AudioDeviceTest, SuspendStopsAndResumeStarts) {
 	device.Close();
 }
 
+TEST(AudioDeviceTest, SystemDeviceStampsCallbacks) {
+	AudioRenderer renderer;
+	AudioDevice device;
+	if (!device.Open(AudioBackendKind::System, 10, renderer)) {
+		GTEST_SKIP() << "no output device the system would open";
+	}
+	ASSERT_TRUE(WaitForCallbacks(renderer, 20));
+	const u64 callbacks = renderer.GetCounters().callbacks.load();
+	ASSERT_TRUE(WaitForCallbacks(renderer, callbacks + 2));
+	const u64 last = renderer.GetCounters().lastCallbackEndTicks.load();
+	const u64 now = Time::GetTicks();
+	device.Close();
+	EXPECT_LT(TicksToMs(now > last ? now - last : last - now), 1000.0);
+}
+
 TEST(AudioDeviceTest, SystemDevicePacesPeriod) {
 	AudioRenderer renderer;
 	AudioDevice device;

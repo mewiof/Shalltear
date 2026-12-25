@@ -77,6 +77,9 @@ namespace Shalltear {
 			bool _suspended = false;
 			u64 _openedTicks = 0;
 			u64 _idleTicks = 0;
+			u64 _polledTicks = 0;
+			u64 _polledCallbacks = 0;
+			u64 _lastCallbackTicks = 0;
 		};
 
 	} // namespace AudioImpl

@@ -1,3 +1,5 @@
+using System;
+
 using Shalltear.Interop;
 
 namespace Shalltear.Conformance;
@@ -17,6 +19,23 @@ static class ApplicationTests {
 		Application.Quit();
 		EngineEvents.Unsubscribe(subscription);
 		Check.Equal(primary == 0 ? 0 : 1, asked);
+	}
+
+	[ConformanceTest]
+	internal static void EventEndsWithItsHandler() {
+		WindowCloseRequestedEvent? late = null;
+		ulong subscription = WindowEvents.SubscribeCloseRequested(requested => late = requested);
+		using WindowCloseRequestedEvent payload = new();
+		WindowEvents.PublishCloseRequested(payload);
+		EngineEvents.Unsubscribe(subscription);
+		Check.True(late is not null && !late.IsAlive, "ended");
+		bool refused = false;
+		try {
+			late!.Window = null;
+		} catch (ObjectDisposedException) {
+			refused = true;
+		}
+		Check.True(refused, "late write refused");
 	}
 
 	[ConformanceTest]

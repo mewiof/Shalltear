@@ -118,7 +118,8 @@ public static unsafe partial class EditorEvents {
 
 	static SlotCallback SubscribeSceneDirtiedHandlerCallback(Action<EditorSceneDirtiedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorSceneDirtiedEvent(pointer, owned), null)!);
+			using EditorSceneDirtiedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorSceneDirtiedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -152,7 +153,8 @@ public static unsafe partial class EditorEvents {
 
 	static SlotCallback SubscribeModuleReloadBeganHandlerCallback(Action<EditorModuleReloadBeganEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorModuleReloadBeganEvent(pointer, owned), null)!);
+			using EditorModuleReloadBeganEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorModuleReloadBeganEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -186,7 +188,8 @@ public static unsafe partial class EditorEvents {
 
 	static SlotCallback SubscribeModuleReloadEndedHandlerCallback(Action<EditorModuleReloadEndedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorModuleReloadEndedEvent(pointer, owned), null)!);
+			using EditorModuleReloadEndedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorModuleReloadEndedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -322,7 +325,8 @@ public static unsafe partial class EditorEvents {
 
 	static SlotCallback SubscribeWorldRemappedHandlerCallback(Action<EditorWorldRemappedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorWorldRemappedEvent(pointer, owned), null)!);
+			using EditorWorldRemappedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorWorldRemappedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -356,7 +360,8 @@ public static unsafe partial class EditorEvents {
 
 	static SlotCallback SubscribeTransformGestureHandlerCallback(Action<EditorTransformGestureEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorTransformGestureEvent(pointer, owned), null)!);
+			using EditorTransformGestureEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorTransformGestureEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

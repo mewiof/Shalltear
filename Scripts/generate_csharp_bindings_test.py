@@ -810,6 +810,20 @@ class BindingsTest(unittest.TestCase):
 			message = self.refusal([dict(cook, params=[dict(cook["params"][0], type=token)])], slots=True, structs=[shape], natives=[recipe])
 			self.assertTrue(message.startswith(f"Game.json: Cook: unknown type '{token}'. Use bool, i32,"), message)
 
+	def test_event_payload_ends_with_its_handler(self):
+		def taking(name, cpp):
+			return {"id": name, "cpp": cpp, "returns": "u64",
+					"params": [{"name": "handler", "type": "fn<void;Closing>", "cpp": "std::function<void(const ::Game::Closing&)>"}],
+					"csharp": {"member": name, "kind": "method"}}
+
+		functions = [taking("Subscribe", "EventBridge::Subscribe(::Game::Events::Closing, handler)"), taking("Walk", "::Game::Walk(handler)")]
+		area = bindings.parse_area(self.write(functions, slots=True, natives=[{"name": "Closing", "cpp": "::Game::Closing", "owned": True}]))
+		managed = bindings.render_managed_area(area)
+		wrapped = "NativeObject.Wrap(slots[0], false, static (pointer, owned) => new Closing(pointer, owned), null)!"
+		self.assertIn(f"\t\t\tusing Closing payload = {wrapped};\n\t\t\thandler(payload);\n", managed)
+		self.assertIn(f"\t\t\thandler({wrapped});\n", managed)
+		self.assertEqual(1, managed.count("using Closing payload"))
+
 	def test_natives_are_shared_adopted_borrowed_and_found_by_address(self):
 		recipe = {"name": "Recipe", "cpp": "::Game::Recipe", "owned": True, "create": True}
 		share = {"id": "Share", "cpp": "::Game::Share()", "returns": "Recipe", "params": [], "shared": True, "csharp": {"member": "Share", "kind": "method"}}

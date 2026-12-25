@@ -29,7 +29,8 @@ public static unsafe partial class TextInputEvents {
 
 	static SlotCallback SubscribeStateChangedHandlerCallback(Action<TextInputStateEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TextInputStateEvent(pointer, owned), null)!);
+			using TextInputStateEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TextInputStateEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

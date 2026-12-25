@@ -29,7 +29,8 @@ public static unsafe partial class PermissionEvents {
 
 	static SlotCallback SubscribeAnsweredHandlerCallback(Action<PermissionAnsweredEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new PermissionAnsweredEvent(pointer, owned), null)!);
+			using PermissionAnsweredEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new PermissionAnsweredEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

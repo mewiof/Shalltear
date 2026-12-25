@@ -27,7 +27,8 @@ public static unsafe partial class SettingsEvents {
 
 	static SlotCallback SubscribeChangedHandlerCallback(Action<SettingChangedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SettingChangedEvent(pointer, owned), null)!);
+			using SettingChangedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SettingChangedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

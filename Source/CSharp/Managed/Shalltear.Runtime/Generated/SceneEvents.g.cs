@@ -27,7 +27,8 @@ public static unsafe partial class SceneEvents {
 
 	static SlotCallback SubscribeLoadedHandlerCallback(Action<SceneLoadedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneLoadedEvent(pointer, owned), null)!);
+			using SceneLoadedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneLoadedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -61,7 +62,8 @@ public static unsafe partial class SceneEvents {
 
 	static SlotCallback SubscribeUnloadingHandlerCallback(Action<SceneUnloadingEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneUnloadingEvent(pointer, owned), null)!);
+			using SceneUnloadingEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneUnloadingEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -129,7 +131,8 @@ public static unsafe partial class SceneEvents {
 
 	static SlotCallback SubscribeLoadCompletedHandlerCallback(Action<SceneLoadCompletedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneLoadCompletedEvent(pointer, owned), null)!);
+			using SceneLoadCompletedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new SceneLoadCompletedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

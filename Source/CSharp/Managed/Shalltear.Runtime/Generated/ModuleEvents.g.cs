@@ -27,7 +27,8 @@ public static unsafe partial class ModuleEvents {
 
 	static SlotCallback SubscribeImageUnloadingHandlerCallback(Action<ImageUnloadingEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new ImageUnloadingEvent(pointer, owned), null)!);
+			using ImageUnloadingEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new ImageUnloadingEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

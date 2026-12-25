@@ -1453,6 +1453,10 @@ def callback_helper(function, param):
 		at += slot_width(kind, type_name)
 	call = f"handler({', '.join(arguments)})"
 	out = [f"\tstatic SlotCallback {callback_name(function, param)}({cs_delegate(param, catalog)} handler) {{", "\t\treturn (slots, results) => {"]
+	if function.cpp.startswith("EventBridge::Subscribe(") and taken and callback_item(taken[0], catalog)[0] == "native":
+		# payload is on the publisher's stack
+		out.append(f"\t\t\tusing {taken[0]} payload = {arguments[0]};")
+		call = "handler(payload)"
 	kind, type_name, mode = callback_result(returns, catalog)
 	if kind == "void":
 		out.append(f"\t\t\t{call};")

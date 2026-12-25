@@ -27,7 +27,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeCreatedHandlerCallback(Action<WindowCreatedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowCreatedEvent(pointer, owned), null)!);
+			using WindowCreatedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowCreatedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -61,7 +62,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeCloseRequestedHandlerCallback(Action<WindowCloseRequestedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowCloseRequestedEvent(pointer, owned), null)!);
+			using WindowCloseRequestedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowCloseRequestedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -95,7 +97,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeDestroyingHandlerCallback(Action<WindowDestroyingEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDestroyingEvent(pointer, owned), null)!);
+			using WindowDestroyingEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDestroyingEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -163,7 +166,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeResizedHandlerCallback(Action<WindowResizedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowResizedEvent(pointer, owned), null)!);
+			using WindowResizedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowResizedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -197,7 +201,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeMovedHandlerCallback(Action<WindowMovedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowMovedEvent(pointer, owned), null)!);
+			using WindowMovedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowMovedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -231,7 +236,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeDPIChangedHandlerCallback(Action<WindowDPIChangedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDPIChangedEvent(pointer, owned), null)!);
+			using WindowDPIChangedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDPIChangedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -265,7 +271,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeFocusHandlerCallback(Action<WindowFocusEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowFocusEvent(pointer, owned), null)!);
+			using WindowFocusEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowFocusEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -299,7 +306,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeStateChangedHandlerCallback(Action<WindowStateEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowStateEvent(pointer, owned), null)!);
+			using WindowStateEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowStateEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -333,7 +341,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeSurfaceChangedHandlerCallback(Action<WindowSurfaceEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowSurfaceEvent(pointer, owned), null)!);
+			using WindowSurfaceEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowSurfaceEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -367,7 +376,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeDragBeganHandlerCallback(Action<WindowDragBeganEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragBeganEvent(pointer, owned), null)!);
+			using WindowDragBeganEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragBeganEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -401,7 +411,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeDragMovedHandlerCallback(Action<WindowDragMovedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragMovedEvent(pointer, owned), null)!);
+			using WindowDragMovedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragMovedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -435,7 +446,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeDragEndedHandlerCallback(Action<WindowDragEndedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragEndedEvent(pointer, owned), null)!);
+			using WindowDragEndedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new WindowDragEndedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -469,7 +481,8 @@ public static unsafe partial class WindowEvents {
 
 	static SlotCallback SubscribeFilesDroppedHandlerCallback(Action<FilesDroppedEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new FilesDroppedEvent(pointer, owned), null)!);
+			using FilesDroppedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new FilesDroppedEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

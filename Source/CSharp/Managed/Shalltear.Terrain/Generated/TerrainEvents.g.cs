@@ -29,7 +29,8 @@ public static unsafe partial class TerrainEvents {
 
 	static SlotCallback SubscribeRegionLoadedHandlerCallback(Action<TerrainRegionEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!);
+			using TerrainRegionEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -64,7 +65,8 @@ public static unsafe partial class TerrainEvents {
 
 	static SlotCallback SubscribeRegionUnloadedHandlerCallback(Action<TerrainRegionEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!);
+			using TerrainRegionEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -99,7 +101,8 @@ public static unsafe partial class TerrainEvents {
 
 	static SlotCallback SubscribeRegionChangedHandlerCallback(Action<TerrainRegionEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!);
+			using TerrainRegionEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 
@@ -134,7 +137,8 @@ public static unsafe partial class TerrainEvents {
 
 	static SlotCallback SubscribeTreeCellLoadedHandlerCallback(Action<TerrainRegionEvent> handler) {
 		return (slots, results) => {
-			handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!);
+			using TerrainRegionEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new TerrainRegionEvent(pointer, owned), null)!;
+			handler(payload);
 		};
 	}
 

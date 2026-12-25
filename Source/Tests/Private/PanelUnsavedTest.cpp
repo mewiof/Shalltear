@@ -8,6 +8,7 @@
 #include "Shalltear/Core/UI/Docking.h"
 #include "Shalltear/Core/UI/UISystem.h"
 #include "Shalltear/Core/Window.h"
+#include "Shalltear/Core/Window/WindowEvents.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include "Shalltear/Editor/EditorSelection.h"
@@ -53,6 +54,18 @@ namespace {
 		void OnBuildContent(UI::Context&, UI::ElementHandle) override {}
 	};
 
+	class UnsavedFloatingPanel : public UnsavedProbePanel {
+	public:
+		SLT_REFLECT_CLASS(UnsavedFloatingPanel)
+		SLT_REFLECT_PARENT(UnsavedProbePanel)
+		SLT_REFLECT_CREATABLE()
+		SLT_EDITOR_PANEL_NAME("Unsaved Floating Probe")
+		SLT_EDITOR_PANEL_FLOATING_SIZE(300.0f, 200.0f)
+		SLT_END_REFLECT()
+
+		UnsavedFloatingPanel() = default;
+	};
+
 	class PanelUnsavedFixture : public ::testing::Test {
 	protected:
 		Handle<Window> _main;
@@ -60,6 +73,7 @@ namespace {
 		void SetUp() override {
 			TypeRegistry::InitializePrimitives();
 			UnsavedProbePanel::GetReflectType();
+			UnsavedFloatingPanel::GetReflectType();
 			WindowSystem::Initialize();
 			RenderSystem::Initialize();
 			UISystem::Initialize();
@@ -105,14 +119,32 @@ namespace {
 
 		UI::Context& UI() { return *UISystem::GetContext(_main); }
 
-		bool Answer(std::string_view label) {
-			UI::ElementHandle button = FindByText(UI(), UI().GetRoot(), label);
-			if (!UI().IsAlive(button)) {
+		bool Answer(std::string_view label) { return Answer(UI(), label); }
+
+		static bool Answer(UI::Context& context, std::string_view label) {
+			UI::ElementHandle button = FindByText(context, context.GetRoot(), label);
+			if (!context.IsAlive(button)) {
 				return false;
 			}
-			ClickElement(UI(), button);
+			ClickElement(context, button);
 			Frame();
 			return true;
+		}
+
+		Handle<Window> OpenFloating(Handle<EditorPanel>& outPanel) {
+			outPanel = PanelManager::OpenPanel(UnsavedFloatingPanel::GetReflectType());
+			for (int frame = 0; frame < 3; ++frame) {
+				Frame();
+			}
+			Vector<Handle<Window>> windows{GetMemoryResource(MemTag::Debug)};
+			UISystem::GetDockWindows(windows);
+			for (Handle<Window> window : windows) {
+				if (window != _main) {
+					window->SetPosition(Parked);
+					return window;
+				}
+			}
+			return {};
 		}
 	};
 
@@ -177,6 +209,66 @@ TEST_F(PanelUnsavedFixture, TheTabCarriesTheUnsavedMark) {
 	Frame();
 	EXPECT_TRUE(UI().IsAlive(FindByText(UI(), UI().GetRoot(), "Unsaved Probe")));
 	EXPECT_FALSE(UI().IsAlive(FindByText(UI(), UI().GetRoot(), "Unsaved Probe*")));
+}
+
+TEST_F(PanelUnsavedFixture, ClosingFloatingWindowAsks) {
+	if (!TestPlatform::OpensMoreWindows()) {
+		GTEST_SKIP() << "one window per process here";
+	}
+	Handle<EditorPanel> panel;
+	Handle<Window> floating = OpenFloating(panel);
+	ASSERT_TRUE(floating.IsValid());
+	ASSERT_TRUE(panel.IsValid());
+	Probe(panel)->unsaved = true;
+
+	WindowSystem::RequestClose(floating);
+	Frame();
+	Frame();
+	ASSERT_TRUE(floating.IsValid());
+	ASSERT_EQ(PanelManager::GetOpenPanelCount(), 1u);
+	ASSERT_TRUE(Answer(*UISystem::GetContext(floating), "Cancel"));
+	Frame();
+	EXPECT_TRUE(floating.IsValid());
+	EXPECT_EQ(Probe(panel)->saves + Probe(panel)->discards, 0u);
+
+	WindowSystem::RequestClose(floating);
+	Frame();
+	ASSERT_TRUE(Answer(*UISystem::GetContext(floating), "Discard"));
+	Frame();
+	Frame();
+	EXPECT_EQ(PanelManager::GetOpenPanelCount(), 0u);
+	EXPECT_FALSE(floating.IsValid());
+}
+
+TEST_F(PanelUnsavedFixture, CleanFloatingWindowClosesUnasked) {
+	if (!TestPlatform::OpensMoreWindows()) {
+		GTEST_SKIP() << "one window per process here";
+	}
+	Handle<EditorPanel> panel;
+	Handle<Window> floating = OpenFloating(panel);
+	ASSERT_TRUE(floating.IsValid());
+
+	WindowSystem::RequestClose(floating);
+	Frame();
+	EXPECT_EQ(PanelManager::GetOpenPanelCount(), 0u);
+	EXPECT_FALSE(floating.IsValid());
+	EXPECT_TRUE(_main.IsValid());
+}
+
+TEST_F(PanelUnsavedFixture, SignOutLeavesFloatingPanelsOpen) {
+	if (!TestPlatform::OpensMoreWindows()) {
+		GTEST_SKIP() << "one window per process here";
+	}
+	Handle<EditorPanel> panel;
+	Handle<Window> floating = OpenFloating(panel);
+	ASSERT_TRUE(floating.IsValid());
+
+	const WindowCloseRequestedEvent query(floating, WindowCloseReason::System, true);
+	WindowEvents::CloseRequested.Publish(EventBus::GetGlobal(), query);
+	Frame();
+	EXPECT_FALSE(query.IsCancelled());
+	EXPECT_TRUE(floating.IsValid());
+	EXPECT_EQ(PanelManager::GetOpenPanelCount(), 1u);
 }
 
 TEST_F(PanelUnsavedFixture, QuitAsksPerUnsavedPanel) {

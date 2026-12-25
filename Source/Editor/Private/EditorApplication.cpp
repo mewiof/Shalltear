@@ -89,18 +89,6 @@ namespace Shalltear {
 			return DEFAULT_SMOKE_FRAMES;
 		}
 
-		void CloseFloatingDockWindow(Handle<Window> window) {
-			UI::DockManager* dockManager = UISystem::GetDockManager(window);
-			if (!dockManager) {
-				return;
-			}
-			Vector<StringHash> docked{GetMemoryResource(MemTag::Editor)};
-			dockManager->GetDockedPanels(docked);
-			for (StringHash panelId : docked) {
-				PanelManager::CloseByDockId(panelId);
-			}
-		}
-
 		bool HasUnsavedWork() {
 			Vector<Handle<EditorPanel>> panels{GetMemoryResource(MemTag::Editor)};
 			PanelManager::GetOpenPanels(panels);
@@ -119,7 +107,7 @@ namespace Shalltear {
 			dockManager->SetTabBarClass(EditorChromeOps::CaptionStripClass);
 
 			EditorChromeOps::FloatingChromeParts parts = EditorChromeOps::BuildFloatingChrome(
-				*context, window, [window]() { CloseFloatingDockWindow(window); });
+				*context, window, [window]() { WindowSystem::RequestClose(window); });
 			UISystem::SetDockHost(window, parts.dockHost);
 
 			if (Window* target = window.Get()) {

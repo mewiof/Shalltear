@@ -31,6 +31,7 @@
 #include "UI/UIScreenInternal.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace Shalltear {
 
@@ -109,6 +110,7 @@ namespace Shalltear {
 			UISystem::ContextInitFn contextInitializer;
 			UI::DockPanelCloseFn panelCloseCallback;
 			UISystem::FloatingDockWindowPolicy floatingPolicy;
+			bool watchesClosing = false;
 			Vector<DeferredDetach> pendingDetaches{GetMemoryResource(MemTag::UI)};
 			Vector<DeferredAttach> pendingAttaches{GetMemoryResource(MemTag::UI)};
 			Vector<Handle<Window>> pendingCloses{GetMemoryResource(MemTag::UI)};
@@ -265,6 +267,22 @@ namespace Shalltear {
 					entry.context->Resize(size);
 				}
 				entry.context->SetContentScale(window.GetContentScale() * WindowInternal::RenderScaleOf(window));
+			}
+
+			void OnCloseRequested(const WindowCloseRequestedEvent& event) {
+				WindowUI* entry = Find(event.window);
+				if (!entry || !entry->floating || !panelCloseCallback || event.reason != WindowCloseReason::User) {
+					return;
+				}
+				Vector<StringHash> docked{GetMemoryResource(MemTag::UI)};
+				entry->dockManager->GetDockedPanels(docked);
+				for (StringHash panel : docked) {
+					NotifyPanelClosed(panel);
+					entry = Find(event.window);
+					if (entry && entry->dockManager->IsPanelDocked(panel)) {
+						event.Cancel();
+					}
+				}
 			}
 
 			void OnWindowDestroying(const WindowDestroyingEvent& event) {
@@ -459,6 +477,9 @@ namespace Shalltear {
 			UI::DockManager* dockManager = UISystem::CreateDockManager(window);
 			if (WindowUI* entry = _state->Find(window)) {
 				entry->floating = true;
+			}
+			if (!std::exchange(_state->watchesClosing, true)) {
+				WindowEvents::CloseRequested.Subscribe(EventBus::GetGlobal(), Handle<UIState>(_state), &UIState::OnCloseRequested);
 			}
 			if (_state->floatingPolicy.onCreated) {
 				_state->floatingPolicy.onCreated(window);

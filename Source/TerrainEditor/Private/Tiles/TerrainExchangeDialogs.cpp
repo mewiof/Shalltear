@@ -1,5 +1,6 @@
 #include "Tiles/TerrainExchangeDialogs.h"
 
+#include "Shalltear/Core/FileDialogs.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Memory.h"
 #include "Shalltear/Core/Object.h"
@@ -8,7 +9,6 @@
 #include "Shalltear/Core/UI/UISystem.h"
 #include "Shalltear/Core/UI/Widgets.h"
 #include "Shalltear/Editor/AssetBrowserOps.h"
-#include "Shalltear/Editor/EditorDialogs.h"
 #include "Shalltear/Editor/EditorTheme.h"
 
 #include "Shalltear/Terrain/Terrain.h"
@@ -189,10 +189,10 @@ namespace Shalltear::TerrainEditor {
 			}
 			UI::Context* contextPtr = &context;
 			AddButton(context, context.MakeHandle(pod->parent), "Browse...", [contextPtr, field, onPicked = std::move(onPicked)]() {
-				EditorDialogs::FileDialogDesc desc;
+				FileDialogDesc desc;
 				desc.title = "Choose a file";
-				desc.physicalFolder = AssetBrowserOps::GetProjectRootPhysical().ToString();
-				EditorDialogs::PickFiles(*contextPtr, desc, [contextPtr, field, onPicked](std::span<const str> paths) {
+				desc.folder = AssetBrowserOps::GetProjectRootPhysical().ToString();
+				FileDialogs::ShowOpen(desc, [contextPtr, field, onPicked](std::span<const str> paths) {
 					if (!paths.empty() && contextPtr->IsAlive(field)) {
 						contextPtr->SetTextString(field, paths.front());
 						if (onPicked) {

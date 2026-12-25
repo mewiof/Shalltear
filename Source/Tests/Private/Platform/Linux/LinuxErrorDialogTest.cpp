@@ -1,22 +1,14 @@
-#include "TestsPCH.h"
-
-#include "TestPlatform.h"
+#include "LinuxDialogToolsFixture.h"
 
 #include "Shalltear/Core/Application.h"
-#include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <atomic>
 #include <chrono>
 #include <csignal>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
-#include <string>
 #include <thread>
 
 #include <dlfcn.h>
-#include <unistd.h>
 
 #include <X11/Xlib.h>
 
@@ -26,49 +18,7 @@ namespace {
 
 	namespace fs = std::filesystem;
 
-	class LinuxErrorDialogTest : public ::testing::Test {
-	protected:
-		fs::path _tools;
-		str _path;
-		str _display;
-		str _wayland;
-
-		void SetUp() override {
-			_tools = fs::temp_directory_path() / ("shalltear_dialog_tools_" + std::to_string(::getpid()));
-			fs::remove_all(_tools);
-			fs::create_directories(_tools);
-			_path = TestPlatform::GetEnvironment("PATH");
-			_display = TestPlatform::GetEnvironment("DISPLAY");
-			_wayland = TestPlatform::GetEnvironment("WAYLAND_DISPLAY");
-			TestPlatform::SetEnvironment("PATH", _tools.generic_string());
-			TestPlatform::SetEnvironment("DISPLAY", ":0");
-			TestPlatform::SetEnvironment("WAYLAND_DISPLAY", "");
-			TestPlatform::SetEnvironment("SLT_TEST_STAND_IN_RECEIPT", (_tools / "receipt.txt").generic_string());
-		}
-
-		void TearDown() override {
-			TestPlatform::SetEnvironment("SLT_TEST_STAND_IN_RECEIPT", "");
-			TestPlatform::SetEnvironment("SLT_TEST_STAND_IN_EXIT", "");
-			TestPlatform::SetEnvironment("WAYLAND_DISPLAY", _wayland);
-			TestPlatform::SetEnvironment("DISPLAY", _display);
-			TestPlatform::SetEnvironment("PATH", _path);
-			fs::remove_all(_tools);
-		}
-
-		void Install(const char* name) const {
-			fs::copy_file(fs::path(FileSystem::GetExecutablePath().ToString()).parent_path() / "ShalltearToolStandIn", _tools / name);
-		}
-
-		void InstallScript(const char* name, std::string_view script) const {
-			std::ofstream(_tools / name) << script;
-			fs::permissions(_tools / name, fs::perms::owner_all);
-		}
-
-		str Receipt() const {
-			std::ifstream file(_tools / "receipt.txt", std::ios::binary);
-			return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-		}
-	};
+	class LinuxErrorDialogTest : public LinuxDialogToolsFixture {};
 
 	bool PointerIsFree() {
 		static void* library = ::dlopen("libX11.so.6", RTLD_NOW | RTLD_LOCAL);

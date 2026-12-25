@@ -42,8 +42,8 @@ PACKAGE_LIBRARY = "ShalltearTests"
 PACKAGE_ACTIVITY = "dev.shalltear.player.PlayerActivity"
 PACKAGE_TAG = "ShalltearTests"
 PACKAGE_FILTER = ("AndroidContentTest.*:AndroidProcessTest.*:AndroidWindowTest.*:AndroidInputTest.*:AndroidLifecycleTest.*:"
-				  "AndroidInsetsTest.*:AndroidSensorTest.*:AndroidPermissionTest.*:AndroidTLSTest.*:AndroidDexTest.*:AndroidPacingTest.*:"
-				  "NetworkHTTPFixture.*:NetworkTLSFixture.*:NetworkTLSIdentityTest.*:AndroidFontFallbackTest.*")
+				  "AndroidInsetsTest.*:AndroidSensorTest.*:AndroidPermissionTest.*:AndroidFileDialogTest.*:AndroidTLSTest.*:AndroidDexTest.*:"
+				  "AndroidPacingTest.*:NetworkHTTPFixture.*:NetworkTLSFixture.*:NetworkTLSIdentityTest.*:AndroidFontFallbackTest.*")
 PACKAGE_POLL_SECONDS = 2
 PACKAGE_EXIT_GRACE = 5
 CRASH_TAGS = ("AndroidRuntime", "DEBUG", "libc")
@@ -67,6 +67,16 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN" />
 				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity>
+		<!-- stand-in for the system picker (none in the test image) -->
+		<activity android:name="android.app.Activity" android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.OPEN_DOCUMENT" />
+				<action android:name="android.intent.action.CREATE_DOCUMENT" />
+				<category android:name="android.intent.category.DEFAULT" />
+				<category android:name="android.intent.category.OPENABLE" />
+				<data android:mimeType="*/*" />
 			</intent-filter>
 		</activity>
 	</application>

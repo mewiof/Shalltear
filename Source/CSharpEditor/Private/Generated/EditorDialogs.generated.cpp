@@ -56,93 +56,11 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
-		int32_t EditorDialogsPickFiles(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				::Shalltear::UI::Context* const context = reinterpret_cast<::Shalltear::UI::Context*>(static_cast<uintptr_t>(arguments[0]));
-				::Shalltear::EditorDialogs::FileDialogDesc* const desc = reinterpret_cast<::Shalltear::EditorDialogs::FileDialogDesc*>(static_cast<uintptr_t>(arguments[1]));
-				std::function<void (std::span<const std::basic_string<char>>)> onPicked;
-				if (const auto onPickedHold = Slots::HoldCallback(arguments[2])) {
-					onPicked = [onPickedHold](const auto& a0) -> Slots::ResultOf<std::function<void (std::span<const std::basic_string<char>>)>> {
-						uint64_t callArguments[2]{};
-						uint64_t callResults[1]{};
-						Slots::KeepTexts(callArguments, a0);
-						if (Slots::InvokeCallback(*onPickedHold, callArguments, callResults) != SLT_OK) {
-							return;
-						}
-					};
-				}
-				::Shalltear::EditorDialogs::PickFiles(*context, *desc, onPicked);
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
-		int32_t EditorDialogsDrain([[maybe_unused]] const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				::Shalltear::EditorDialogs::Drain();
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
-		int32_t EditorDialogsGetPendingPickCount([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				results[0] = static_cast<uint64_t>((static_cast<uint32_t>(::Shalltear::EditorDialogs::GetPendingPickCount())));
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
-		int32_t EditorDialogsSetFileDialog(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				std::function<bool (const Shalltear::EditorDialogs::FileDialogDesc &, std::vector<std::basic_string<char>, std::pmr::polymorphic_allocator<std::basic_string<char>>> &, std::basic_string<char> &)> dialog;
-				if (const auto dialogHold = Slots::HoldCallback(arguments[0])) {
-					dialog = [dialogHold](const auto& a0, const auto& a1, const auto& a2) -> Slots::ResultOf<std::function<bool (const Shalltear::EditorDialogs::FileDialogDesc &, std::vector<std::basic_string<char>, std::pmr::polymorphic_allocator<std::basic_string<char>>> &, std::basic_string<char> &)>> {
-						uint64_t callArguments[3]{};
-						uint64_t callResults[1]{};
-						callArguments[0] = Slots::Pointer<::Shalltear::EditorDialogs::FileDialogDesc>(a0);
-						callArguments[1] = Slots::Pointer<::Shalltear::Vector<::Shalltear::str>>(a1);
-						callArguments[2] = Slots::Pointer<::Shalltear::str>(a2);
-						if (Slots::InvokeCallback(*dialogHold, callArguments, callResults) != SLT_OK) {
-							return Slots::ResultOf<std::function<bool (const Shalltear::EditorDialogs::FileDialogDesc &, std::vector<std::basic_string<char>, std::pmr::polymorphic_allocator<std::basic_string<char>>> &, std::basic_string<char> &)>>();
-						}
-						return static_cast<Slots::ResultOf<std::function<bool (const Shalltear::EditorDialogs::FileDialogDesc &, std::vector<std::basic_string<char>, std::pmr::polymorphic_allocator<std::basic_string<char>>> &, std::basic_string<char> &)>>>(callResults[0] != 0);
-					};
-				}
-				::Shalltear::EditorDialogs::SetFileDialog(dialog);
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
-		int32_t EditorDialogsEditorDialogsFileDialogDescDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				::Shalltear::EditorDialogs::FileDialogDesc* const target = reinterpret_cast<::Shalltear::EditorDialogs::FileDialogDesc*>(static_cast<uintptr_t>(arguments[0]));
-				Slots::ForgetFields(target), delete target;
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
-		int32_t EditorDialogsEditorDialogsFileDialogDescNew([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
-			const int32_t status = ScriptRuntime::Guard([&] {
-				results[0] = Slots::Pointer<::Shalltear::EditorDialogs::FileDialogDesc>(new ::Shalltear::EditorDialogs::FileDialogDesc());
-			});
-			ManagedTypes::FlushDirty();
-			return status;
-		}
-
 	} // anonymous namespace
 
 	void FillEditorDialogsBindings(SltEditorBindings& table) {
 		table.editorDialogsOpenConfirm = &EditorDialogsOpenConfirm;
 		table.editorDialogsOpenTextInput = &EditorDialogsOpenTextInput;
-		table.editorDialogsPickFiles = &EditorDialogsPickFiles;
-		table.editorDialogsDrain = &EditorDialogsDrain;
-		table.editorDialogsGetPendingPickCount = &EditorDialogsGetPendingPickCount;
-		table.editorDialogsSetFileDialog = &EditorDialogsSetFileDialog;
-		table.editorDialogsEditorDialogsFileDialogDescDelete = &EditorDialogsEditorDialogsFileDialogDescDelete;
-		table.editorDialogsEditorDialogsFileDialogDescNew = &EditorDialogsEditorDialogsFileDialogDescNew;
 	}
 
 } // namespace Shalltear::CSharpImpl::Generated

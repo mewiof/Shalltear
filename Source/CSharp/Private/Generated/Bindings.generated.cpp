@@ -134,6 +134,9 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillEventsBindings(SltBindings& table);
 	void FillFieldInfoBindings(SltBindings& table);
 	void FillFieldRefBindings(SltBindings& table);
+	void FillFileDialogDescBindings(SltBindings& table);
+	void FillFileDialogFilterBindings(SltBindings& table);
+	void FillFileDialogsBindings(SltBindings& table);
 	void FillFileReaderBindings(SltBindings& table);
 	void FillFileSinkBindings(SltBindings& table);
 	void FillFileSystemBindings(SltBindings& table);
@@ -541,6 +544,9 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillEventsBindings(table);
 		FillFieldInfoBindings(table);
 		FillFieldRefBindings(table);
+		FillFileDialogDescBindings(table);
+		FillFileDialogFilterBindings(table);
+		FillFileDialogsBindings(table);
 		FillFileReaderBindings(table);
 		FillFileSinkBindings(table);
 		FillFileSystemBindings(table);

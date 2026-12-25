@@ -65,6 +65,30 @@ addToLibrary({
 	ShalltearHostShowErrorDialog__deps: ["$UTF8ToString"],
 	ShalltearHostShowErrorDialog: (title, text) => (Module["shalltearPage"]?.showErrorDialog(UTF8ToString(title), UTF8ToString(text)) ? 1 : 0),
 
+	// answer = 0 until closed, then 1 (paths) or 2 (error) + malloc'd text
+	ShalltearHostShowFileInput__proxy: "sync",
+	ShalltearHostShowFileInput__sig: "ippip",
+	ShalltearHostShowFileInput__deps: ["$UTF8ToString", "$stringToNewUTF8", "$FS"],
+	ShalltearHostShowFileInput: (folder, extensions, multiple, answer) => {
+		const close = (state, text) => {
+			const words = new Int32Array(wasmMemory.buffer, answer, 2);
+			words[1] = stringToNewUTF8(text);
+			Atomics.store(words, 0, state);
+		};
+		const page = Module["shalltearPage"];
+		const shown = page?.showFileInput(UTF8ToString(folder), UTF8ToString(extensions), multiple !== 0,
+			(paths) => close(1, paths.join("\n")), (error) => close(2, String(error)));
+		return shown ? 1 : 0;
+	},
+
+	ShalltearHostForgetFileInput__proxy: "sync",
+	ShalltearHostForgetFileInput: () => Module["shalltearPage"]?.forgetFileInput(),
+
+	ShalltearHostDownload__proxy: "sync",
+	ShalltearHostDownload__sig: "vp",
+	ShalltearHostDownload__deps: ["$UTF8ToString", "$FS"],
+	ShalltearHostDownload: (path) => Module["shalltearPage"]?.download(UTF8ToString(path)),
+
 	ShalltearHostSetCursor__proxy: "async",
 	ShalltearHostSetCursor: (index) => Module["shalltearPage"]?.setCursor(index),
 

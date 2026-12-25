@@ -1,0 +1,48 @@
+{
+	"area": "FileDialogs",
+	"slots": true,
+	"include": [
+		"Shalltear/Core/FileDialogs.h"
+	],
+	"class": "Shalltear.FileDialogs",
+	"doc": "The system's dialogs for files and folders, one at a time.",
+	"natives": [
+		{ "name": "FileDialogFilter", "cpp": "::Shalltear::FileDialogFilter", "owned": true, "create": true },
+		{ "name": "FileDialogDesc", "cpp": "::Shalltear::FileDialogDesc", "owned": true, "create": true }
+	],
+	"functions": [
+		{
+			"id": "ShowOpen",
+			"cpp": "::Shalltear::FileDialogs::ShowOpen(*desc, onClosed)",
+			"returns": "bool",
+			"params": [
+				{ "name": "desc", "type": "FileDialogDesc" },
+				{ "name": "onClosed", "type": "fn<void;list<string>>", "optional": true, "cpp": "std::function<void (std::span<const std::basic_string<char>>)>" }
+			],
+			"csharp": { "member": "ShowOpen", "kind": "method" },
+			"doc": "Shows the system's open dialog (false when none). Paths are of copies on Android/Web, valid while the game runs."
+		},
+		{
+			"id": "ShowSave",
+			"cpp": "::Shalltear::FileDialogs::ShowSave(*desc, onClosed)",
+			"returns": "bool",
+			"params": [
+				{ "name": "desc", "type": "FileDialogDesc" },
+				{ "name": "onClosed", "type": "fn<void;list<string>>", "optional": true, "cpp": "std::function<void (std::span<const std::basic_string<char>>)>" }
+			],
+			"csharp": { "member": "ShowSave", "kind": "method" },
+			"doc": "Shows the system's save dialog (false when none). Write the file in onClosed, sent on right after it on Android/Web."
+		},
+		{
+			"id": "ShowFolder",
+			"cpp": "::Shalltear::FileDialogs::ShowFolder(*desc, onClosed)",
+			"returns": "bool",
+			"params": [
+				{ "name": "desc", "type": "FileDialogDesc" },
+				{ "name": "onClosed", "type": "fn<void;list<string>>", "optional": true, "cpp": "std::function<void (std::span<const std::basic_string<char>>)>" }
+			],
+			"csharp": { "member": "ShowFolder", "kind": "method" },
+			"doc": "Shows the system's folder dialog (false when none, as on Android/Web)."
+		}
+	]
+}

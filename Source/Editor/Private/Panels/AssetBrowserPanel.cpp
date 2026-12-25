@@ -2,6 +2,7 @@
 
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Asset/AssetImporter.h"
+#include "Shalltear/Core/FileDialogs.h"
 #include "Shalltear/Core/Input/Input.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/ProjectLayout.h"
@@ -16,7 +17,6 @@
 #include "Shalltear/Editor/AssetOpeners.h"
 #include "Shalltear/Editor/ComponentMenu.h"
 #include "Shalltear/Editor/EditorAssetWatch.h"
-#include "Shalltear/Editor/EditorDialogs.h"
 #include "Shalltear/Editor/EditorDragData.h"
 #include "Shalltear/Editor/EditorEvents.h"
 #include "Shalltear/Editor/EditorIcons.h"
@@ -1829,18 +1829,21 @@ namespace Shalltear {
 
 		UI::Widgets::MenuItem import;
 		import.label = "Import New Asset...";
-		import.onSelect = [this, contextPtr]() { ImportNewAsset(*contextPtr); };
+		import.onSelect = [this]() { ImportNewAsset(); };
 		out.push_back(std::move(import));
 	}
 
-	void AssetBrowserPanel::ImportNewAsset(UI::Context& context) {
+	void AssetBrowserPanel::ImportNewAsset() {
 		const str folder = selectedFolder.empty() ? str(ProjectLayout::GetContentRoots().front()) : selectedFolder;
-		EditorDialogs::FileDialogDesc desc;
+		FileDialogDesc desc;
 		desc.title = "Import New Asset";
-		desc.physicalFolder = _lastImportFolder;
+		desc.folder = _lastImportFolder;
 		desc.multiple = true;
 		Handle<AssetBrowserPanel> self(this);
-		EditorDialogs::PickFiles(context, std::move(desc), [self, folder](std::span<const str> paths) {
+		FileDialogs::ShowOpen(desc, [self, folder](std::span<const str> paths) {
+			if (paths.empty()) {
+				return;
+			}
 			const str last = ImportExternalFiles(paths, folder);
 			AssetBrowserPanel* panel = self.Get();
 			if (!panel) {

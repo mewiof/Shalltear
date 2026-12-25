@@ -129,7 +129,10 @@ namespace Shalltear {
 				if (!event.focused && exclusive) {
 					LeaveExclusive();
 					resumeExclusive = true;
-					game->Minimize();
+					// damn Win32, owned dialogs hidden with a minimized window
+					if (!WindowInternal::GetState().fileDialogShown) {
+						game->Minimize();
+					}
 				} else if (event.focused && resumeExclusive) {
 					resumeExclusive = false;
 					if (game->IsMinimized()) {

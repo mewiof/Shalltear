@@ -23,6 +23,10 @@ namespace Shalltear::TestHelpers {
 
 	int RunShowStateProbe();
 
+	inline constexpr const char* FILE_DIALOG_FLAG = "--shalltear-file-dialogs";
+
+	int RunFileDialogHost(const char* folder);
+
 	inline constexpr const char* DATA_ASSET_RELOAD_FLAG = "--shalltear-data-asset-reload";
 
 	enum DataAssetReloadResult : int {

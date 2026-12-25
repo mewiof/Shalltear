@@ -95,7 +95,6 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillEditorCommandsBindings(SltEditorBindings& table);
 	void FillEditorConsoleBindings(SltEditorBindings& table);
 	void FillEditorDialogsBindings(SltEditorBindings& table);
-	void FillEditorDialogsFileDialogDescBindings(SltEditorBindings& table);
 	void FillEditorDocumentDescBindings(SltEditorBindings& table);
 	void FillEditorDocumentsBindings(SltEditorBindings& table);
 	void FillEditorEventsBindings(SltEditorBindings& table);
@@ -285,7 +284,6 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillSettingsPresentationBindings(SltEditorBindings& table);
 	void FillSpriteEditorOpsBindings(SltEditorBindings& table);
 	void FillSpriteEditorOpsCanvasViewBindings(SltEditorBindings& table);
-	void FillTextListBindings(SltEditorBindings& table);
 	void FillTextureInspectorOpsBindings(SltEditorBindings& table);
 	void FillTypeNameOpsBindings(SltEditorBindings& table);
 	void FillUIBuilderNodeDragDataBindings(SltEditorBindings& table);
@@ -406,7 +404,6 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillEditorCommandsBindings(table);
 		FillEditorConsoleBindings(table);
 		FillEditorDialogsBindings(table);
-		FillEditorDialogsFileDialogDescBindings(table);
 		FillEditorDocumentDescBindings(table);
 		FillEditorDocumentsBindings(table);
 		FillEditorEventsBindings(table);
@@ -596,7 +593,6 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillSettingsPresentationBindings(table);
 		FillSpriteEditorOpsBindings(table);
 		FillSpriteEditorOpsCanvasViewBindings(table);
-		FillTextListBindings(table);
 		FillTextureInspectorOpsBindings(table);
 		FillTypeNameOpsBindings(table);
 		FillUIBuilderNodeDragDataBindings(table);

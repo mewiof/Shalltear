@@ -55,6 +55,7 @@ namespace Shalltear {
 			Handle<Window> focused;
 			// app stopped or its primary window without a surface
 			bool suspended = false;
+			bool fileDialogShown = false;
 
 			void (*modalTick)(void* user) = nullptr;
 			void* modalTickUser = nullptr;

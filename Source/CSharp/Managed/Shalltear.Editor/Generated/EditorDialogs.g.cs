@@ -9,35 +9,6 @@ using Shalltear.Interop;
 
 namespace Shalltear.Editor;
 
-public sealed unsafe partial class EditorDialogsFileDialogDesc : NativeObject {
-	internal EditorDialogsFileDialogDesc(nint pointer, bool owned) : base(pointer, owned ? EditorBindings.table.editorDialogsEditorDialogsFileDialogDescDelete : null) {}
-
-	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
-	public static EditorDialogsFileDialogDesc? FromAddress(ulong address) {
-		return address == 0 ? null : new EditorDialogsFileDialogDesc((nint)address, false);
-	}
-
-	public EditorDialogsFileDialogDesc() : this(Create(), true) {}
-
-	static nint Create() {
-		ulong* slots = stackalloc ulong[1];
-		int status = EditorBindings.table.editorDialogsEditorDialogsFileDialogDescNew(slots, slots);
-		if (status != Bridge.OK) {
-			throw Bridge.Failure(status, "EditorDialogsFileDialogDesc");
-		}
-		return (nint)slots[0];
-	}
-}
-
-public sealed unsafe partial class TextList : NativeObject {
-	internal TextList(nint pointer, bool owned) : base(pointer, null) {}
-
-	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
-	public static TextList? FromAddress(ulong address) {
-		return address == 0 ? null : new TextList((nint)address, false);
-	}
-}
-
 public static unsafe partial class EditorDialogs {
 	[System.Runtime.CompilerServices.SkipLocalsInit]
 	public static UIElementHandle OpenConfirm(UIContext context, string message, string acceptLabel, Action? onAccept) {
@@ -101,73 +72,6 @@ public static unsafe partial class EditorDialogs {
 	static SlotCallback OpenTextInputOnAcceptCallback(Action<string> handler) {
 		return (slots, results) => {
 			handler(SlotValues.Text(slots));
-		};
-	}
-
-	public static void PickFiles(UIContext context, EditorDialogsFileDialogDesc desc, Action<string[]>? onPicked) {
-		if (Bridge.OffMainThread) {
-			Bridge.ThrowOffMainThread("EditorDialogs.PickFiles");
-		}
-		ArgumentNullException.ThrowIfNull(context);
-		ArgumentNullException.ThrowIfNull(desc);
-		ulong* slots = stackalloc ulong[3];
-		slots[0] = context.Pointer;
-		slots[1] = desc.Pointer;
-		slots[2] = SlotCallbacks.Keep(onPicked is null ? null : PickFilesOnPickedCallback(onPicked));
-		int status = EditorBindings.table.editorDialogsPickFiles(slots, slots + 3);
-		if (status != Bridge.OK) {
-			SlotCallbacks.Drop(slots[2]);
-			throw Bridge.Failure(status, "EditorDialogs.PickFiles");
-		}
-	}
-
-	static SlotCallback PickFilesOnPickedCallback(Action<string[]> handler) {
-		return (slots, results) => {
-			handler(SlotValues.Texts(slots));
-		};
-	}
-
-	public static void Drain() {
-		if (Bridge.OffMainThread) {
-			Bridge.ThrowOffMainThread("EditorDialogs.Drain");
-		}
-		ulong* slots = stackalloc ulong[1];
-		int status = EditorBindings.table.editorDialogsDrain(slots, slots);
-		if (status != Bridge.OK) {
-			throw Bridge.Failure(status, "EditorDialogs.Drain");
-		}
-	}
-
-	public static uint PendingPickCount {
-		get {
-			if (Bridge.OffMainThread) {
-				Bridge.ThrowOffMainThread("EditorDialogs.PendingPickCount");
-			}
-			ulong* slots = stackalloc ulong[1];
-			int status = EditorBindings.table.editorDialogsGetPendingPickCount(slots, slots);
-			if (status != Bridge.OK) {
-				throw Bridge.Failure(status, "EditorDialogs.PendingPickCount");
-			}
-			return (uint)slots[0];
-		}
-	}
-
-	public static void SetFileDialog(Func<EditorDialogsFileDialogDesc, TextList, TextRef, bool>? dialog) {
-		if (Bridge.OffMainThread) {
-			Bridge.ThrowOffMainThread("EditorDialogs.SetFileDialog");
-		}
-		ulong* slots = stackalloc ulong[1];
-		slots[0] = SlotCallbacks.Keep(dialog is null ? null : SetFileDialogDialogCallback(dialog));
-		int status = EditorBindings.table.editorDialogsSetFileDialog(slots, slots + 1);
-		if (status != Bridge.OK) {
-			SlotCallbacks.Drop(slots[0]);
-			throw Bridge.Failure(status, "EditorDialogs.SetFileDialog");
-		}
-	}
-
-	static SlotCallback SetFileDialogDialogCallback(Func<EditorDialogsFileDialogDesc, TextList, TextRef, bool> handler) {
-		return (slots, results) => {
-			results[0] = handler(NativeObject.Wrap(slots[0], false, static (pointer, owned) => new EditorDialogsFileDialogDesc(pointer, owned), null)!, NativeObject.Wrap(slots[1], false, static (pointer, owned) => new TextList(pointer, owned), null)!, NativeObject.Wrap(slots[2], false, static (pointer, owned) => new TextRef(pointer, owned), null)!) ? 1UL : 0UL;
 		};
 	}
 }

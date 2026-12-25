@@ -1,5 +1,6 @@
 #include "Platform/Process.h"
 
+#include "Platform/Linux/LinuxDialogs.h"
 #include "Platform/Services.h"
 #include "Platform/XDGUserDirs.h"
 
@@ -20,11 +21,6 @@ extern char** environ;
 namespace Shalltear::Platform {
 
 	namespace {
-
-		bool HasValue(const char* name) {
-			const char* value = std::getenv(name);
-			return value && *value;
-		}
 
 		bool RunDialogTool(std::vector<str> arguments) {
 			std::vector<char*> argv;
@@ -133,7 +129,7 @@ namespace Shalltear::Platform {
 	}
 
 	bool Services::ShowErrorDialog(std::string_view title, std::string_view text) {
-		if (!HasValue("DISPLAY") && !HasValue("WAYLAND_DISPLAY")) {
+		if (!HasDisplay()) {
 			return false;
 		}
 		const str caption(title);

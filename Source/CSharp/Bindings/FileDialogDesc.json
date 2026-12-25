@@ -1,0 +1,99 @@
+{
+	"area": "FileDialogDesc",
+	"slots": true,
+	"include": [
+		"Shalltear/Core/FileDialogs.h",
+		"Shalltear/Core/Window/Window.h"
+	],
+	"class": "Shalltear.FileDialogDesc",
+	"instance": "FileDialogDesc",
+	"functions": [
+		{
+			"id": "GetTitle",
+			"cpp": "self->title",
+			"returns": "string",
+			"params": [],
+			"csharp": { "member": "Title", "kind": "getter" }
+		},
+		{
+			"id": "SetTitle",
+			"cpp": "self->title = str(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "string" }],
+			"csharp": { "member": "Title", "kind": "setter" }
+		},
+		{
+			"id": "GetFilters",
+			"cpp": "self->filters",
+			"returns": "list<FileDialogFilter>",
+			"params": [],
+			"csharp": { "member": "Filters", "kind": "getter" },
+			"doc": "Types offered to the user (other files can still be chosen)."
+		},
+		{
+			"id": "SetFilters",
+			"cpp": "self->filters = Slots::Copies<::Shalltear::Vector<::Shalltear::FileDialogFilter>>(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "list<FileDialogFilter>" }],
+			"csharp": { "member": "Filters", "kind": "setter" }
+		},
+		{
+			"id": "GetFolder",
+			"cpp": "self->folder",
+			"returns": "string",
+			"params": [],
+			"csharp": { "member": "Folder", "kind": "getter" }
+		},
+		{
+			"id": "SetFolder",
+			"cpp": "self->folder = str(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "string" }],
+			"csharp": { "member": "Folder", "kind": "setter" }
+		},
+		{
+			"id": "GetFileName",
+			"cpp": "self->fileName",
+			"returns": "string",
+			"params": [],
+			"csharp": { "member": "FileName", "kind": "getter" },
+			"doc": "Suggested by save dialogs (\"untitled\" when empty)."
+		},
+		{
+			"id": "SetFileName",
+			"cpp": "self->fileName = str(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "string" }],
+			"csharp": { "member": "FileName", "kind": "setter" }
+		},
+		{
+			"id": "GetMultiple",
+			"cpp": "self->multiple",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "Multiple", "kind": "getter" }
+		},
+		{
+			"id": "SetMultiple",
+			"cpp": "self->multiple = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "bool" }],
+			"csharp": { "member": "Multiple", "kind": "setter" }
+		},
+		{
+			"id": "GetWindow",
+			"cpp": "(self->window).Get()",
+			"returns": "Window",
+			"params": [],
+			"csharp": { "member": "Window", "kind": "getter" },
+			"doc": "Focused window when null."
+		},
+		{
+			"id": "SetWindow",
+			"cpp": "self->window = ::Shalltear::Handle<::Shalltear::Window>(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "Window", "optional": true }],
+			"csharp": { "member": "Window", "kind": "setter" }
+		}
+	]
+}

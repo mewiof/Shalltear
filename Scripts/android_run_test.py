@@ -292,8 +292,9 @@ class AndroidRunTest(unittest.TestCase):
 		self.assertEqual(android_run.start_command([f"--gtest_filter={android_run.PACKAGE_FILTER}"]),
 						 "am start -n dev.shalltear.tests/dev.shalltear.player.PlayerActivity --es lib ShalltearTests "
 						 "--es args '--gtest_filter=AndroidContentTest.*:AndroidProcessTest.*:AndroidWindowTest.*:AndroidInputTest.*:"
-						 "AndroidLifecycleTest.*:AndroidInsetsTest.*:AndroidSensorTest.*:AndroidPermissionTest.*:AndroidTLSTest.*:"
-						 "AndroidDexTest.*:AndroidPacingTest.*:NetworkHTTPFixture.*:NetworkTLSFixture.*:NetworkTLSIdentityTest.*:AndroidFontFallbackTest.*'")
+						 "AndroidLifecycleTest.*:AndroidInsetsTest.*:AndroidSensorTest.*:AndroidPermissionTest.*:AndroidFileDialogTest.*:"
+						 "AndroidTLSTest.*:AndroidDexTest.*:AndroidPacingTest.*:NetworkHTTPFixture.*:NetworkTLSFixture.*:"
+						 "NetworkTLSIdentityTest.*:AndroidFontFallbackTest.*'")
 
 	def test_package_without_exit_line_is_a_crash(self):
 		self.package_tree()

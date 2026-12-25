@@ -5,6 +5,7 @@
 #include "Graphics/PipelineBuilds.h"
 
 #include "CSharpRuntimeFixture.h"
+#include "FileDialogStandIn.h"
 #include "UITestUtil.h"
 
 #include "Shalltear/Core/Asset/AssetDatabase.h"
@@ -555,6 +556,37 @@ TEST_F(CSharpRuntimeFixture, WindowCloseIsCancelled) {
 	EXPECT_EQ(WindowSystem::GetWindowCount(), 1u);
 	WindowSystem::PumpEvents();
 	EXPECT_EQ(WindowSystem::GetWindowCount(), 0u);
+	WindowSystem::Terminate();
+}
+
+TEST_F(CSharpRuntimeFixture, FileDialogsAnswerScripts) {
+	FileDialogStandIn dialog;
+	WindowSystem::Initialize();
+	WindowDesc hidden;
+	hidden.flags = WindowFlags::Hidden;
+	ASSERT_TRUE(WindowSystem::Create(hidden).IsValid());
+	ASSERT_TRUE(Attach()) << _error;
+	ASSERT_TRUE(LoadConformance()) << _log.Delivered().Joined();
+	_hooks->takeRecords();
+	str message;
+	EXPECT_EQ(Run("FileDialogProbe.Shows", message), SLT_OK) << message;
+	EXPECT_EQ(_hooks->takeRecords(), (std::vector<str>{"shown True", "another False"}));
+	EXPECT_EQ(dialog.request.title, "Choose Levels");
+	EXPECT_TRUE(dialog.request.multiple);
+	ASSERT_EQ(dialog.request.filters.size(), 1u);
+	EXPECT_EQ(dialog.request.filters[0].name, "Levels");
+	EXPECT_EQ(dialog.request.filters[0].extensions, std::vector<str>{"lvl"});
+	dialog.Choose({"C:/a b.lvl", "C:/c.lvl"});
+	FileDialogStandIn::EndFrame();
+	EXPECT_EQ(_hooks->takeRecords(), std::vector<str>{"chosen C:/a b.lvl|C:/c.lvl"});
+
+	EXPECT_EQ(Run("FileDialogProbe.Shows", message), SLT_OK) << message;
+	_hooks->takeRecords();
+	EXPECT_EQ(_hooks->unloadUserAssemblies(), SLT_OK);
+	dialog.Choose({"C:/late.lvl"});
+	FileDialogStandIn::EndFrame();
+	EXPECT_TRUE(_hooks->takeRecords().empty());
+	EXPECT_EQ(_log.Delivered().CountAtLeast(LogLevel::Error), 0u) << _log.Delivered().Joined();
 	WindowSystem::Terminate();
 }
 

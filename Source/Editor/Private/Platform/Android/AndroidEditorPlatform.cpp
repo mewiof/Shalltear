@@ -30,11 +30,6 @@ namespace Shalltear::EditorPlatform {
 	void ReleaseProcess(void*) {
 	}
 
-	bool RunOpenFileDialog(const EditorDialogs::FileDialogDesc&, Vector<str>&, str& outError) {
-		outError = "this system has no file dialog";
-		return false;
-	}
-
 	bool OpenWithDefaultApplication(const str&) {
 		return false;
 	}

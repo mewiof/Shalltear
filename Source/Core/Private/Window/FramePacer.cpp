@@ -48,11 +48,11 @@ namespace Shalltear {
 		inputs.targetFrameRate = Time::GetTargetFrameRate();
 		inputs.windowsPresented = presents.windows;
 		inputs.vsyncWindowsPresented = presents.vsyncWindows;
-		inputs.focused = focused.IsValid();
+		inputs.focused = focused.IsValid() || WindowInternal::GetState().fileDialogShown;
 		inputs.runInBackground = _unattended || ScreenInternal::RunsInBackground();
 		inputs.backgroundFrameRate = _unattended ? 0 : ScreenInternal::BackgroundFrameRate();
 		inputs.suspended = WindowInternal::GetState().suspended;
-		if (const Window* window = (inputs.focused ? focused : WindowSystem::GetPrimaryWindow()).Get()) {
+		if (const Window* window = (focused.IsValid() ? focused : WindowSystem::GetPrimaryWindow()).Get()) {
 			inputs.refreshRate = window->GetMonitor().refreshRate;
 		}
 		const FramePacingInternal::Pacing pacing = FramePacingInternal::ResolvePacing(inputs);

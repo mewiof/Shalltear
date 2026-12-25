@@ -1,5 +1,6 @@
 #include "Platform/Android/AndroidBridge.h"
 
+#include "Platform/Android/AndroidFileDialog.h"
 #include "Platform/Android/AndroidInput.h"
 #include "Platform/Android/AndroidProcess.h"
 #include "Platform/Process.h"
@@ -47,6 +48,8 @@ namespace Shalltear::Android {
 		jmethodID _requestPermission = nullptr;
 		jmethodID _openURL = nullptr;
 		jmethodID _showErrorDialog = nullptr;
+		jmethodID _showFileDialog = nullptr;
+		jmethodID _sendSavedFile = nullptr;
 		jobject _assets = nullptr;
 
 		JNIEnv* CurrentEnv() {
@@ -204,6 +207,28 @@ namespace Shalltear::Android {
 				shown = true;
 			});
 			return shown;
+		}
+
+		bool ShowFileDialog(i32 dialog, bool save, std::string_view extensions, std::string_view fileName, bool multiple) {
+			bool shown = false;
+			WithActivity([&](JNIEnv* env, jobject activity) {
+				jstring accepted = ToJavaString(env, extensions);
+				jstring name = ToJavaString(env, fileName);
+				env->CallStaticVoidMethod(_playerBridge, _showFileDialog, activity, static_cast<jint>(dialog), save ? JNI_TRUE : JNI_FALSE,
+										  accepted, name, multiple ? JNI_TRUE : JNI_FALSE);
+				env->DeleteLocalRef(name);
+				env->DeleteLocalRef(accepted);
+				shown = true;
+			});
+			return shown;
+		}
+
+		void SendSavedFile(std::string_view path) {
+			WithActivity([&](JNIEnv* env, jobject activity) {
+				jstring value = ToJavaString(env, path);
+				env->CallStaticVoidMethod(_playerBridge, _sendSavedFile, activity, value);
+				env->DeleteLocalRef(value);
+			});
 		}
 
 		void CapturePointer(bool captured) {
@@ -405,6 +430,18 @@ namespace Shalltear::Android {
 			Post(RecordKind::PermissionAnswered, 0, 0, 0, payload);
 		}
 
+		void JNICALL NativeFilesChosen(JNIEnv* env, jclass, jint dialog, jobjectArray paths, jstring error) {
+			auto* payload = New<FileDialogResult>(MemTag::Platform);
+			payload->error = ToUTF8(env, error);
+			const jsize count = env->GetArrayLength(paths);
+			for (jsize at = 0; at < count; ++at) {
+				jstring path = static_cast<jstring>(env->GetObjectArrayElement(paths, at));
+				payload->paths.push_back(ToUTF8(env, path));
+				env->DeleteLocalRef(path);
+			}
+			Post(RecordKind::FilesChosen, dialog, 0, 0, payload);
+		}
+
 		jint Refuse(JNIEnv* env, const str& message) {
 			if (env->ExceptionCheck()) {
 				env->ExceptionDescribe();
@@ -447,6 +484,7 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 		{"nativeTextSubmit", "()V", reinterpret_cast<void*>(&NativeTextSubmit)},
 		{"nativeInsets", "(IIII)V", reinterpret_cast<void*>(&NativeInsets)},
 		{"nativePermissionAnswered", "(Ljava/lang/String;Z)V", reinterpret_cast<void*>(&NativePermissionAnswered)},
+		{"nativeFilesChosen", "(I[Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(&NativeFilesChosen)},
 	};
 	if (env->RegisterNatives(_playerBridge, natives, static_cast<jint>(std::size(natives))) != JNI_OK) {
 		return Refuse(env, std::format("{} lacks a native method of this engine. Package this engine's classes.dex", BRIDGE_CLASS));
@@ -470,9 +508,12 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 	_requestPermission = env->GetStaticMethodID(_playerBridge, "requestPermission", "(Landroid/app/Activity;Ljava/lang/String;)V");
 	_openURL = env->GetStaticMethodID(_playerBridge, "openURL", "(Landroid/app/Activity;Ljava/lang/String;)Z");
 	_showErrorDialog = env->GetStaticMethodID(_playerBridge, "showErrorDialog", "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;)V");
+	_showFileDialog =
+		env->GetStaticMethodID(_playerBridge, "showFileDialog", "(Landroid/app/Activity;IZLjava/lang/String;Ljava/lang/String;Z)V");
+	_sendSavedFile = env->GetStaticMethodID(_playerBridge, "sendSavedFile", "(Landroid/app/Activity;Ljava/lang/String;)V");
 	if (!_finish || !_gameExited || !_refreshRate || !_textBegin || !_textSetState || !_textEnd || !_orientation || !_setOrientation ||
 		!_setKeepAwake || !_hasVibrator || !_vibrate || !_cancelVibration || !_permissionStatus || !_requestPermission || !_openURL ||
-		!_capturePointer || !_showErrorDialog ||
+		!_capturePointer || !_showErrorDialog || !_showFileDialog || !_sendSavedFile ||
 		!_setClipboardText || !_clipboardText) {
 		return Refuse(env, std::format("{} lacks a method this engine calls. Package this engine's classes.dex", BRIDGE_CLASS));
 	}
@@ -509,6 +550,8 @@ extern "C" JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) {
 	hooks.requestPermission = &RequestPermission;
 	hooks.openURL = &OpenURL;
 	hooks.showErrorDialog = &ShowErrorDialog;
+	hooks.showFileDialog = &ShowFileDialog;
+	hooks.sendSavedFile = &SendSavedFile;
 	GetBridge().SetHooks(hooks);
 	return JNI_VERSION_1_6;
 }

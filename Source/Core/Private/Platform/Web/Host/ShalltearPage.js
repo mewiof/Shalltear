@@ -74,6 +74,7 @@ if (ENVIRONMENT_IS_WEB) {
 		const LEAVE_WAIT_MS = 250;
 		const LOG_BATCH_MS = 50;
 		const LOG_BATCH_LINES = 100;
+		const DOWNLOAD_URL_MS = 60000;
 		const LOG_LEVELS = ["trace", "debug", "info", "warn", "error", "fatal"];
 		const USER_DATA = "/user";
 
@@ -98,6 +99,7 @@ if (ENVIRONMENT_IS_WEB) {
 		const pending = new Map();
 		let lockWanted = false;
 		let openDialogs = 0;
+		let fileInput = null;
 		let pasted = null;
 		let wake = null;
 		let wakeWanted = false;
@@ -936,6 +938,55 @@ if (ENVIRONMENT_IS_WEB) {
 			return true;
 		}
 
+		function forgetFileInput() {
+			fileInput?.remove();
+			fileInput = null;
+		}
+
+		function showFileInput(folder, extensions, multiple, chosen, failed) {
+			if (!navigator.userActivation.isActive) {
+				return false;
+			}
+			forgetFileInput();
+			const input = document.createElement("input");
+			const answer = (call, value) => {
+				if (fileInput === input) {
+					forgetFileInput();
+					call(value);
+				}
+			};
+			const copyFiles = async () => {
+				const paths = [];
+				for (const file of input.files) {
+					const bytes = new Uint8Array(await file.arrayBuffer());
+					const copy = `${folder}/${paths.length}`;
+					FS.mkdirTree(copy);
+					FS.writeFile(`${copy}/${file.name}`, bytes, { canOwn: true });
+					paths.push(`${copy}/${file.name}`);
+				}
+				return paths;
+			};
+			input.type = "file";
+			input.accept = extensions;
+			input.multiple = multiple;
+			input.hidden = true;
+			input.onchange = () => copyFiles().then((paths) => answer(chosen, paths), (error) => answer(failed, error));
+			input.oncancel = () => answer(chosen, []);
+			document.body.append(input);
+			fileInput = input;
+			input.click();
+			return true;
+		}
+
+		function download(path) {
+			const link = document.createElement("a");
+			link.href = URL.createObjectURL(new Blob([FS.readFile(path)]));
+			link.download = path.split("/").pop();
+			link.click();
+			setTimeout(() => URL.revokeObjectURL(link.href), DOWNLOAD_URL_MS);
+			FS.unlink(path);
+		}
+
 		function send(path, body) {
 			sending = sending.then(() => fetch(path, { method: "POST", body: body })).catch(() => {});
 		}
@@ -1047,7 +1098,7 @@ if (ENVIRONMENT_IS_WEB) {
 			postSize: () => canvas && postSize(null, true), measureRefresh,
 			postFocus: () => post({ kind: KIND_FOCUS, values: [focused ? 1 : 0] }),
 			request, setCursor, pastedText, readClipboard, keepAwake, hasAPI, vibrate, sensors, beginText, setTextState, endText,
-			setAudio, audioContext: () => audioContext, showErrorDialog, showLoadProgress,
+			setAudio, audioContext: () => audioContext, showErrorDialog, showFileInput, forgetFileInput, download, showLoadProgress,
 		};
 	})();
 }

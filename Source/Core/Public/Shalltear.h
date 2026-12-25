@@ -14,6 +14,7 @@
 #include "Shalltear/Core/StringUtil.h"
 #include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/FileSystem.h"
+#include "Shalltear/Core/FileDialogs.h"
 #include "Shalltear/Core/Object.h"
 #include "Shalltear/Core/Handle.h"
 #include "Shalltear/Core/Reflection.h"

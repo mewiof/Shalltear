@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0x211f94a509410c26ull
-#define SLT_BINDINGS_INPUT_DIGEST 0xa7c686c7a8f1b114ull
+#define SLT_BRIDGE_LAYOUT_HASH 0xf7144537b5ee398dull
+#define SLT_BINDINGS_INPUT_DIGEST 0xd7c3400162a4f014ull
 
 typedef struct SltString SltString;
 
@@ -640,6 +640,29 @@ typedef struct SltBindings {
 	int32_t (*fieldRefSetCached)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fieldRefGetEpoch)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fieldRefSetEpoch)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetTitle)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetTitle)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetFilters)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetFilters)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetFolder)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetFolder)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetFileName)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetFileName)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetMultiple)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetMultiple)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescGetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogDescSetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogFilterGetName)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogFilterSetName)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogFilterGetExtensions)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogFilterSetExtensions)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsShowOpen)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsShowSave)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsShowFolder)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsFileDialogFilterDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsFileDialogFilterNew)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsFileDialogDescDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*fileDialogsFileDialogDescNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fileReaderOpen)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fileReaderOpen2)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fileReaderOpenContent)(const uint64_t* arguments, uint64_t* results);

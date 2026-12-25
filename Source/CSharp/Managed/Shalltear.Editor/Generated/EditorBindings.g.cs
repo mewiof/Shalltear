@@ -971,20 +971,6 @@ internal unsafe struct SltEditorBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> editorConsoleConsoleEntryNew;
 	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsOpenConfirm;
 	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsOpenTextInput;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsPickFiles;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsDrain;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsGetPendingPickCount;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsSetFileDialog;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsEditorDialogsFileDialogDescDelete;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsEditorDialogsFileDialogDescNew;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescGetTitle;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescSetTitle;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescGetPhysicalFolder;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescSetPhysicalFolder;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescGetMultiple;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescSetMultiple;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescGetOwnerField;
-	public delegate* unmanaged<ulong*, ulong*, int> editorDialogsFileDialogDescSetOwnerField;
 	public delegate* unmanaged<ulong*, ulong*, int> editorDocumentDescGetAsset;
 	public delegate* unmanaged<ulong*, ulong*, int> editorDocumentDescSetAsset;
 	public delegate* unmanaged<ulong*, ulong*, int> editorDocumentDescGetOwnerField;
@@ -3254,11 +3240,6 @@ internal unsafe struct SltEditorBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> spriteEditorOpsCanvasViewToTexel;
 	public delegate* unmanaged<ulong*, ulong*, int> spriteEditorOpsCanvasViewToPoint;
 	public delegate* unmanaged<ulong*, ulong*, int> spriteEditorOpsCanvasViewToRect;
-	public delegate* unmanaged<ulong*, ulong*, int> textListGetCount;
-	public delegate* unmanaged<ulong*, ulong*, int> textListGet;
-	public delegate* unmanaged<ulong*, ulong*, int> textListAdd;
-	public delegate* unmanaged<ulong*, ulong*, int> textListClear;
-	public delegate* unmanaged<ulong*, ulong*, int> textListToArray;
 	public delegate* unmanaged<ulong*, ulong*, int> textureInspectorOpsReadImportSettings;
 	public delegate* unmanaged<ulong*, ulong*, int> textureInspectorOpsApplyImportSettings;
 	public delegate* unmanaged<ulong*, ulong*, int> typeNameOpsRefresh;
@@ -3563,7 +3544,7 @@ internal unsafe struct SltEditorBindings {
 /// <summary>Called by generated code.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe partial class EditorBindings {
-	internal const ulong LAYOUT_HASH = 0xc95923df6b052271;
+	internal const ulong LAYOUT_HASH = 0x05150c01c448c577;
 
 	internal static SltEditorBindings table;
 

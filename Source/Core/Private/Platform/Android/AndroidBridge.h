@@ -40,6 +40,7 @@ namespace Shalltear::Android {
 		TextSubmit = 22,
 		Insets = 23,
 		PermissionAnswered = 24,
+		FilesChosen = 25,
 	};
 
 	// must match PlayerBridge.java's constants
@@ -142,6 +143,8 @@ namespace Shalltear::Android {
 		void (*requestPermission)(std::string_view name) = nullptr;
 		bool (*openURL)(std::string_view url) = nullptr;
 		bool (*showErrorDialog)(std::string_view title, std::string_view text) = nullptr;
+		bool (*showFileDialog)(i32 dialog, bool save, std::string_view extensions, std::string_view fileName, bool multiple) = nullptr;
+		void (*sendSavedFile)(std::string_view path) = nullptr;
 	};
 
 	struct StartInfo {

@@ -737,6 +737,10 @@ namespace TestPlatform {
 				outExitCode = TestHelpers::RunWindowHost();
 				return true;
 			}
+			if (std::strcmp(argv[arg], TestHelpers::FILE_DIALOG_FLAG) == 0 && arg + 1 < argc) {
+				outExitCode = TestHelpers::RunFileDialogHost(argv[arg + 1]);
+				return true;
+			}
 			if (std::strcmp(argv[arg], TestHelpers::SHOW_STATE_FLAG) == 0) {
 				outExitCode = TestHelpers::RunShowStateProbe();
 				return true;

@@ -381,6 +381,64 @@ addToLibrary({
 	ShalltearTestsCloseDialog__proxy: "sync",
 	ShalltearTestsCloseDialog: () => document.querySelector("dialog[open] button")?.click(),
 
+	$shalltearTestsFileInput: null,
+	ShalltearTestsInstallFileInput__proxy: "sync",
+	ShalltearTestsInstallFileInput__deps: ["$shalltearTestsFileInput"],
+	ShalltearTestsInstallFileInput: (active) => {
+		const state = { input: null, download: "", inputClick: HTMLInputElement.prototype.click, anchorClick: HTMLAnchorElement.prototype.click };
+		shalltearTestsFileInput = state;
+		Object.defineProperty(navigator, "userActivation", { configurable: true, value: { isActive: active !== 0 } });
+		HTMLInputElement.prototype.click = function () {
+			state.input = this;
+		};
+		HTMLAnchorElement.prototype.click = function () {
+			const name = this.download;
+			fetch(this.href).then((file) => file.text()).then((text) => {
+				state.download = `${name} ${text}`;
+			});
+		};
+	},
+
+	ShalltearTestsRemoveFileInput__proxy: "sync",
+	ShalltearTestsRemoveFileInput__deps: ["$shalltearTestsFileInput"],
+	ShalltearTestsRemoveFileInput: () => {
+		delete navigator.userActivation;
+		HTMLInputElement.prototype.click = shalltearTestsFileInput.inputClick;
+		HTMLAnchorElement.prototype.click = shalltearTestsFileInput.anchorClick;
+	},
+
+	ShalltearTestsReadFileInput__proxy: "sync",
+	ShalltearTestsReadFileInput__deps: ["$stringToUTF8"],
+	ShalltearTestsReadFileInput: (buffer, size) => {
+		const input = document.querySelector("input[type=file]");
+		stringToUTF8(input ? input.accept + (input.multiple ? " multiple" : "") : "none", buffer, size);
+	},
+
+	ShalltearTestsChooseFiles__proxy: "sync",
+	ShalltearTestsChooseFiles__deps: ["$shalltearTestsFileInput", "$UTF8ToString"],
+	ShalltearTestsChooseFiles: (names) => {
+		const input = shalltearTestsFileInput.input;
+		const files = new DataTransfer();
+		for (const [index, name] of UTF8ToString(names).split(",").filter((part) => part).entries()) {
+			files.items.add(new File([`${index} ${name}`], name));
+		}
+		for (const file of files.files) {
+			if (file.name.startsWith("unreadable")) {
+				file.arrayBuffer = () => Promise.reject(new DOMException("unreadable", "NotReadableError"));
+			}
+			if (file.name.startsWith("slow")) {
+				const bytes = file.arrayBuffer();
+				file.arrayBuffer = () => new Promise((resolve) => setTimeout(() => resolve(bytes), 200));
+			}
+		}
+		input.files = files.files;
+		input.dispatchEvent(new Event(files.files.length > 0 ? "change" : "cancel"));
+	},
+
+	ShalltearTestsReadDownload__proxy: "sync",
+	ShalltearTestsReadDownload__deps: ["$shalltearTestsFileInput", "$stringToUTF8"],
+	ShalltearTestsReadDownload: (buffer, size) => stringToUTF8(shalltearTestsFileInput.download, buffer, size),
+
 	ShalltearTestsDispatchWheel__proxy: "sync",
 	ShalltearTestsDispatchWheel: (mode, deltaY) => {
 		document.querySelector("#canvas").dispatchEvent(new WheelEvent("wheel", { deltaMode: mode, deltaY, bubbles: true, cancelable: true }));

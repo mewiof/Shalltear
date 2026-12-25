@@ -588,6 +588,29 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> fieldRefSetCached;
 	public delegate* unmanaged<ulong*, ulong*, int> fieldRefGetEpoch;
 	public delegate* unmanaged<ulong*, ulong*, int> fieldRefSetEpoch;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetTitle;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetTitle;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetFilters;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetFilters;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetFolder;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetFolder;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetFileName;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetFileName;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetMultiple;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetMultiple;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescGetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogDescSetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogFilterGetName;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogFilterSetName;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogFilterGetExtensions;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogFilterSetExtensions;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsShowOpen;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsShowSave;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsShowFolder;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsFileDialogFilterDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsFileDialogFilterNew;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsFileDialogDescDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> fileDialogsFileDialogDescNew;
 	public delegate* unmanaged<ulong*, ulong*, int> fileReaderOpen;
 	public delegate* unmanaged<ulong*, ulong*, int> fileReaderOpen2;
 	public delegate* unmanaged<ulong*, ulong*, int> fileReaderOpenContent;
@@ -4566,7 +4589,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0x211f94a509410c26;
+	internal const ulong LAYOUT_HASH = 0xf7144537b5ee398d;
 
 	internal static SltBindings table;
 

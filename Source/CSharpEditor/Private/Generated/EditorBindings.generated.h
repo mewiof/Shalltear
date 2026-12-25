@@ -3,7 +3,7 @@
 
 #include "ScriptBridge.h"
 
-#define SLT_EDITOR_LAYOUT_HASH 0xc95923df6b052271ull
+#define SLT_EDITOR_LAYOUT_HASH 0x05150c01c448c577ull
 
 typedef struct SltEditorBindings {
 	int32_t (*actionFnGetIsSet)(const uint64_t* arguments, uint64_t* results);
@@ -967,20 +967,6 @@ typedef struct SltEditorBindings {
 	int32_t (*editorConsoleConsoleEntryNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorDialogsOpenConfirm)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorDialogsOpenTextInput)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsPickFiles)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsDrain)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsGetPendingPickCount)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsSetFileDialog)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsEditorDialogsFileDialogDescDelete)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsEditorDialogsFileDialogDescNew)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescGetTitle)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescSetTitle)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescGetPhysicalFolder)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescSetPhysicalFolder)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescGetMultiple)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescSetMultiple)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescGetOwnerField)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*editorDialogsFileDialogDescSetOwnerField)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorDocumentDescGetAsset)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorDocumentDescSetAsset)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorDocumentDescGetOwnerField)(const uint64_t* arguments, uint64_t* results);
@@ -3250,11 +3236,6 @@ typedef struct SltEditorBindings {
 	int32_t (*spriteEditorOpsCanvasViewToTexel)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*spriteEditorOpsCanvasViewToPoint)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*spriteEditorOpsCanvasViewToRect)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*textListGetCount)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*textListGet)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*textListAdd)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*textListClear)(const uint64_t* arguments, uint64_t* results);
-	int32_t (*textListToArray)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*textureInspectorOpsReadImportSettings)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*textureInspectorOpsApplyImportSettings)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*typeNameOpsRefresh)(const uint64_t* arguments, uint64_t* results);

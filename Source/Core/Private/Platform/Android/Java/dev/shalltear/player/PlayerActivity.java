@@ -118,6 +118,14 @@ public class PlayerActivity extends Activity {
 		}
 	}
 
+	@Override
+	protected void onActivityResult(int code, int result, Intent data) {
+		super.onActivityResult(code, result, data);
+		if (code == PlayerBridge.FILE_REQUEST) {
+			PlayerBridge.answerFileDialog(this, result == RESULT_OK ? data : null);
+		}
+	}
+
 	PlayerView view() {
 		return view;
 	}

@@ -1,6 +1,7 @@
 #include "TestsPCH.h"
 
 #include "Shalltear/Core/Asset.h"
+#include "Shalltear/Core/FileDialogs.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Graphics.h"
 #include "Shalltear/Core/Scene.h"
@@ -12,6 +13,7 @@
 #include "ScreenSettings.h"
 #include "Window/FramePacing.h"
 
+#include "FileDialogStandIn.h"
 #include "TestPlatform.h"
 
 #include <atomic>
@@ -236,6 +238,24 @@ TEST_F(FramePacerFixture, UnfocusedGamePausesUntilFocused) {
 	TestPlatform::PostFocus(second, true);
 	EXPECT_FALSE(pacer.BeginFrame());
 	EXPECT_TRUE(pacer.BeginFrame());
+}
+
+TEST_F(FramePacerFixture, FileDialogKeepsGameRunning) {
+	if (!TestPlatform::HasDisplay()) {
+		GTEST_SKIP() << "no display in this process";
+	}
+	ASSERT_TRUE(_window.IsValid());
+	EXPECT_FALSE(Player().runInBackground);
+	FileDialogStandIn dialog;
+	FramePacer pacer;
+	EXPECT_FALSE(pacer.BeginFrame());
+	ASSERT_TRUE(FileDialogs::ShowOpen({}, {}));
+	EXPECT_TRUE(pacer.BeginFrame());
+	EXPECT_TRUE(pacer.BeginFrame());
+	EXPECT_FALSE(WindowSystem::GetFocusedWindow().IsValid());
+	dialog.Choose({});
+	FileDialogStandIn::EndFrame();
+	EXPECT_FALSE(pacer.BeginFrame());
 }
 
 TEST_F(FramePacerFixture, RunInBackgroundNeverPauses) {

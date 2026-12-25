@@ -4,6 +4,7 @@
 #include "Input/TextInputInternal.h"
 #include "Localization/LocalizationInternal.h"
 #include "Platform/Android/AndroidBridge.h"
+#include "Platform/Android/AndroidFileDialog.h"
 #include "Platform/Android/AndroidInput.h"
 #include "Platform/Android/AndroidServices.h"
 #include "Platform/Posix/PosixSleep.h"
@@ -439,6 +440,12 @@ namespace Shalltear {
 					PermissionEvents::Answered.Publish(
 						bus, PermissionAnsweredEvent{answer->name, answer->granted ? PermissionStatus::Granted : PermissionStatus::Denied});
 					Delete(answer);
+				}
+				break;
+			case Android::RecordKind::FilesChosen:
+				if (auto* chosen = static_cast<FileDialogResult*>(record.pointer)) {
+					Android::AnswerFileDialog(record.value, std::move(*chosen));
+					Delete(chosen);
 				}
 				break;
 			case Android::RecordKind::SurfaceCreated:

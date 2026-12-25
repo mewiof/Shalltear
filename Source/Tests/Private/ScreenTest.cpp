@@ -1,6 +1,7 @@
 #include "TestsPCH.h"
 
 #include "Shalltear/Core/Asset.h"
+#include "Shalltear/Core/FileDialogs.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
 #include "Shalltear/Core/Graphics.h"
@@ -13,6 +14,7 @@
 #include "ScreenSettings.h"
 #include "Window/WindowInternal.h"
 
+#include "FileDialogStandIn.h"
 #include "TestPlatform.h"
 
 #include <algorithm>
@@ -454,6 +456,33 @@ TEST_F(ScreenFixture, ExclusiveSwitchesModeWhileFocused) {
 	EXPECT_EQ(modes.calls.sets.size(), 2u);
 	Close(window);
 	EXPECT_EQ(modes.calls.restores, 2u);
+}
+
+TEST_F(ScreenFixture, ExclusiveStaysUpUnderFileDialog) {
+	if (!TestPlatform::ChangesDisplayModes()) {
+		GTEST_SKIP() << "this host can't change display modes";
+	}
+	StandInModeSwitch modes;
+	FileDialogStandIn dialog;
+	Player().fullScreenMode = FullScreenMode::ExclusiveFullScreen;
+	Handle<Window> window = CreateHidden();
+	ASSERT_TRUE(window.IsValid());
+	Focus(window, true);
+	ASSERT_EQ(modes.calls.sets.size(), 1u);
+
+	ASSERT_TRUE(FileDialogs::ShowOpen({}, {}));
+	Focus(window, false);
+	EXPECT_EQ(modes.calls.restores, 1u);
+	EXPECT_EQ(window->GetPlacement().state, WindowState::Fullscreen);
+	Focus(window, true);
+	EXPECT_EQ(modes.calls.sets.size(), 2u);
+	EXPECT_EQ(window->GetPlacement().state, WindowState::Fullscreen);
+
+	dialog.Choose({});
+	FileDialogStandIn::EndFrame();
+	Focus(window, false);
+	EXPECT_EQ(window->GetPlacement().state, WindowState::Minimized);
+	Close(window);
 }
 
 TEST_F(ScreenFixture, ExclusiveRestoresDisplayOnClose) {

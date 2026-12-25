@@ -134,7 +134,7 @@ namespace Shalltear {
 		void OpenFoldOutContextMenu(UI::Context& context, const AssetBrowserOps::Entry& entry);
 		void OpenCreateMenu(UI::Context& context, Vec2 anchorPx);
 		void BuildCreateItems(UI::Context& context, Vector<UI::Widgets::MenuItem>& out);
-		void ImportNewAsset(UI::Context& context);
+		void ImportNewAsset();
 		Path SelectedFolderVirtual() const;
 		void CreateAssetInSelectedFolder(StringHash assetTypeId, const str& fileName, u32 templateIndex);
 

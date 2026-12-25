@@ -5,12 +5,14 @@ import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -18,11 +20,22 @@ import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import android.view.Display;
 import android.view.InputDevice;
 import android.view.Surface;
 import android.view.WindowManager;
+import android.webkit.MimeTypeMap;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 final class PlayerBridge {
 	// must match RecordKind in AndroidBridge.h
@@ -59,10 +72,15 @@ final class PlayerBridge {
 	static final int NOT_ASKED = 2;
 
 	static final int PERMISSION_REQUEST = 0x534c;
+	static final int FILE_REQUEST = 0x534d;
 	private static final String ASKED_PERMISSIONS = "dev.shalltear.permissions";
 	private static String pendingPermission;
 	private static int openDialogs;
+	private static int runningSaves;
 	private static Runnable exit;
+	private static int fileDialog;
+	private static boolean fileDialogSaves;
+	private static Uri savedDocument;
 
 	private PlayerBridge() {
 	}
@@ -97,6 +115,8 @@ final class PlayerBridge {
 	static native void nativeInsets(int left, int top, int right, int bottom);
 
 	static native void nativePermissionAnswered(String name, boolean granted);
+
+	static native void nativeFilesChosen(int dialog, String[] paths, String error);
 
 	static void textBegin(Activity activity, int kind, boolean multiline, String text, int selectionStart, int selectionEnd, long count) {
 		activity.runOnUiThread(() -> view(activity).beginText(kind, multiline, text, selectionStart, selectionEnd, count));
@@ -318,22 +338,151 @@ final class PlayerBridge {
 				.setPositiveButton(android.R.string.ok, null)
 				.setOnDismissListener((dialog) -> {
 					--openDialogs;
-					exitOnceRead();
+					exitOnceIdle();
 				})
 				.show();
 		});
 	}
 
-	private static void exitOnceRead() {
-		if (exit != null && openDialogs == 0) {
+	private static void exitOnceIdle() {
+		if (exit != null && openDialogs == 0 && runningSaves == 0) {
 			exit.run();
+		}
+	}
+
+	private static String mimeType(String extension) {
+		return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.substring(1).toLowerCase(Locale.ROOT));
+	}
+
+	static void showFileDialog(Activity activity, int dialog, boolean save, String extensions, String name, boolean multiple) {
+		List<String> types = new ArrayList<>();
+		for (String extension : extensions.isEmpty() ? new String[0] : extensions.split(",")) {
+			types.add(mimeType(extension));
+		}
+		Intent intent = new Intent(save ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+		if (save) {
+			String type = types.isEmpty() ? null : types.get(0);
+			intent.setType(type != null ? type : "application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
+		} else {
+			intent.setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+			if (!types.isEmpty() && !types.contains(null)) {
+				intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toArray(new String[0]));
+			}
+		}
+		activity.runOnUiThread(() -> {
+			fileDialog = dialog;
+			fileDialogSaves = save;
+			try {
+				activity.startActivityForResult(intent, FILE_REQUEST);
+			} catch (ActivityNotFoundException error) {
+				fileDialog = 0;
+				nativeFilesChosen(dialog, new String[0], "no file picker on this device");
+			}
+		});
+	}
+
+	static void answerFileDialog(Activity activity, Intent data) {
+		int dialog = fileDialog;
+		boolean save = fileDialogSaves;
+		fileDialog = 0;
+		// asked by an earlier process
+		if (dialog == 0) {
+			return;
+		}
+		List<Uri> documents = new ArrayList<>();
+		ClipData clip = data != null ? data.getClipData() : null;
+		for (int index = 0; clip != null && index < clip.getItemCount(); ++index) {
+			documents.add(clip.getItemAt(index).getUri());
+		}
+		if (documents.isEmpty() && data != null && data.getData() != null) {
+			documents.add(data.getData());
+		}
+		savedDocument = save && !documents.isEmpty() ? documents.get(0) : null;
+		Context context = activity.getApplicationContext();
+		new Thread(() -> {
+			File copies = new File(context.getCacheDir(), "FileDialogs");
+			if (dialog == 1) {
+				// copies of earlier runs
+				deleteTree(copies);
+			}
+			String[] paths = new String[documents.size()];
+			String failure = "";
+			try {
+				for (int index = 0; index < paths.length; ++index) {
+					File folder = new File(copies, dialog + "/" + index);
+					Files.createDirectories(folder.toPath());
+					File copy = new File(folder, displayName(context.getContentResolver(), documents.get(index)));
+					if (!save) {
+						try (InputStream input = context.getContentResolver().openInputStream(documents.get(index))) {
+							Files.copy(input, copy.toPath());
+						}
+					}
+					paths[index] = copy.getPath();
+				}
+			} catch (IOException | RuntimeException error) {
+				paths = new String[0];
+				failure = error.toString();
+			}
+			nativeFilesChosen(dialog, paths, failure);
+		}).start();
+	}
+
+	private static String displayName(ContentResolver resolver, Uri document) {
+		String name = null;
+		try (Cursor cursor = resolver.query(document, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+			if (cursor != null && cursor.moveToFirst()) {
+				name = cursor.getString(0);
+			}
+		}
+		// another app's text, may lead out of the folder
+		name = name != null ? new File(name).getName() : "";
+		return name.isEmpty() || name.equals(".") || name.equals("..") ? "file" : name;
+	}
+
+	private static void deleteTree(File file) {
+		File[] children = file.listFiles();
+		if (children != null) {
+			for (File child : children) {
+				deleteTree(child);
+			}
+		}
+		file.delete();
+	}
+
+	static void sendSavedFile(Activity activity, String path) {
+		activity.runOnUiThread(() -> {
+			Uri document = savedDocument;
+			ContentResolver resolver = activity.getApplicationContext().getContentResolver();
+			++runningSaves;
+			new Thread(() -> {
+				save(resolver, document, new File(path));
+				activity.runOnUiThread(() -> {
+					--runningSaves;
+					exitOnceIdle();
+				});
+			}).start();
+		});
+	}
+
+	private static void save(ContentResolver resolver, Uri document, File file) {
+		try {
+			if (!file.exists()) {
+				DocumentsContract.deleteDocument(resolver, document);
+				return;
+			}
+			try (OutputStream output = resolver.openOutputStream(document, "wt")) {
+				Files.copy(file.toPath(), output);
+			}
+			file.delete();
+		} catch (IOException | RuntimeException error) {
+			Log.w("Shalltear", "[Application] couldn't save " + file.getName() + " (" + error + ")");
 		}
 	}
 
 	// no onDismiss for dialogs of a destroyed activity
 	static void onActivityDestroyed() {
 		openDialogs = 0;
-		exitOnceRead();
+		exitOnceIdle();
 	}
 
 	static void onGameExited(Activity activity, int code) {
@@ -343,7 +492,7 @@ final class PlayerBridge {
 				activity.finishAndRemoveTask();
 				new Handler(Looper.getMainLooper()).post(() -> Process.killProcess(Process.myPid()));
 			};
-			exitOnceRead();
+			exitOnceIdle();
 		});
 	}
 }

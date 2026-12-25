@@ -439,7 +439,7 @@ def check_ledger_freshness(check):
 
 
 CASED_SYSTEM_HEADERS = frozenset(["TargetConditionals.h"])
-CASED_SYSTEM_DIRECTORIES = ("X11/",)
+CASED_SYSTEM_DIRECTORIES = ("AAudio/", "X11/")
 
 
 def check_system_include_casing(check):

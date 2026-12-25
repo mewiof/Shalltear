@@ -129,6 +129,13 @@ TEST(FileSystem, ReadWriteTextFile) {
 	std::filesystem::remove(testPath.ToString());
 }
 
+TEST(FileSystem, UnreachablePathsDontExist) {
+	for (const str& path : {str("con"), str(5000, 'a')}) {
+		EXPECT_FALSE(FileSystem::Exists(path)) << path.substr(0, 8);
+		EXPECT_FALSE(FileSystem::IsDirectory(path)) << path.substr(0, 8);
+	}
+}
+
 TEST(FileSystem, TextRoundTripIsByteExact) {
 	Path testPath("test_newlines.txt");
 	str content = "line one\nline two\n\nline four\n";

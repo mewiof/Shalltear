@@ -392,11 +392,13 @@ namespace Shalltear {
 	}
 
 	bool FileSystem::Exists(const Path& path) {
-		return std::filesystem::exists(Resolve(path).ToString());
+		std::error_code ec;
+		return std::filesystem::exists(Resolve(path).ToString(), ec);
 	}
 
 	bool FileSystem::IsDirectory(const Path& path) {
-		return std::filesystem::is_directory(Resolve(path).ToString());
+		std::error_code ec;
+		return std::filesystem::is_directory(Resolve(path).ToString(), ec);
 	}
 
 	bool FileSystem::CreateDirectory(const Path& path) {

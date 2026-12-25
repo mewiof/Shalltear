@@ -10,6 +10,7 @@
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Asset/PakFormat.h"
 #include "Shalltear/Core/Graphics.h"
+#include "Shalltear/Core/Graphics/LODGroup.h"
 #include "Shalltear/Core/Graphics/MaterialAsset.h"
 #include "Shalltear/Core/Graphics/MeshAsset.h"
 #include "Shalltear/Core/Graphics/MeshRenderer.h"
@@ -875,6 +876,80 @@ TEST(SkinningKernelTest, NegativeWeightLeavesPoseUnbounded) {
 	EXPECT_FALSE(GraphicsInternal::SkinBounds::Pose(mesh, matrices, {}).IsValid());
 }
 
+TEST(SkinningKernelTest, RestBoundsHoldRestPoseVertices) {
+	MeshAsset mesh;
+	BuildPosedMesh(mesh);
+	GraphicsInternal::MeshDeform::Build(mesh, nullptr);
+
+	SkeletonAsset skeleton;
+	skeleton.parents = {-1, 0, 1};
+	skeleton.restPose = {
+		{Vec3(0.0f, 3.0f, 0.0f), Quat::AngleAxis(30.0f, Vec3(0.0f, 0.0f, 1.0f)), Vec3(2.0f, 2.0f, 2.0f)},
+		{Vec3(1.0f, 0.0f, -2.0f), Quat::AngleAxis(-65.0f, Vec3(1.0f, 0.0f, 0.0f)), Vec3::One()},
+		{Vec3(0.0f, 1.0f, 0.0f), Quat::AngleAxis(110.0f, Vec3(0.0f, 1.0f, 0.0f)), Vec3(0.5f, 1.0f, 1.0f)},
+	};
+	SkinAsset skin;
+	skin.jointToBone = {2, 0, 1};
+	for (f32 shift : {1.0f, -2.0f, 0.5f}) {
+		skin.inverseBind.push_back(Mat4::TRS(Vec3(shift, 0.0f, -shift), Quat::Identity(), Vec3::One()));
+	}
+	const Mat4 root = skeleton.restPose[0].ToMatrix();
+	const Mat4 middle = root * skeleton.restPose[1].ToMatrix();
+	const Mat4 tip = middle * skeleton.restPose[2].ToMatrix();
+	const Mat4 matrices[3] = {tip * skin.inverseBind[0], root * skin.inverseBind[1], middle * skin.inverseBind[2]};
+
+	const AABB rest = GraphicsInternal::SkinBounds::Rest(mesh, &skin, &skeleton);
+	const Vector<MeshVertex> skinned = ReferenceDeform(mesh, matrices, {});
+	AABB drawn = AABB::Empty();
+	for (size_t v = 0; v < skinned.size(); ++v) {
+		EXPECT_TRUE(rest.Contains(skinned[v].position)) << v;
+		drawn.Encapsulate(skinned[v].position);
+	}
+	EXPECT_LT(rest.Size().Length(), drawn.Size().Length() * 1.5f);
+	EXPECT_GT(drawn.Size().Length(), mesh.bounds.Size().Length() + 5.0f);
+}
+
+TEST(SkinningKernelTest, RestBoundsApplyInverseBindScale) {
+	MeshAsset mesh;
+	const Vec3 positions[] = {Vec3(-50.0f, 0.0f, 0.0f), Vec3(50.0f, 180.0f, 0.0f), Vec3(0.0f, 90.0f, 40.0f)};
+	AddVertices(mesh, positions);
+	for (size_t v = 0; v < mesh.vertices.size(); ++v) {
+		AddInfluence(mesh, v, 0, 1.0f);
+	}
+	GraphicsInternal::MeshDeform::Build(mesh, nullptr);
+	SkeletonAsset skeleton;
+	skeleton.parents = {-1};
+	skeleton.restPose = {{Vec3(0.0f, 1.0f, 0.0f), Quat::Identity(), Vec3::One()}};
+	SkinAsset skin;
+	skin.jointToBone = {0};
+	skin.inverseBind = {Mat4::TRS(Vec3(0.0f, -1.0f, 0.0f), Quat::Identity(), Vec3(0.01f, 0.01f, 0.01f))};
+
+	const AABB rest = GraphicsInternal::SkinBounds::Rest(mesh, &skin, &skeleton);
+	EXPECT_TRUE(Vec3::Approximately(rest.min, Vec3(-0.5f, 0.0f, 0.0f))) << rest.min.x << " " << rest.min.y;
+	EXPECT_TRUE(Vec3::Approximately(rest.max, Vec3(0.5f, 1.8f, 0.4f))) << rest.max.x << " " << rest.max.y;
+}
+
+TEST(SkinningKernelTest, RestBoundsIgnoreNegativeWeight) {
+	MeshAsset mesh;
+	const Vec3 positions[] = {Vec3(0.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f)};
+	AddVertices(mesh, positions);
+	AddInfluence(mesh, 0, 0, 1.0f);
+	AddInfluence(mesh, 1, 0, 1.5f);
+	AddInfluence(mesh, 1, 1, -0.5f);
+	mesh.bounds = AABB(Vec3(0.0f, 0.0f, 0.0f), Vec3(1.0f, 0.0f, 0.0f));
+	SkeletonAsset* skeleton = MakeTwoBoneSkeleton();
+	SkinAsset* skin = MakeTwoBoneSkin();
+	skin->inverseBind[0] = Mat4::TRS(Vec3(0.0f, 0.0f, 0.0f), Quat::Identity(), Vec3(3.0f, 3.0f, 3.0f));
+	EXPECT_FLOAT_EQ(GraphicsInternal::SkinBounds::Rest(mesh, skin, skeleton).max.x, 1.0f);
+
+	GraphicsInternal::MeshDeform::Build(mesh, nullptr);
+	EXPECT_FLOAT_EQ(GraphicsInternal::SkinBounds::Rest(mesh, skin, skeleton).max.x, 3.0f);
+	EXPECT_FLOAT_EQ(GraphicsInternal::SkinBounds::Rest(mesh, nullptr, skeleton).max.x, 1.0f);
+	EXPECT_FLOAT_EQ(GraphicsInternal::SkinBounds::Rest(mesh, skin, nullptr).max.x, 1.0f);
+	Delete(skin);
+	Delete(skeleton);
+}
+
 TEST_F(SkinningFixture, SkinnedDrawFollowsSkeletonNotObject) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no Vulkan device available";
@@ -930,6 +1005,129 @@ TEST_F(SkinningFixture, SkinnedDrawFollowsSkeletonNotObject) {
 	RenderSystem::DestroyViewTarget(target);
 	SceneSystem::UnloadScene(scene);
 	SceneSystem::EndFrame();
+}
+
+TEST_F(SkinningFixture, LODGroupMeasuresDrawnSkin) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	Asset* cubeAsset = AssetDatabase::LoadAsset(Path("engine://Meshes/Cube.primitive"));
+	Asset* material = AssetDatabase::LoadAsset(Path("engine://Materials/Default.mat"));
+	ASSERT_NE(cubeAsset, nullptr);
+	ASSERT_NE(material, nullptr);
+	const MeshAsset& cube = *static_cast<MeshAsset*>(cubeAsset);
+
+	struct Rig {
+		const char* name;
+		f32 vertexScale;
+		f32 inverseBindScale;
+		f32 boneScale;
+		f32 objectScale;
+		bool skeleton = true;
+		f32 drawnSize = 1.0f;
+	};
+	const Rig rigs[] = {
+		{"mesh in skeleton space", 1.0f, 1.0f, 1.0f, 1.0f},
+		{"tiny mesh object", 1.0f, 1.0f, 1.0f, 0.001f},
+		{"huge mesh object", 1.0f, 1.0f, 1.0f, 100.0f},
+		{"mesh in cm", 100.0f, 0.01f, 1.0f, 0.01f},
+		{"skeleton in cm", 100.0f, 1.0f, 0.01f, 1.0f},
+		{"no skeleton", 1.0f, 1.0f, 1.0f, 2.0f, false, 2.0f},
+	};
+	Handle<Scene> scene = SceneSystem::CreateScene("Levels");
+	ViewTargetId target = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(target, INVALID_VIEW_TARGET);
+	const auto drawsAt = [&](f32 distance) {
+		ViewDesc desc = SkinnedView();
+		desc.view = Mat4::LookAt(Vec3(0.0f, 0.0f, -distance), Vec3(0.0f, 0.0f, 0.0f));
+		desc.projection = Mat4::PerspectiveReverseZ(60.0f, 1.0f, 0.1f, 1000.0f);
+		desc.cameraPosition = Vec3(0.0f, 0.0f, -distance);
+		RenderSystem::SubmitView(target, desc);
+		RenderSystem::RenderAll();
+		return RenderSystem::GetStats().drawCalls;
+	};
+	const u32 nothing = drawsAt(5.0f);
+	bool shaded = false;
+
+	for (const Rig& rig : rigs) {
+		SCOPED_TRACE(rig.name);
+		MeshAsset* mesh = New<MeshAsset>(MemTag::Asset);
+		mesh->vertices = cube.vertices;
+		mesh->indices = cube.indices;
+		mesh->submeshes = cube.submeshes;
+		mesh->bounds = AABB(cube.bounds.min * rig.vertexScale, cube.bounds.max * rig.vertexScale);
+		for (MeshVertex& vertex : mesh->vertices) {
+			vertex.position *= rig.vertexScale;
+		}
+		mesh->skinInfluences.resize(rig.skeleton ? mesh->vertices.size() : 0);
+		for (MeshSkinInfluence& influence : mesh->skinInfluences) {
+			influence.weights[0] = 1.0f;
+		}
+		mesh->NotifyLoaded();
+		SkeletonAsset* bones = New<SkeletonAsset>(MemTag::Asset);
+		bones->parents.push_back(-1);
+		bones->restPose.push_back({Vec3{}, Quat::Identity(), Vec3(rig.boneScale, rig.boneScale, rig.boneScale)});
+		SkinAsset* skin = New<SkinAsset>(MemTag::Asset);
+		skin->jointToBone.push_back(0);
+		skin->inverseBind.push_back(Mat4::TRS(Vec3{}, Quat::Identity(), Vec3(rig.inverseBindScale, rig.inverseBindScale, rig.inverseBindScale)));
+
+		Handle<SceneObject> character = SceneSystem::CreateObject("Character", scene);
+		Handle<Skeleton> skeleton = character->AddComponent<Skeleton>();
+		skeleton->SetSkeleton(Handle<SkeletonAsset>(bones));
+		Handle<SceneObject> body = SceneSystem::CreateObject("Body", scene, character);
+		body->SetLocalScale(Vec3(rig.objectScale, rig.objectScale, rig.objectScale));
+		Handle<SkinnedMeshRenderer> renderer = body->AddComponent<SkinnedMeshRenderer>();
+		renderer->SetMesh(Handle<MeshAsset>(mesh));
+		renderer->SetMaterial(0, Handle<MaterialAsset>(static_cast<MaterialAsset*>(material)));
+		if (rig.skeleton) {
+			renderer->SetSkin(Handle<SkinAsset>(skin));
+			renderer->SetSkeleton(skeleton);
+		}
+		SceneSystem::EndFrame();
+		const u32 drawn = drawsAt(5.0f);
+		shaded = shaded || drawn > nothing;
+		if (shaded) {
+			EXPECT_GT(drawn, nothing);
+			const f32 reach = 0.5f * std::sqrt(3.0f) * rig.drawnSize / 0.1f;
+			Handle<SceneObject> spare = SceneSystem::CreateObject("Spare", scene, character);
+			spare->SetLocalScale(Vec3(50.0f, 50.0f, 50.0f));
+			Handle<MeshRenderer> disabled = spare->AddComponent<MeshRenderer>();
+			disabled->SetMesh(Handle<MeshAsset>(static_cast<MeshAsset*>(cubeAsset)));
+			disabled->SetEnabled(false);
+			Handle<LODGroup> group = character->AddComponent<LODGroup>();
+			LODLevel& level = group->AddLevel(0.1f);
+			level.objects.push_back(body);
+			level.objects.push_back(spare);
+			SceneSystem::EndFrame();
+			EXPECT_EQ(drawsAt(reach * 0.97f), drawn);
+			EXPECT_EQ(drawsAt(reach * 1.03f), nothing);
+
+			skeleton->SetBoneLocalPose(0, {Vec3{}, Quat::Identity(), Vec3(rig.boneScale, rig.boneScale, rig.boneScale) * 4.0f});
+			renderer->SetEnabled(false);
+			SceneSystem::EndFrame();
+			EXPECT_EQ(drawsAt(reach * 0.97f), nothing);
+			renderer->SetEnabled(true);
+			SceneSystem::EndFrame();
+			EXPECT_EQ(drawsAt(reach * 0.97f), drawn);
+			EXPECT_EQ(drawsAt(reach * 1.03f), nothing);
+		}
+
+		SceneSystem::Destroy(character);
+		SceneSystem::EndFrame();
+		mesh->NotifyUnloaded();
+		Delete(mesh);
+		Delete(skin);
+		Delete(bones);
+	}
+
+	RenderSystem::DestroyViewTarget(target);
+	SceneSystem::UnloadScene(scene);
+	SceneSystem::EndFrame();
+	AssetDatabase::UnloadAsset(material);
+	AssetDatabase::UnloadAsset(cubeAsset);
+	if (!shaded) {
+		GTEST_SKIP() << "Default.mat drew nothing (no shader compiler?)";
+	}
 }
 
 namespace {

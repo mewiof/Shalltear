@@ -2,11 +2,34 @@
 
 #include "Shalltear/Core/Graphics/RHICommandList.h"
 #include "Shalltear/Core/Graphics/RHIDevice.h"
+#include "Shalltear/Core/Graphics/Skeleton.h"
+#include "Shalltear/Core/Graphics/SkinnedMeshRenderer.h"
+#include "Shalltear/Core/Scene/SceneObject.h"
 
 #include <algorithm>
 #include <cstring>
 
 namespace Shalltear::GraphicsInternal {
+
+	const SceneObject* PlacementOf(const SkinnedMeshRenderer& renderer) {
+		const Skeleton* skeleton = renderer.GetSkeleton().Get();
+		const SceneObject* rig = skeleton ? skeleton->GetOwner().Get() : nullptr;
+		return rig ? rig : renderer.GetOwner().Get();
+	}
+
+	AABB RestBounds(const SkinnedMeshRenderer& renderer) {
+		const MeshAsset* mesh = renderer.GetMesh().Get();
+		const Skeleton* skeleton = renderer.GetSkeleton().Get();
+		return mesh ? SkinBounds::Rest(*mesh, renderer.GetSkin().Get(), skeleton ? skeleton->GetSkeleton().Get() : nullptr) : AABB::Empty();
+	}
+
+	void ComposeModelPose(const SkeletonAsset& skeleton, std::span<const BoneTransform> localPose, std::span<Mat4> out) {
+		for (size_t b = 0; b < out.size(); ++b) {
+			const Mat4 local = b < localPose.size() ? localPose[b].ToMatrix() : Mat4::Identity();
+			const i16 parent = b < skeleton.parents.size() ? skeleton.parents[b] : static_cast<i16>(-1);
+			out[b] = (parent >= 0 && static_cast<size_t>(parent) < b) ? out[static_cast<size_t>(parent)] * local : local;
+		}
+	}
 
 	void BuildSkinMatrices(const SkinAsset& skin, std::span<const Mat4> modelPose, Mat4* out, u32 outCount) {
 		const u32 jointCount = skin.GetJointCount();
@@ -297,8 +320,13 @@ namespace Shalltear::GraphicsInternal {
 
 	AABB SkinBounds::Pose(const MeshAsset& mesh, std::span<const Mat4> skinMatrices, std::span<const f32> weights) {
 		const MeshDeform* deform = MeshDeform::Of(mesh);
-		if (!deform || !deform->bounds.convex) {
-			return AABB::Empty();
+		return deform && deform->bounds.convex ? Fit(mesh, skinMatrices, weights) : AABB::Empty();
+	}
+
+	AABB SkinBounds::Fit(const MeshAsset& mesh, std::span<const Mat4> skinMatrices, std::span<const f32> weights) {
+		const MeshDeform* deform = MeshDeform::Of(mesh);
+		if (!deform) {
+			return mesh.bounds;
 		}
 		const SkinBounds& bounds = deform->bounds;
 
@@ -340,6 +368,21 @@ namespace Shalltear::GraphicsInternal {
 			place(bounds.joints[j], j < skinMatrices.size() ? &skinMatrices[j] : nullptr);
 		}
 		return posed;
+	}
+
+	AABB SkinBounds::Rest(const MeshAsset& mesh, const SkinAsset* skin, const SkeletonAsset* skeleton) {
+		if (mesh.skinInfluences.empty() || !skin || !skeleton || skeleton->GetBoneCount() == 0) {
+			return mesh.bounds;
+		}
+		const u32 boneCount = skeleton->GetBoneCount();
+		const u32 jointCount = skin->GetJointCount();
+		Vector<Mat4> matrices{GetMemoryResource(MemTag::Graphics)};
+		matrices.resize(boneCount + jointCount);
+		const std::span<Mat4> pose(matrices.data(), boneCount);
+		const std::span<Mat4> skinMatrices(matrices.data() + boneCount, jointCount);
+		ComposeModelPose(*skeleton, skeleton->restPose, pose);
+		BuildSkinMatrices(*skin, pose, skinMatrices.data(), jointCount);
+		return Fit(mesh, skinMatrices, {});
 	}
 
 	void SkinDeformer::Begin(RHI::Device& device, u64 maxVertices) {

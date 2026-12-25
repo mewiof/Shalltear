@@ -4,6 +4,7 @@
 #include "Shalltear/Core/CoreAPI.h"
 #include "Shalltear/Core/Graphics/MeshAsset.h"
 #include "Shalltear/Core/Graphics/RHITypes.h"
+#include "Shalltear/Core/Graphics/SkeletonAsset.h"
 #include "Shalltear/Core/Graphics/SkinAsset.h"
 #include "Shalltear/Core/Math/Geometry.h"
 #include "Shalltear/Core/Math/Matrix.h"
@@ -11,6 +12,11 @@
 #include "Shalltear/Core/Types.h"
 
 #include <span>
+
+namespace Shalltear {
+	class SceneObject;
+	class SkinnedMeshRenderer;
+} // namespace Shalltear
 
 namespace Shalltear::RHI {
 	class CommandList;
@@ -58,6 +64,10 @@ namespace Shalltear::GraphicsInternal {
 		bool convex = true;
 
 		SHALLTEAR_CORE_API static AABB Pose(const MeshAsset& mesh, std::span<const Mat4> skinMatrices, std::span<const f32> weights);
+		// negative weights ignored, cull with Pose
+		static AABB Fit(const MeshAsset& mesh, std::span<const Mat4> skinMatrices, std::span<const f32> weights);
+		// mesh.bounds is bullshit for FBX rigs in cm (100x off)
+		SHALLTEAR_CORE_API static AABB Rest(const MeshAsset& mesh, const SkinAsset* skin, const SkeletonAsset* skeleton);
 	};
 
 	struct MeshDeform {
@@ -99,7 +109,13 @@ namespace Shalltear::GraphicsInternal {
 		u64 _used = 0;
 	};
 
+	void ComposeModelPose(const SkeletonAsset& skeleton, std::span<const BoneTransform> localPose, std::span<Mat4> out);
+
 	SHALLTEAR_CORE_API void BuildSkinMatrices(const SkinAsset& skin, std::span<const Mat4> modelPose, Mat4* out, u32 outCount);
+
+	const SceneObject* PlacementOf(const SkinnedMeshRenderer& renderer);
+
+	AABB RestBounds(const SkinnedMeshRenderer& renderer);
 
 	SHALLTEAR_CORE_API bool HasActiveBlendShapes(const MeshAsset& mesh, std::span<const f32> weights);
 

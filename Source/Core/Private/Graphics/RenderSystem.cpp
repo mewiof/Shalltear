@@ -3205,12 +3205,10 @@ namespace Shalltear {
 					continue;
 				}
 
-				Skeleton* skeleton = renderer->GetSkeleton().Get();
-				SceneObject* skeletonOwner = skeleton ? skeleton->GetOwner().Get() : nullptr;
 				const RenderState::SkinnedOutput* skinned = i < skinnedOutputs.size() && skinnedOutputs[i].vertexAddress ? &skinnedOutputs[i] : nullptr;
 				walked.vertexAddress = skinned ? skinned->vertexAddress : walked.mesh->vertexBufferAddress;
 				walked.bounds = skinned ? &skinned->bounds : &walked.mesh->bounds;
-				walked.world = skeletonOwner ? &skeletonOwner->GetWorldMatrix() : &owner->GetWorldMatrix();
+				walked.world = &GraphicsInternal::PlacementOf(*renderer)->GetWorldMatrix();
 				walked.object = renderer->GetOwner();
 				walked.receiveShadows = renderer->GetReceiveShadows();
 				walked.deformed = skinned != nullptr;
@@ -3749,9 +3747,9 @@ namespace Shalltear {
 					if (!object) {
 						continue;
 					}
-					auto join = [&](const Component* renderer, const MeshAsset* mesh, bool isProcedural = false) {
+					auto join = [&](const Component* renderer, bool isProcedural = false) {
 						if (!renderer) {
-							return;
+							return false;
 						}
 						RenderState::LODMember& member = state.lodMembers[renderer->GetInstanceId()];
 						if (member.group != index || member.levels == 0) {
@@ -3760,26 +3758,29 @@ namespace Shalltear {
 							record.renderers.push_back(renderer->GetInstanceId());
 						}
 						member.levels |= 1ull << level;
-						if (mesh && mesh->bounds.IsValid() && renderer->IsEffectivelyEnabled()) {
-							bounds.Encapsulate(mesh->bounds.Transformed(toLocal * object->GetWorldMatrix()));
+						return renderer->IsEffectivelyEnabled();
+					};
+					auto include = [&](const AABB& local, const SceneObject& space) __attribute__((noinline)) {
+						if (local.IsValid()) {
+							bounds.Encapsulate(local.Transformed(toLocal * space.GetWorldMatrix()));
 						}
 					};
 					const MeshRenderer* renderer = object->GetComponent<MeshRenderer>().Get();
-					join(renderer, renderer ? renderer->GetMesh().Get() : nullptr);
+					if (const MeshAsset* mesh = join(renderer) ? renderer->GetMesh().Get() : nullptr) {
+						include(mesh->bounds, *object);
+					}
 					const SkinnedMeshRenderer* skinned = object->GetComponent<SkinnedMeshRenderer>().Get();
-					join(skinned, skinned ? skinned->GetMesh().Get() : nullptr);
+					if (join(skinned)) {
+						include(GraphicsInternal::RestBounds(*skinned), *GraphicsInternal::PlacementOf(*skinned));
+					}
 					const InstancedMeshRenderer* instanced = object->GetComponent<InstancedMeshRenderer>().Get();
-					join(instanced, nullptr);
-					if (instanced && instanced->IsEffectivelyEnabled()) {
-						const AABB local = instanced->GetBounds();
-						if (local.IsValid()) {
-							bounds.Encapsulate(local.Transformed(toLocal * object->GetWorldMatrix()));
-						}
+					if (join(instanced)) {
+						include(instanced->GetBounds(), *object);
 					}
 					procedural.clear();
 					object->GetComponents(procedural);
 					for (const Handle<ProceduralRenderer>& item : procedural) {
-						join(item.Get(), nullptr, true);
+						join(item.Get(), true);
 					}
 				}
 			}
@@ -5524,9 +5525,7 @@ namespace Shalltear {
 					if (!local.IsValid()) {
 						continue;
 					}
-					const Skeleton* skeleton = renderer->GetSkeleton().Get();
-					const SceneObject* skeletonOwner = skeleton ? skeleton->GetOwner().Get() : nullptr;
-					bounds.Encapsulate(local.Transformed(skeletonOwner ? skeletonOwner->GetWorldMatrix() : object->GetWorldMatrix()));
+					bounds.Encapsulate(local.Transformed(GraphicsInternal::PlacementOf(*renderer)->GetWorldMatrix()));
 					state.objectShadowMemberIds.push_back(renderer->GetInstanceId());
 				}
 				for (u32 child = 0; child < object->GetChildCount(); ++child) {

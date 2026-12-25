@@ -2,6 +2,8 @@
 
 #include "Shalltear/Core/Scene/SceneObject.h"
 
+#include "Graphics/Skinning.h"
+
 namespace Shalltear {
 
 	Skeleton::~Skeleton() = default;
@@ -65,12 +67,7 @@ namespace Shalltear {
 		}
 
 		const size_t boneCount = _modelPose.size();
-		for (size_t b = 0; b < boneCount; ++b) {
-			const Mat4 local = _localPose[b].ToMatrix();
-			const i16 parent = b < asset->parents.size() ? asset->parents[b] : static_cast<i16>(-1);
-			_modelPose[b] = (parent >= 0 && static_cast<size_t>(parent) < b) ? _modelPose[static_cast<size_t>(parent)] * local
-																			 : local;
-		}
+		GraphicsInternal::ComposeModelPose(*asset, _localPose, _modelPose);
 
 		for (size_t k = 0; k < _exposedBones.size() && k < _exposedObjects.size(); ++k) {
 			const i16 bone = _exposedBones[k];

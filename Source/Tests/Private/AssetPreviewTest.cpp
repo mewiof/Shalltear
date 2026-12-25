@@ -1068,6 +1068,48 @@ TEST_F(M5GoldenTest, PrefabPreviewShowsModelHangingOffPivot) {
 	AssetDatabase::UnloadAsset(cube);
 }
 
+TEST_F(M5GoldenTest, SkinnedModelPreviewShowsModel) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	const std::filesystem::path fixtures = PreviewRepoDir("Source/Tests/Fixtures/Graphics");
+	ASSERT_FALSE(fixtures.empty());
+	std::filesystem::copy_file(fixtures / "Fox.glb", _root / "Fox.glb");
+	Asset* model = AssetDatabase::LoadAsset(Path("project://Fox.glb"));
+	ASSERT_NE(model, nullptr);
+
+	Handle<Scene> stage = SceneSystem::CreateIsolatedScene("GoldenStage");
+	ViewTargetId target = RenderSystem::CreateViewTarget({128, 128});
+	AssetPreviewRequest request;
+	request.guid = model->assetId;
+	request.asset = model;
+	request.stage = stage;
+	request.target = target;
+	request.targetSize = RenderSystem::GetViewTargetSize(target);
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(RenderOnce(request, pixels, size));
+
+	const PreviewTexel corner = PreviewTexelAt(pixels, size, 1, 1);
+	u32 covered = 0;
+	u32 cut = 0;
+	for (i32 y = 0; y < size.y; ++y) {
+		for (i32 x = 0; x < size.x; ++x) {
+			if (PreviewTexelAt(pixels, size, x, y).r > corner.r + 30u) {
+				++covered;
+				cut += x == 0 || y == 0 || x == size.x - 1 || y == size.y - 1 ? 1u : 0u;
+			}
+		}
+	}
+	EXPECT_GT(covered, 250u);
+	EXPECT_EQ(cut, 0u);
+
+	RenderSystem::DestroyViewTarget(target);
+	SceneSystem::UnloadScene(stage);
+	SceneSystem::EndFrame();
+	AssetDatabase::UnloadAsset(model);
+}
+
 TEST_F(M5GoldenTest, UndrawablePrefabDeclines) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no Vulkan device available";

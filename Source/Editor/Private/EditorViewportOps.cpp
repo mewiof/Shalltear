@@ -1,8 +1,10 @@
 #include "Shalltear/Editor/EditorViewportOps.h"
 
 #include "Shalltear/Core/Graphics/Camera.h"
+#include "Shalltear/Core/Graphics/InstancedMeshRenderer.h"
 #include "Shalltear/Core/Graphics/MeshAsset.h"
 #include "Shalltear/Core/Graphics/MeshRenderer.h"
+#include "Shalltear/Core/Graphics/SkinnedMeshRenderer.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Reflection.h"
 #include "Shalltear/Core/Scene/Component.h"
@@ -569,14 +571,23 @@ namespace Shalltear::EditorViewportOps {
 		if (!resolved) {
 			return AABB::Empty();
 		}
-		if (MeshRenderer* renderer = resolved->GetComponent<MeshRenderer>().Get()) {
-			if (MeshAsset* mesh = renderer->GetMesh().Get()) {
-				if (mesh->bounds.IsValid()) {
-					return mesh->bounds.Transformed(resolved->GetWorldMatrix());
-				}
+		AABB bounds = AABB::Empty();
+		const auto include = [&](const AABB& local) {
+			if (local.IsValid()) {
+				bounds.Encapsulate(local.Transformed(resolved->GetWorldMatrix()));
 			}
+		};
+		const MeshRenderer* renderer = resolved->GetComponent<MeshRenderer>().Get();
+		if (const MeshAsset* mesh = renderer ? renderer->GetMesh().Get() : nullptr) {
+			include(mesh->bounds);
 		}
-		return AABB::FromCenterExtents(resolved->GetWorldPosition(), Vec3(0.5f, 0.5f, 0.5f));
+		if (const InstancedMeshRenderer* instanced = resolved->GetComponent<InstancedMeshRenderer>().Get()) {
+			include(instanced->GetBounds());
+		}
+		if (const SkinnedMeshRenderer* skinned = resolved->GetComponent<SkinnedMeshRenderer>().Get()) {
+			bounds.Encapsulate(skinned->GetWorldBounds());
+		}
+		return bounds.IsValid() ? bounds : AABB::FromCenterExtents(resolved->GetWorldPosition(), Vec3(0.5f, 0.5f, 0.5f));
 	}
 
 	AABB GetGraphWorldBounds(Handle<SceneObject> root) {
@@ -585,7 +596,8 @@ namespace Shalltear::EditorViewportOps {
 		if (!resolved) {
 			return bounds;
 		}
-		if (resolved->GetComponent<MeshRenderer>().IsValid()) {
+		if (resolved->GetComponent<MeshRenderer>().IsValid() || resolved->GetComponent<SkinnedMeshRenderer>().IsValid() ||
+			resolved->GetComponent<InstancedMeshRenderer>().IsValid()) {
 			bounds.Encapsulate(GetObjectWorldBounds(root));
 		}
 		for (u32 i = 0; i < resolved->GetChildCount(); ++i) {

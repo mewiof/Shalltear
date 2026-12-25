@@ -4,7 +4,9 @@
 
 #include "Shalltear/Core/Asset.h"
 #include "Shalltear/Core/Graphics.h"
+#include "Shalltear/Core/Graphics/InstancedMeshRenderer.h"
 #include "Shalltear/Core/Graphics/PrimitiveMesh.h"
+#include "Shalltear/Core/Graphics/SkinnedMeshRenderer.h"
 #include "Shalltear/Core/Scene.h"
 
 #include "Shalltear/Editor/EditorGizmoOps.h"
@@ -543,6 +545,38 @@ TEST_F(ViewportOpsFixture, BoundsFollowTransform) {
 	EXPECT_NEAR(emptyBounds.Center().y, 7.0f, 1e-4f);
 
 	EXPECT_FALSE(Ops::GetObjectWorldBounds({}).IsValid());
+}
+
+TEST_F(ViewportOpsFixture, ObjectBoundsCoverEachRendererKind) {
+	Handle<SceneObject> plank = MakeBox("Plank", Vec3(0.0f, 0.0f, 7.0f));
+	plank->SetLocalScale(Vec3(6.0f, 1.0f, 1.0f));
+	EXPECT_NEAR(Ops::GetObjectWorldBounds(plank).Size().x, 6.0f, 1e-3f);
+
+	Handle<SceneObject> character = SceneSystem::CreateObject("Character", _scene);
+	character->SetLocalPosition(Vec3(3.0f, 0.0f, 0.0f));
+	Handle<Skeleton> skeleton = character->AddComponent<Skeleton>();
+	Handle<SceneObject> body = SceneSystem::CreateObject("Body", _scene, character);
+	body->SetLocalScale(Vec3(0.001f, 0.001f, 0.001f));
+	EXPECT_FALSE(Ops::GetGraphWorldBounds(character).IsValid());
+	Handle<SkinnedMeshRenderer> skinned = body->AddComponent<SkinnedMeshRenderer>();
+	EXPECT_NEAR(Ops::GetObjectWorldBounds(body).Size().x, 1.0f, 1e-4f);
+
+	skinned->SetMesh(_sphere);
+	skinned->SetSkeleton(skeleton);
+	const Vec3 size = _sphere->bounds.Size();
+	character->SetLocalScale(Vec3(4.0f, 4.0f, 4.0f));
+	EXPECT_NEAR(Ops::GetObjectWorldBounds(body).Size().y, size.y * 4.0f, 1e-3f);
+	EXPECT_NEAR(Ops::GetObjectWorldBounds(body).Center().x, 3.0f, 1e-3f);
+	EXPECT_NEAR(Ops::GetGraphWorldBounds(character).Size().y, size.y * 4.0f, 1e-3f);
+
+	Handle<SceneObject> rocks = SceneSystem::CreateObject("Rocks", _scene);
+	rocks->SetLocalPosition(Vec3(0.0f, 5.0f, 0.0f));
+	Handle<InstancedMeshRenderer> instanced = rocks->AddComponent<InstancedMeshRenderer>();
+	instanced->SetMesh(_mesh);
+	instanced->AddInstance(MeshInstance{Vec3(-10.0f, 0.0f, 0.0f)});
+	instanced->AddInstance(MeshInstance{Vec3(10.0f, 0.0f, 0.0f)});
+	EXPECT_NEAR(Ops::GetObjectWorldBounds(rocks).Size().x, 21.0f, 1e-3f);
+	EXPECT_NEAR(Ops::GetGraphWorldBounds(rocks).Center().y, 5.0f, 1e-3f);
 }
 
 TEST_F(ViewportOpsFixture, SelectionBoundsUnionAndResolveComponents) {

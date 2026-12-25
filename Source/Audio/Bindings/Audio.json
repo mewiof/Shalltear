@@ -38,12 +38,28 @@
 			"doc": "Now on the audio clock."
 		},
 		{
+			"id": "GetHeardTime",
+			"cpp": "::Shalltear::Audio::GetHeardTime()",
+			"returns": "AudioTime",
+			"params": [],
+			"csharp": { "member": "HeardTime", "kind": "getter" },
+			"doc": "Time of the sound heard now (same as Time without an output device)."
+		},
+		{
 			"id": "GetOutputSampleRate",
 			"cpp": "::Shalltear::Audio::GetOutputSampleRate()",
 			"returns": "u32",
 			"params": [],
 			"csharp": { "member": "OutputSampleRate", "kind": "getter" },
 			"doc": "Sample rate of the output in Hz."
+		},
+		{
+			"id": "GetOutputLatency",
+			"cpp": "::Shalltear::Audio::GetOutputLatency()",
+			"returns": "f32",
+			"params": [],
+			"csharp": { "member": "OutputLatency", "kind": "getter" },
+			"doc": "Seconds from HeardTime to Time (0 without an output device)."
 		},
 		{
 			"id": "GetGlobalVolume",

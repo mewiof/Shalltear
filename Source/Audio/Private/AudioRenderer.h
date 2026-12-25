@@ -22,6 +22,7 @@ namespace Shalltear {
 			u64 frames = 0;
 			u64 time = 0;
 			u64 ticks = 0;
+			u64 heardTicks = 0;
 			bool running = false;
 		};
 
@@ -115,6 +116,9 @@ namespace Shalltear {
 			AudioRing<AudioEvent>& GetEvents() { return _events; }
 
 			void PostPlacement(u32 slot, const AudioVoicePlacement& placement);
+
+			// when next Render's 1st frame is heard
+			void SetHeardTicks(u64 ticks) [[clang::nonblocking]];
 
 			void Render(f32* interleaved, u32 frameCount) [[clang::nonblocking]];
 
@@ -214,6 +218,8 @@ namespace Shalltear {
 			u64 _lastCallbackTicks = 0;
 			u64 _primingFrames = 0;
 			u64 _framesDelivered = 0;
+			u64 _heardFrame = 0;
+			u64 _heardTicks = 0;
 
 			AudioRenderCounters _counters;
 
@@ -226,6 +232,7 @@ namespace Shalltear {
 			std::atomic<u64> _clockFrames{0};
 			std::atomic<u64> _clockTime{0};
 			std::atomic<u64> _clockTicks{0};
+			std::atomic<u64> _clockHeardTicks{0};
 			std::atomic<bool> _clockRunning{false};
 		};
 

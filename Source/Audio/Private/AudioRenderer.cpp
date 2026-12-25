@@ -289,6 +289,7 @@ namespace Shalltear {
 			_lastCallbackTicks = 0;
 			_primingFrames = primingFrames;
 			_framesDelivered = 0;
+			_heardTicks = 0;
 
 			const f64 blockSeconds = static_cast<f64>(BLOCK_FRAMES) / static_cast<f64>(sampleRate);
 			_meterAverage = static_cast<f32>(1.0 - std::exp(-blockSeconds / 0.3));
@@ -344,6 +345,7 @@ namespace Shalltear {
 				stamp.frames = _clockFrames.load(std::memory_order_relaxed);
 				stamp.time = _clockTime.load(std::memory_order_relaxed);
 				stamp.ticks = _clockTicks.load(std::memory_order_relaxed);
+				stamp.heardTicks = _clockHeardTicks.load(std::memory_order_relaxed);
 				stamp.running = _clockRunning.load(std::memory_order_relaxed);
 				std::atomic_thread_fence(std::memory_order_acquire);
 				if (_clockSequence.load(std::memory_order_relaxed) == before) {
@@ -411,6 +413,11 @@ namespace Shalltear {
 			}
 			Free(saved);
 			Free(savedPositions);
+		}
+
+		void AudioRenderer::SetHeardTicks(u64 ticks) {
+			_heardFrame = _mixerFrames - (BLOCK_FRAMES - _cursor);
+			_heardTicks = ticks;
 		}
 
 		void AudioRenderer::Render(f32* interleaved, u32 frameCount) {
@@ -1309,12 +1316,14 @@ namespace Shalltear {
 		}
 
 		void AudioRenderer::PublishClock(u64 ticks) {
+			const u64 heardTicks = _heardTicks != 0 ? _heardTicks + (_mixerFrames - _heardFrame) * _ticksPerSecond / _sampleRate : 0;
 			const u32 sequence = _clockSequence.load(std::memory_order_relaxed);
 			_clockSequence.store(sequence + 1, std::memory_order_relaxed);
 			std::atomic_thread_fence(std::memory_order_release);
 			_clockFrames.store(_mixerFrames, std::memory_order_relaxed);
 			_clockTime.store(_mixerFrames - _stoppedFrames, std::memory_order_relaxed);
 			_clockTicks.store(ticks, std::memory_order_relaxed);
+			_clockHeardTicks.store(heardTicks, std::memory_order_relaxed);
 			_clockRunning.store(_gameplayRunning, std::memory_order_relaxed);
 			_clockSequence.store(sequence + 2, std::memory_order_release);
 		}

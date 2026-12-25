@@ -223,9 +223,9 @@ namespace Shalltear::AudioEditor {
 							 counts.streamUnderruns, counts.overruns, counts.streamFailures, counts.decoderShortfalls, counts.lateStarts,
 							 counts.droppedEvents));
 			Line(context, lines, size, dim,
-				 std::format("Clock: {:.3f} s   device {:.3f} s   {} Hz, {} frames a period   restarts {}, stops {}, reroutes {}, interruptions {}",
-							 summary.time, summary.deviceTime, summary.sampleRate, summary.periodFrames, counts.restarts, counts.stops, counts.reroutes,
-							 counts.interruptions));
+				 std::format("Clock: {:.3f} s   device {:.3f} s   latency {:.1f} ms   {} Hz, {} frames a period   restarts {}, stops {}, reroutes {}, interruptions {}",
+							 summary.time, summary.deviceTime, summary.outputLatencyMs, summary.sampleRate, summary.periodFrames, counts.restarts, counts.stops,
+							 counts.reroutes, counts.interruptions));
 
 			Ops::CollectVoices(state.voices);
 			u32 have = 0;

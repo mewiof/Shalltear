@@ -40,6 +40,12 @@ namespace Shalltear {
 			std::atomic<bool> silent{false};
 			std::atomic<RenderGate> gate{RenderGate::Idle};
 
+			DevicePlatform::OutputClock* clock = nullptr;
+			u64 ticksPerSecond = 0;
+			u32 stream = 0;
+			u64 streamFrames = 0;
+			u64 nextClockRead = 0;
+
 			std::atomic<u32> started{0};
 			std::atomic<u32> stopped{0};
 			std::atomic<u32> rerouted{0};
@@ -51,6 +57,7 @@ namespace Shalltear {
 		namespace {
 
 			constexpr f64 IDLE_MIN_SECONDS = 0.1;
+			constexpr u32 CLOCK_READS_PER_SECOND = 4;
 
 			void OnLog(void* user, ma_uint32 level, const char* message) {
 				auto* backend = static_cast<AudioDeviceBackend*>(user);
@@ -85,8 +92,40 @@ namespace Shalltear {
 				}
 			}
 
+			bool ReadHeardTicks(const AudioDeviceBackend& backend, const ma_device& device, u64 streamFrames, u64& outTicks) [[clang::nonblocking]] {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wfunction-effects"
+				return DevicePlatform::ReadHeardTicks(device, backend.clock, streamFrames, outTicks);
+#pragma clang diagnostic pop
+			}
+
+			bool FollowClock(AudioDeviceBackend& backend, const ma_device& device, u32 frameCount, u64& outTicks) [[clang::nonblocking]] {
+				// no start event after AAudio reroute, PulseAudio's 1st buffer written before it
+				const u32 stream = backend.started.load(std::memory_order_acquire) + backend.stopped.load(std::memory_order_acquire) +
+								   backend.rerouted.load(std::memory_order_acquire);
+				if (stream != backend.stream) {
+					backend.stream = stream;
+					backend.streamFrames = 0;
+					backend.nextClockRead = 0;
+				}
+				const u64 streamFrames = backend.streamFrames;
+				backend.streamFrames += frameCount;
+				if (streamFrames < backend.nextClockRead) {
+					return false;
+				}
+				if (ReadHeardTicks(backend, device, streamFrames, outTicks)) {
+					backend.nextClockRead = streamFrames + device.sampleRate / CLOCK_READS_PER_SECOND;
+				} else {
+					const u64 bufferFrames = static_cast<u64>(device.playback.internalPeriodSizeInFrames) * device.playback.internalPeriods;
+					outTicks = Realtime::GetTicks() + bufferFrames * backend.ticksPerSecond / device.playback.internalSampleRate;
+				}
+				return true;
+			}
+
 			void OnData(ma_device* device, void* output, const void*, ma_uint32 frameCount) [[clang::nonblocking]] {
 				auto* backend = static_cast<AudioDeviceBackend*>(device->pUserData);
+				u64 heardTicks = 0;
+				const bool clockRead = backend->kind == AudioBackendKind::System && FollowClock(*backend, *device, frameCount, heardTicks);
 				RenderGate idle = RenderGate::Idle;
 				if (!backend->gate.compare_exchange_strong(idle, RenderGate::Rendering, std::memory_order_acquire)) {
 					// game thread applying commands -> 1 silent period
@@ -95,7 +134,11 @@ namespace Shalltear {
 					for (u32 sample = 0; sample < count; ++sample) {
 						samples[sample] = 0.0f;
 					}
+					backend->nextClockRead = 0;
 					return;
+				}
+				if (clockRead) {
+					backend->renderer->SetHeardTicks(heardTicks);
 				}
 				backend->renderer->Render(static_cast<f32*>(output), frameCount);
 				backend->gate.store(RenderGate::Idle, std::memory_order_release);
@@ -224,6 +267,10 @@ namespace Shalltear {
 			}
 
 			_backend = backend;
+			if (kind == AudioBackendKind::System) {
+				backend->clock = DevicePlatform::OpenClock(backend->device);
+				backend->ticksPerSecond = Time::GetTicksPerSecond();
+			}
 			_openedTicks = Time::GetTicks();
 			_polledTicks = _openedTicks;
 			_polledCallbacks = 0;
@@ -257,6 +304,7 @@ namespace Shalltear {
 			if (backend->deviceReady) {
 				ma_device_uninit(&backend->device);
 			}
+			DevicePlatform::CloseClock(backend->clock);
 			if (backend->renderer) {
 				backend->renderer->Release();
 			}

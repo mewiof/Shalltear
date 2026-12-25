@@ -10,7 +10,9 @@ namespace Shalltear.Interop;
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct SltAudioBindings {
 	public delegate* unmanaged<ulong*, int> audioGetTime;
+	public delegate* unmanaged<ulong*, int> audioGetHeardTime;
 	public delegate* unmanaged<uint*, int> audioGetOutputSampleRate;
+	public delegate* unmanaged<float*, int> audioGetOutputLatency;
 	public delegate* unmanaged<float*, int> audioGetGlobalVolume;
 	public delegate* unmanaged<float, byte*, int> audioSetGlobalVolume;
 	public delegate* unmanaged<ulong, int> audioStop;
@@ -619,7 +621,7 @@ internal unsafe struct SltAudioBindings {
 /// <summary>Called by generated code.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe partial class AudioBindings {
-	internal const ulong LAYOUT_HASH = 0x2d1433434106ad19;
+	internal const ulong LAYOUT_HASH = 0x422c4b57662eb4cb;
 
 	internal static SltAudioBindings table;
 

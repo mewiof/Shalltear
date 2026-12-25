@@ -139,6 +139,7 @@ namespace Shalltear {
 			_warnedPoolFull = false;
 			_lastTime = 0;
 			_lastDeviceFrames = 0;
+			_lastHeard = 0;
 			_deviceOutput = {};
 			_warnedListenerless = false;
 			_refusing = false;
@@ -467,6 +468,26 @@ namespace Shalltear {
 				_lastDeviceFrames = frames;
 			}
 			return _lastDeviceFrames;
+		}
+
+		u64 AudioSystem::GetHeardFrames() {
+			AudioClockStamp stamp;
+			u64 frames = 0;
+			if (_device.IsOpen() && _renderer.ReadClock(stamp) && stamp.heardTicks != 0) {
+				const u64 now = Time::GetTicks();
+				const u64 left = stamp.heardTicks > now ? (stamp.heardTicks - now) * _device.GetFormat().sampleRate / Time::GetTicksPerSecond() : 0;
+				frames = stamp.time > left ? stamp.time - left : 0;
+			} else {
+				frames = GetTimeFrames();
+			}
+			_lastHeard = std::max(_lastHeard, frames);
+			return _lastHeard;
+		}
+
+		f32 AudioSystem::GetOutputLatency() {
+			const u64 time = GetTimeFrames();
+			const u64 heard = GetHeardFrames();
+			return time > heard ? static_cast<f32>(time - heard) / static_cast<f32>(_renderer.GetSampleRate()) : 0.0f;
 		}
 
 		AudioBus AudioSystem::GetDeviceOutput() {

@@ -420,6 +420,9 @@ static class AudioTests {
 		AudioTime first = Audio.Time;
 		Frames(1);
 		Check.True(Audio.Time.frames >= first.frames, "the clock never runs back");
+		AudioTime time = Audio.Time;
+		Check.True(Audio.HeardTime.frames >= time.frames, "a null device is heard at once");
+		Check.Equal(0f, Audio.OutputLatency);
 		object boxed = new AudioTime(first.frames);
 		Check.True(first == new AudioTime(first.frames) && first.Equals(boxed) && first != new AudioTime(first.frames + 1UL), "times compare by frames");
 		Check.Equal(first.frames.GetHashCode(), first.GetHashCode());

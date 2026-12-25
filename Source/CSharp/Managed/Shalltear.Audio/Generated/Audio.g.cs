@@ -48,6 +48,21 @@ public static unsafe partial class Audio {
 		}
 	}
 
+	/// <summary>Time of the sound heard now (same as Time without an output device).</summary>
+	public static AudioTime HeardTime {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("Audio.HeardTime");
+			}
+			ulong result;
+			int status = AudioBindings.table.audioGetHeardTime(&result);
+			if (status != Bridge.OK) {
+				throw Bridge.LastError();
+			}
+			return new AudioTime(result);
+		}
+	}
+
 	/// <summary>Sample rate of the output in Hz.</summary>
 	public static uint OutputSampleRate {
 		get {
@@ -56,6 +71,21 @@ public static unsafe partial class Audio {
 			}
 			uint result;
 			int status = AudioBindings.table.audioGetOutputSampleRate(&result);
+			if (status != Bridge.OK) {
+				throw Bridge.LastError();
+			}
+			return result;
+		}
+	}
+
+	/// <summary>Seconds from HeardTime to Time (0 without an output device).</summary>
+	public static float OutputLatency {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("Audio.OutputLatency");
+			}
+			float result;
+			int status = AudioBindings.table.audioGetOutputLatency(&result);
 			if (status != Bridge.OK) {
 				throw Bridge.LastError();
 			}

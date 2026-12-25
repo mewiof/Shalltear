@@ -628,8 +628,16 @@ namespace Shalltear {
 			return AudioTime{GetAudioSystem().GetTimeFrames()};
 		}
 
+		AudioTime GetHeardTime() {
+			return AudioTime{GetAudioSystem().GetHeardFrames()};
+		}
+
 		u32 GetOutputSampleRate() {
 			return GetAudioSystem().GetRenderer().GetSampleRate();
+		}
+
+		f32 GetOutputLatency() {
+			return GetAudioSystem().GetOutputLatency();
 		}
 
 		f32 GetGlobalVolume() {

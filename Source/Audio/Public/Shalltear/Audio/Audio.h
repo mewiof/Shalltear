@@ -181,8 +181,12 @@ namespace Shalltear {
 		SHALLTEAR_AUDIO_API bool IsVirtual(AudioVoice voice);
 
 		SHALLTEAR_AUDIO_API AudioTime GetTime();
+		SHALLTEAR_AUDIO_API AudioTime GetHeardTime();
 
 		SHALLTEAR_AUDIO_API u32 GetOutputSampleRate();
+
+		// seconds from GetHeardTime() to GetTime()
+		SHALLTEAR_AUDIO_API f32 GetOutputLatency();
 
 		SHALLTEAR_AUDIO_API f32 GetGlobalVolume();
 		SHALLTEAR_AUDIO_API bool SetGlobalVolume(f32 volume);

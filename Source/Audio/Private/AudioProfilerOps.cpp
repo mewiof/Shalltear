@@ -171,6 +171,7 @@ namespace Shalltear::AudioImpl {
 			if (out.sampleRate > 0) {
 				out.time = static_cast<f64>(system.GetTimeFrames()) / static_cast<f64>(out.sampleRate);
 				out.deviceTime = static_cast<f64>(system.GetDeviceFrames()) / static_cast<f64>(out.sampleRate);
+				out.outputLatencyMs = system.GetOutputLatency() * 1000.0;
 			}
 		}
 

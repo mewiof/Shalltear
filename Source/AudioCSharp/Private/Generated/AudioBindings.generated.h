@@ -3,7 +3,7 @@
 
 #include "ScriptBridge.h"
 
-#define SLT_AUDIO_LAYOUT_HASH 0x2d1433434106ad19ull
+#define SLT_AUDIO_LAYOUT_HASH 0x422c4b57662eb4cbull
 
 typedef struct SltAudioMusicClock {
 	uint64_t origin;
@@ -14,7 +14,9 @@ typedef struct SltAudioMusicClock {
 
 typedef struct SltAudioBindings {
 	int32_t (*audioGetTime)(uint64_t* outResult);
+	int32_t (*audioGetHeardTime)(uint64_t* outResult);
 	int32_t (*audioGetOutputSampleRate)(uint32_t* outResult);
+	int32_t (*audioGetOutputLatency)(float* outResult);
 	int32_t (*audioGetGlobalVolume)(float* outResult);
 	int32_t (*audioSetGlobalVolume)(float volume, uint8_t* outResult);
 	int32_t (*audioStop)(uint64_t voice);

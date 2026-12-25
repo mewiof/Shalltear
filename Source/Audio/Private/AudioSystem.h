@@ -116,6 +116,9 @@ namespace Shalltear {
 
 			u64 GetDeviceFrames();
 
+			u64 GetHeardFrames();
+			f32 GetOutputLatency();
+
 			AudioBus GetDeviceOutput();
 			bool IsDeviceClocked(AudioBus bus) const;
 			bool IsDeviceClocked(u32 slot, u32 generation) const;
@@ -303,6 +306,7 @@ namespace Shalltear {
 			bool _warnedBusPool = false;
 			u64 _lastTime = 0;
 			u64 _lastDeviceFrames = 0;
+			u64 _lastHeard = 0;
 			AudioBus _deviceOutput;
 
 			bool _gameplayThisFrame = false;

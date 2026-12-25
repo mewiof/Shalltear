@@ -22,9 +22,25 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t AudioGetHeardTime(uint64_t* outResult) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				*outResult = std::bit_cast<uint64_t>(::Shalltear::Audio::GetHeardTime());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t AudioGetOutputSampleRate(uint32_t* outResult) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				*outResult = static_cast<uint32_t>(::Shalltear::Audio::GetOutputSampleRate());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t AudioGetOutputLatency(float* outResult) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				*outResult = static_cast<float>(::Shalltear::Audio::GetOutputLatency());
 			});
 			ManagedTypes::FlushDirty();
 			return status;
@@ -306,7 +322,9 @@ namespace Shalltear::CSharpImpl::Generated {
 
 	void FillAudioBindings(SltAudioBindings& table) {
 		table.audioGetTime = &AudioGetTime;
+		table.audioGetHeardTime = &AudioGetHeardTime;
 		table.audioGetOutputSampleRate = &AudioGetOutputSampleRate;
+		table.audioGetOutputLatency = &AudioGetOutputLatency;
 		table.audioGetGlobalVolume = &AudioGetGlobalVolume;
 		table.audioSetGlobalVolume = &AudioSetGlobalVolume;
 		table.audioStop = &AudioStop;

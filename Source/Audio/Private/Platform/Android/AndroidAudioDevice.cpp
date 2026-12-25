@@ -1,5 +1,7 @@
 #include "Platform/AudioDevicePlatform.h"
 
+#include <AAudio/AAudio.h>
+
 namespace Shalltear::AudioImpl::DevicePlatform {
 
 	namespace {
@@ -33,6 +35,25 @@ namespace Shalltear::AudioImpl::DevicePlatform {
 			periods = periodFrames / static_cast<u32>(burst);
 			periodFrames = static_cast<u32>(burst);
 		}
+	}
+
+	OutputClock* OpenClock(const ma_device&) {
+		return nullptr;
+	}
+
+	void CloseClock(OutputClock*) {
+	}
+
+	bool ReadHeardTicks(const ma_device& device, OutputClock*, u64, u64& outTicks) {
+		auto* stream = static_cast<AAudioStream*>(device.aaudio.pStreamPlayback);
+		int64_t position = 0;
+		int64_t heardAt = 0;
+		if (!stream || AAudioStream_getTimestamp(stream, CLOCK_MONOTONIC, &position, &heardAt) != AAUDIO_OK) {
+			return false;
+		}
+		// engine ticks = CLOCK_MONOTONIC ns
+		outTicks = static_cast<u64>(heardAt + (AAudioStream_getFramesWritten(stream) - position) * 1000000000 / device.playback.internalSampleRate);
+		return true;
 	}
 
 	void LockFormat(ma_device&) {

@@ -14,6 +14,8 @@
 #include <thread>
 
 extern "C" void ShalltearHostAudioWanted(EMSCRIPTEN_WEBAUDIO_T context, int wanted);
+extern "C" void ShalltearHostWatchAudioClock(EMSCRIPTEN_WEBAUDIO_T context, std::atomic<uint64_t>* zeroTicks);
+extern "C" double ShalltearHostAudioFrame();
 
 namespace Shalltear::AudioImpl::DevicePlatform {
 
@@ -43,6 +45,8 @@ namespace Shalltear::AudioImpl::DevicePlatform {
 			EMSCRIPTEN_WEBAUDIO_T context = 0;
 			void* stack = nullptr;
 			u32 sampleRate = 0;
+			// when context's frame 0 was heard
+			std::atomic<u64> zeroTicks{0};
 			std::atomic<u32> state{static_cast<u32>(ContextState::Unstarted)};
 		};
 
@@ -223,6 +227,7 @@ namespace Shalltear::AudioImpl::DevicePlatform {
 				return;
 			}
 			_shared.sampleRate = static_cast<u32>(emscripten_audio_context_sample_rate(_shared.context));
+			ShalltearHostWatchAudioClock(_shared.context, &_shared.zeroTicks);
 			emscripten_start_wasm_audio_worklet_thread_async(_shared.context, _shared.stack, WORKLET_STACK_BYTES, &OnThreadStarted, nullptr);
 		}
 
@@ -384,6 +389,22 @@ namespace Shalltear::AudioImpl::DevicePlatform {
 	}
 
 	void ReadPeriod(const ma_device&, u32&, u32&) {
+	}
+
+	OutputClock* OpenClock(const ma_device&) {
+		return nullptr;
+	}
+
+	void CloseClock(OutputClock*) {
+	}
+
+	bool ReadHeardTicks(const ma_device&, OutputClock*, u64, u64& outTicks) {
+		const u64 zeroTicks = _shared.zeroTicks.load(std::memory_order_relaxed);
+		if (zeroTicks == 0) {
+			return false;
+		}
+		outTicks = zeroTicks + static_cast<u64>(ShalltearHostAudioFrame() * 1.0e9 / _shared.sampleRate);
+		return true;
 	}
 
 	void LockFormat(ma_device&) {

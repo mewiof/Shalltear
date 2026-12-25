@@ -50,6 +50,7 @@ namespace Shalltear::AudioImpl::AudioProfilerOps {
 		u64 memoryBytes = 0;
 		f64 time = 0.0;
 		f64 deviceTime = 0.0;
+		f64 outputLatencyMs = 0.0;
 		u32 sampleRate = 0;
 		u32 periodFrames = 0;
 		Counts counts;

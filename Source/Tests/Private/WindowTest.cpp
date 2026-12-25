@@ -931,6 +931,7 @@ TEST_F(WindowTest, EarlyWakeKeepsNextWait) {
 	TestPlatform::PostWake(window);
 	WindowSystem::WaitEvents(0.010);
 	std::this_thread::sleep_for(std::chrono::milliseconds(40));
+	WindowSystem::PumpEvents();
 	auto start = std::chrono::steady_clock::now();
 	WindowSystem::WaitEvents(0.020);
 	EXPECT_GE(SecondsSince(start), 0.015);

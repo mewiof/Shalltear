@@ -1635,6 +1635,83 @@ TEST(WidgetsTest, MenuLabelsLineUp) {
 
 namespace {
 
+	struct MenuRowBoxes {
+		UI::Rect label;
+		UI::Rect spacer;
+		UI::Rect end;
+
+		f32 Gap() const {
+			return end.x - (label.x + label.w);
+		}
+	};
+
+	MenuRowBoxes OpenLongMenu(UI::Context& ctx, bool submenu) {
+		Vector<UI::Widgets::MenuItem> items{GetMemoryResource(MemTag::UI)};
+		items.emplace_back();
+		items.back().label = "Undo Delete Objects";
+		if (submenu) {
+			items.back().children.emplace_back();
+		} else {
+			items.back().shortcut = "Ctrl+Z";
+		}
+		const UI::ElementHandle content = UI::Widgets::OpenMenu(ctx, {10.0f, 10.0f}, {items.data(), items.size()}, {}, 12.0f);
+		ctx.Update();
+		auto boxOf = [&](u32 part) {
+			const UI::ElementHandle handle = NthChildOf(ctx, NthChildOf(ctx, content, 0), part);
+			return handle.IsValid() ? ctx.GetLayout(handle).borderBox : UI::Rect{};
+		};
+		const MenuRowBoxes boxes{boxOf(1), boxOf(2), boxOf(3)};
+		ctx.CloseAllPopups();
+		return boxes;
+	}
+
+} // anonymous namespace
+
+TEST(WidgetsTest, MenuRowEndsWithShortcutOrArrow) {
+	Rig rig;
+	Vector<UI::Widgets::MenuItem> items{GetMemoryResource(MemTag::UI)};
+	items.resize(3);
+	items[1].shortcut = "Ctrl+Z";
+	items[2].shortcut = "Ctrl+Y";
+	items[2].children.emplace_back();
+	const UI::ElementHandle content = UI::Widgets::OpenMenu(rig.ctx, {50.0f, 50.0f}, {items.data(), items.size()}, {}, 12.0f);
+	rig.ctx.Update();
+	auto rowEnd = [&](u32 row) { return NthChildOf(rig.ctx, NthChildOf(rig.ctx, content, row), 3); };
+	EXPECT_FALSE(rowEnd(0).IsValid());
+	EXPECT_EQ(rig.ctx.GetTextString(rowEnd(1)), "Ctrl+Z");
+	EXPECT_EQ(rig.ctx.GetTextString(rowEnd(2)), "\xE2\x80\xBA");
+}
+
+TEST(WidgetsTest, WidestMenuRowHasGap) {
+	Rig rig;
+	for (const bool submenu : {false, true}) {
+		const MenuRowBoxes boxes = OpenLongMenu(rig.ctx, submenu);
+		EXPECT_NEAR(boxes.spacer.w, 0.0f, 0.5f) << submenu;
+		EXPECT_GT(boxes.Gap(), MockFontSystem::ADVANCE) << submenu;
+	}
+}
+
+TEST(WidgetsTest, MenuGapFollowsSkin) {
+	Rig rig;
+	rig.ctx.SetContentScale(1.25f);
+	UI::Widgets::EnsureSkin(rig.ctx);
+	rig.ctx.LoadStyleSheet(".slt-menu-end { margin: 0 0 0 60; }");
+	EXPECT_NEAR(OpenLongMenu(rig.ctx, false).Gap(), 75.0f, 0.5f);
+	EXPECT_NEAR(OpenLongMenu(rig.ctx, true).Gap(), 75.0f, 0.5f);
+}
+
+TEST(WidgetsTest, NarrowMenuWrapsOnlyLabel) {
+	Rig rig;
+	const MenuRowBoxes wide = OpenLongMenu(rig.ctx, false);
+	rig.ctx.LoadStyleSheet(".slt-menu-popup { max-width: 200; }");
+	const MenuRowBoxes narrow = OpenLongMenu(rig.ctx, false);
+	EXPECT_LT(narrow.label.w, wide.label.w - 1.0f);
+	EXPECT_NEAR(narrow.end.w, wide.end.w, 0.5f);
+	EXPECT_NEAR(narrow.Gap(), wide.Gap(), 0.5f);
+}
+
+namespace {
+
 	Vector<UI::Widgets::MenuItem> SubmenuItems(int& childFired, int& siblingFired) {
 		Vector<UI::Widgets::MenuItem> items{GetMemoryResource(MemTag::UI)};
 		items.emplace_back();

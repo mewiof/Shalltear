@@ -87,6 +87,7 @@ namespace Shalltear::UI::Widgets {
 .slt-menu-popup { flex-direction: column; background-color: var(--slt-surface); border-radius: var(--slt-radius-lg); padding: 4 0 4 0; min-width: 160; box-shadow: inset 0 0 0 1 var(--slt-edge-light-strong), 0 6 16 var(--slt-shadow); }
 .slt-menu-item { flex-direction: row; align-items: center; padding: 4 12 4 12; cursor: hand; width: 100%; }
 .slt-menu-check { width: var(--slt-menu-check-gutter); flex-shrink: 0; justify-content: center; align-items: center; }
+.slt-menu-end { flex-shrink: 0; margin: 0 0 0 24; }
 .slt-menu-item:hover { background-color: var(--slt-accent-hover); }
 .slt-menu-item:active { background-color: var(--slt-accent-active); }
 .slt-selected:active { background-color: var(--slt-selected-active); }
@@ -244,10 +245,10 @@ namespace Shalltear::UI::Widgets {
 				MakeLabel(ctx, row, font, fontSizePx, labelColor, item.label);
 				Spacer(ctx, row);
 				bool hasChildren = !item.children.empty();
-				if (hasChildren) {
-					MakeLabel(ctx, row, font, fontSizePx, TextDim(ctx), "\xE2\x80\xBA");
-				} else if (!item.shortcut.empty()) {
-					MakeLabel(ctx, row, font, fontSizePx, TextDim(ctx), item.shortcut);
+				const std::string_view endText = hasChildren ? "\xE2\x80\xBA" : std::string_view(item.shortcut);
+				if (!endText.empty()) {
+					ElementHandle end = MakeLabel(ctx, row, font, fontSizePx, TextDim(ctx), endText);
+					ctx.AddClass(end, StringHash("slt-menu-end"));
 				}
 
 				if (!item.enabled) {

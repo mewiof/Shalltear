@@ -350,6 +350,32 @@ TEST_F(TerrainColliderTest, RunsWithNoDevice) {
 	EXPECT_NEAR(ball->GetWorldPosition().y, ground + 0.5f, 0.02f);
 }
 
+TEST_F(TerrainColliderTest, BodiesCrossPagesLevel) {
+	Handle<TerrainCollider> collider = MakeGround(SourceSpec{Shape::Level, 1});
+	MakeViewer(Vec3(250.0f, 0.0f, 100.0f));
+	Handle<SceneObject> ball = MakeBall(Vec3(250.0f, 0.1f, 100.0f), 0.1f);
+	Handle<SceneObject> crate = SceneSystem::CreateObject("Crate", _scene);
+	crate->SetWorldPosition(Vec3(250.0f, 0.5f, 104.0f));
+	crate->AddComponent<Rigidbody>();
+	crate->AddComponent<BoxCollider>();
+	Frames(30);
+	ASSERT_GT(collider->GetFieldCount(), 1u);
+	const f32 restBall = ball->GetWorldPosition().y;
+	const f32 restCrate = crate->GetWorldPosition().y;
+	ball->GetComponent<Rigidbody>()->SetLinearVelocity(Vec3(8.0f, 0.0f, 0.0f));
+	ball->GetComponent<Rigidbody>()->SetAngularVelocity(Vec3(0.0f, 0.0f, -80.0f));
+	crate->GetComponent<Rigidbody>()->SetLinearVelocity(Vec3(12.0f, 0.0f, 0.0f));
+	f32 lift = 0.0f;
+	for (u32 frame = 0; frame < 90; ++frame) {
+		Frames(1);
+		lift = std::max(lift, std::abs(ball->GetWorldPosition().y - restBall));
+		lift = std::max(lift, std::abs(crate->GetWorldPosition().y - restCrate));
+	}
+	EXPECT_GT(ball->GetWorldPosition().x, 257.0f);
+	EXPECT_GT(crate->GetWorldPosition().x, 257.0f);
+	EXPECT_LT(lift, 0.01f);
+}
+
 TEST_F(TerrainColliderTest, ControllerCrossesPagesIntoAHole) {
 	SourceSpec spec{Shape::Level, 1};
 	spec.layers = [](f64 x, f64 z, std::span<f64> weights) {

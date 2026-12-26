@@ -15,6 +15,7 @@
 #include "Shalltear/Core/Graphics/TextureAsset.h"
 #include "Shalltear/Core/Scene/SceneSystem.h"
 #include "Shalltear/Core/Serialization/JSON.h"
+#include "Shalltear/Core/StringUtil.h"
 
 #include <algorithm>
 #include <array>
@@ -38,6 +39,35 @@ namespace {
 		"void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
 		"\tsurface.baseColor = baseColor.rgb;\n"
 		"\tsurface.metallic = 0.0;\n"
+		"}\n";
+
+	constexpr const char* RELATIVE_SHADER =
+		"#pragma shalltear_template unlit\n"
+		"#define SHALLTEAR_VERTEX_FUNCTION\n"
+		"#define SHALLTEAR_INTERPOLATORS_LINEAR 1\n"
+		"[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 unused; };\n"
+		"void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+		"\tvertex.interpolators[0].xyz = input.positionRWS;\n"
+		"}\n"
+		"void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
+		"\tsurface.baseColor = COLOR;\n"
+		"}\n";
+
+	constexpr const char* OWN_SHADOW_SHADER =
+		"#define SHALLTEAR_CUSTOM_LIGHTING\n"
+		"#pragma shalltear_template lit\n"
+		"[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 unused; };\n"
+		"float3 ShalltearLightingFunction(ShalltearSurfaceInput input, ShalltearSurface surface, float3 normalWS, ShalltearLightSample light) {\n"
+		"\treturn float3(0.0, light.shadow, 0.0);\n"
+		"}\n"
+		"void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
+		"\tShalltearLight sun = ShalltearLoadLight(0);\n"
+		"\tfloat3 position = input.positionRWS;\n"
+		"\tfloat shadow = ShalltearDirectionalShadow(sun.shadowIndex, sun.shadowCount, position, ddx(position), ddy(position), input.normalWS,\n"
+		"\t\t\t\t\t\t\t\t\t\t\t  sun.direction, ShalltearViewDepthRWS(position));\n"
+		"\tsurface.baseColor = float3(0.0, 0.0, 0.0);\n"
+		"\tsurface.reflectance = 0.0;\n"
+		"\tsurface.emissive = float3(shadow, 0.0, 0.0);\n"
 		"}\n";
 
 	constexpr Vec3 FarAway{-1024.0f, 0.0f, -256.0f};
@@ -151,13 +181,20 @@ namespace {
 			return static_cast<TextureAsset*>(AssetDatabase::LoadAsset(path));
 		}
 
-		Handle<SceneObject> AddMesh(Handle<Scene> scene, Handle<MeshAsset> mesh, const Vec3& position, const Vec3& scale) {
+		MaterialAsset* LoadSurface(const char* name, const str& source) {
+			WriteProjectFile((str(name) + ".hlsl").c_str(), source);
+			Asset* shader = AssetDatabase::LoadAsset(Path(str("project://") + name + ".hlsl"));
+			return shader ? LoadMaterial((str(name) + ".mat").c_str(), shader->assetId, "") : nullptr;
+		}
+
+		Handle<SceneObject> AddMesh(Handle<Scene> scene, Handle<MeshAsset> mesh, const Vec3& position, const Vec3& scale,
+									MaterialAsset* material = nullptr) {
 			Handle<SceneObject> object = SceneSystem::CreateObject("Mesh", scene);
 			object->SetLocalPosition(position);
 			object->SetLocalScale(scale);
 			Handle<MeshRenderer> renderer = object->AddComponent<MeshRenderer>();
 			renderer->SetMesh(mesh);
-			renderer->SetMaterial(0, Handle<MaterialAsset>(_wrap));
+			renderer->SetMaterial(0, Handle<MaterialAsset>(material ? material : _wrap));
 			return object;
 		}
 
@@ -322,6 +359,75 @@ TEST_F(FarOriginFixture, DecalAndCookieMatchOrigin) {
 	EXPECT_GT(red, 1000u);
 	EXPECT_GT(dark, static_cast<u32>(PICTURE_SIZE * PICTURE_SIZE) / 4 + 4096);
 	EXPECT_EQ(Differing(pictures[0], pictures[1], 0), 0u);
+}
+
+TEST_F(FarOriginFixture, RelativePositionsMatchOrigin) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	ASSERT_TRUE(Prepare());
+
+	const std::pair<const char*, const char*> rows[] = {
+		{"Facets", "normalize(cross(ddx(input.positionRWS), ddy(input.positionRWS))) * 0.5 + 0.5"},
+		{"Vertices", "frac(input.interpolators[0].xyz * 1000.0)"},
+	};
+	for (const auto& [name, color] : rows) {
+		SCOPED_TRACE(name);
+		MaterialAsset* material = LoadSurface(name, StringUtil::Replace(RELATIVE_SHADER, "COLOR", color));
+		ASSERT_NE(material, nullptr);
+		Picture pictures[2];
+		const Vec3 offsets[2] = {Vec3::Zero(), FarAway};
+		for (u32 i = 0; i < 2; ++i) {
+			Handle<Scene> scene = SceneSystem::CreateScene("Relative");
+			AddMesh(scene, _sphere, offsets[i], Vec3::One(), material);
+			SceneSystem::EndFrame();
+			Render(offsets[i], pictures[i]);
+			SceneSystem::UnloadScene(scene);
+			SceneSystem::EndFrame();
+		}
+		EXPECT_GT(Lit(pictures[0]), 1000u);
+		EXPECT_EQ(Differing(pictures[0], pictures[1], 0), 0u);
+	}
+}
+
+TEST_F(FarOriginFixture, OwnShadowLookupMatchesTemplate) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	ASSERT_TRUE(Prepare());
+	MaterialAsset* own = LoadSurface("OwnShadow", OWN_SHADOW_SHADER);
+	ASSERT_NE(own, nullptr);
+
+	const Vec3 surface = FarAway + Vec3(0.0f, 0.0f, 0.5f);
+	Handle<Scene> scene = SceneSystem::CreateScene("OwnShadow");
+	AddMesh(scene, _sphere, FarAway, Vec3::One(), own);
+	AddMesh(scene, _cube, surface + Vec3(0.5f, -0.125f, 0.0f), Vec3(0.03125f, 0.5f, 0.5f));
+	AddLight(scene, LightType::Directional, FarAway, Vec3(-1.0f, -0.25f, 0.0f), 2.0f, true);
+	SceneSystem::EndFrame();
+	Picture picture;
+	Render(FarAway, picture);
+
+	u32 lit = 0;
+	u32 shadowed = 0;
+	u32 apart = 0;
+	for (i32 y = 0; y < PICTURE_SIZE; ++y) {
+		for (i32 x = 0; x < PICTURE_SIZE; ++x) {
+			const u8 found = Channel(picture, x, y, 0);
+			const u8 drawn = Channel(picture, x, y, 1);
+			lit += drawn > 200 ? 1u : 0u;
+			shadowed += drawn < 50 ? 1u : 0u;
+			apart += found != drawn ? 1u : 0u;
+		}
+	}
+	EXPECT_GT(lit, 1000u);
+	EXPECT_GT(shadowed, 1000u);
+	EXPECT_EQ(apart, 0u);
 }
 
 TEST(CameraRelativeTest, FarClipMatchesDoublePrecision) {

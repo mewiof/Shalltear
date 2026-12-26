@@ -8,6 +8,7 @@
 // contract struct, additions only
 struct ShalltearSurfaceInput {
 	float3 positionWS;
+	float3 positionRWS; // positionWS minus sltCameraPosition (use for derivatives/light lookups)
 	float3 normalWS; // geometric, normalized (not the normal map)
 	float4 tangentWS;
 	float2 uv;
@@ -32,6 +33,7 @@ struct ShalltearVertexInput {
 	uint vertexId;
 
 	float3 positionWS;
+	float3 positionRWS;
 	float3 normalWS;
 	float4 tangentWS;
 	float3 viewDirectionWS;
@@ -102,18 +104,16 @@ ShalltearSurfaceInput ShalltearBuildSurfaceInputRWS(float4 positionCS, float3 po
 	ShalltearSurfaceInput input;
 #ifdef SHALLTEAR_CASTER_INPUTS
 	input.positionWS = positionRWS;
+	input.positionRWS = positionRWS - sltCameraPosition;
 #else
 	input.positionWS = positionRWS + sltCameraPosition;
+	input.positionRWS = positionRWS;
 #endif
 	input.normalWS = normalize(normalWS);
 	input.tangentWS = tangentWS;
 	input.uv = uv;
 	input.color = color;
-#ifdef SHALLTEAR_CASTER_INPUTS
-	input.viewDirectionWS = ShalltearViewDirection(positionRWS);
-#else
-	input.viewDirectionWS = ShalltearViewDirectionRWS(positionRWS);
-#endif
+	input.viewDirectionWS = ShalltearViewDirectionRWS(input.positionRWS);
 	input.positionSS = positionCS.xy;
 	input.isFrontFace = true;
 
@@ -144,10 +144,11 @@ ShalltearVertexInput ShalltearBuildVertexInput(ShalltearPerDraw draw, ShalltearV
 	input.vertexId = vertexId;
 
 	input.positionWS = ShalltearTransformPosition(draw, vertex.position).xyz;
+	input.positionRWS = ShalltearTransformPositionRWS(draw, vertex.position);
 	input.normalWS = ShalltearTransformNormal(draw.normalMatrix0, draw.normalMatrix1, draw.normalMatrix2, vertex.normal);
 	input.tangentWS.xyz = ShalltearTransformNormal(draw.normalMatrix0, draw.normalMatrix1, draw.normalMatrix2, vertex.tangent.xyz);
 	input.tangentWS.w = vertex.tangent.w * ShalltearDrawHandedness(draw);
-	input.viewDirectionWS = ShalltearViewDirection(input.positionWS);
+	input.viewDirectionWS = ShalltearViewDirectionRWS(input.positionRWS);
 	input.objectToWorld = ShalltearDrawObjectToWorld(draw);
 	input.worldToObject = ShalltearDrawWorldToObject(draw);
 	return input;

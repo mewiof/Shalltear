@@ -12,6 +12,7 @@
 #include "Shalltear/Core/Graphics/RHIDevice.h"
 #include "Shalltear/Core/Graphics/ShaderAsset.h"
 #include "Shalltear/Core/Math/HalfFloat.h"
+#include "Shalltear/Core/StringUtil.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <filesystem>
@@ -1411,6 +1412,39 @@ TEST_F(ProceduralRendererFixture, LitItemShadesLikeLitQuad) {
 	EXPECT_NEAR(shaded.x, quad.x, 3.0f);
 	EXPECT_NEAR(shaded.y, quad.y, 3.0f);
 	EXPECT_NEAR(shaded.z, quad.z, 3.0f);
+
+	TearDownStage(stage);
+}
+
+TEST_F(ProceduralRendererFixture, CustomLightingOfHandBuiltInput) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no Vulkan device or no shader compiler";
+	}
+	str source = StringUtil::Replace(LIT_SPRITE_SHADER, "#include \"Shading.hlsli\"\n",
+									 "#define SHALLTEAR_CUSTOM_LIGHTING\n"
+									 "#include \"Surface.hlsli\"\n"
+									 "#include \"Lights.hlsli\"\n"
+									 "float3 ShalltearLightingFunction(ShalltearSurfaceInput input, ShalltearSurface surface, float3 normalWS, "
+									 "ShalltearLightSample light) {\n"
+									 "\treturn input.positionRWS * float3(0.0, 0.0, -0.2);\n"
+									 "}\n"
+									 "#include \"Shading.hlsli\"\n");
+	source = StringUtil::Replace(source, "surface.roughness = 0.5;", "surface.reflectance = 0.0;");
+	MaterialAsset* item = LoadShaderMaterial("HandBuilt.mat", "HandBuilt.hlsl", source.c_str(), "");
+	ASSERT_NE(item, nullptr);
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(item, stage));
+	stage.quad->SetActive(false);
+	Handle<TestSprite> sprite = AddSprite(stage.scene, item, Vec3(0.0f, 0.0f, 0.5f), Color::Black());
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	ASSERT_EQ(sprite->recorded, 1u);
+	const Vec3 measured = CenterTexel(pixels, size);
+	const Vec3 expected = ExpectedTexel(Vec3(0.0f, 0.0f, 0.5f));
+	EXPECT_NEAR(measured.x, expected.x, 1.5f);
+	EXPECT_NEAR(measured.y, expected.y, 1.5f);
+	EXPECT_NEAR(measured.z, expected.z, 1.5f);
 
 	TearDownStage(stage);
 }

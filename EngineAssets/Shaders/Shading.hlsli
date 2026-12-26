@@ -19,6 +19,7 @@ float3 ShalltearIntegrateLight(ShalltearSurfaceInput surfaceInput, ShalltearSurf
 
 float3 ShalltearShadeSurfaceRWS(ShalltearSurfaceInput surfaceInput, float3 positionRWS, ShalltearSurface surface, float3 normalWS,
 								float receivesShadows, uint drawLayers) {
+	surfaceInput.positionRWS = positionRWS;
 	// walks diverge
 	float3 positionDdx = ddx(positionRWS);
 	float3 positionDdy = ddy(positionRWS);

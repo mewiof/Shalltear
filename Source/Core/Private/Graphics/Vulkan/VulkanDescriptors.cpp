@@ -481,7 +481,8 @@ namespace Shalltear::RHI {
 		texture.samples = binding.multisampled ? 4 : 1;
 		texture.arrayLayers = cube ? 6 : 1;
 		texture.dimension = binding.dimension;
-		if (CreateTextureObjects(texture, "UnwrittenBinding")) {
+		ResourceIdentity identity("UnwrittenBinding");
+		if (CreateTextureObjects(texture, identity)) {
 			ImmediateSubmit([&](VkCommandBuffer cmd) {
 				CmdTransitionImage(*this, cmd, texture.image, ResourceState::Undefined, ResourceState::TransferDst, false);
 				const VkClearColorValue zero{};
@@ -502,7 +503,8 @@ namespace Shalltear::RHI {
 				unwrittenBuffer.size = UNWRITTEN_BUFFER_SIZE;
 				unwrittenBuffer.usage = BufferUsage::Uniform;
 				unwrittenBuffer.access = MemoryAccess::CPUToGPU;
-				if (!CreateBufferObject(unwrittenBuffer, "UnwrittenBinding")) {
+				ResourceIdentity identity("UnwrittenBinding");
+				if (!CreateBufferObject(unwrittenBuffer, identity)) {
 					return false;
 				}
 				std::memset(unwrittenBuffer.mapped, 0, UNWRITTEN_BUFFER_SIZE);

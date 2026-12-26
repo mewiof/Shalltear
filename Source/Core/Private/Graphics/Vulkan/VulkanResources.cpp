@@ -88,16 +88,17 @@ namespace Shalltear::RHI {
 		created.size = desc.size;
 		created.usage = desc.usage;
 		created.access = desc.access;
-		if (!impl->lost && !impl->CreateBufferObject(created, desc.debugName) && !impl->lost) {
+		ResourceIdentity identity(desc.debugName);
+		if (!impl->lost && !impl->CreateBufferObject(created, identity) && !impl->lost) {
 			return {};
 		}
 
-		auto [index, generation] = impl->buffers.Acquire();
+		auto [index, generation] = impl->buffers.Acquire(identity);
 		impl->buffers.slots[index].resource = created;
 		return BufferHandle{index, generation};
 	}
 
-	bool DeviceImpl::CreateBufferObject(BufferResource& resource, const char* debugName) {
+	bool DeviceImpl::CreateBufferObject(BufferResource& resource, ResourceIdentity& identity) {
 		VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
 		bufferInfo.size = resource.size;
 		bufferInfo.usage = ToVkBufferUsage(resource.usage);
@@ -121,10 +122,12 @@ namespace Shalltear::RHI {
 		VkBuffer buffer = VK_NULL_HANDLE;
 		VmaAllocation allocation = VK_NULL_HANDLE;
 		VmaAllocationInfo resultInfo{};
+		reportedCount = 0;
 		VkResult result = vmaCreateBuffer(allocator, &bufferInfo, &allocInfo, &buffer, &allocation, &resultInfo);
 		if (result != VK_SUCCESS) {
 			if (!NoteLoss(result, "vmaCreateBuffer")) {
-				SLT_LOG_ERROR("Graphics", "CreateBufferResource failed ({}): {}", debugName ? debugName : "<unnamed>", VkResultName(result));
+				SLT_LOG_ERROR("Graphics", "CreateBufferResource failed ({}): {}", *identity.debugName ? identity.debugName : "<unnamed>",
+							  VkResultName(result));
 			}
 			return false;
 		}
@@ -136,9 +139,12 @@ namespace Shalltear::RHI {
 			VkBufferDeviceAddressInfo addressInfo{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
 			addressInfo.buffer = buffer;
 			resource.deviceAddress = fd.vkGetBufferDeviceAddress(device, &addressInfo);
+			identity.range = {resource.deviceAddress, resource.size};
+		} else {
+			identity.range = ReportedRange(allocation);
 		}
 
-		SetDebugName(reinterpret_cast<u64>(buffer), VK_OBJECT_TYPE_BUFFER, debugName);
+		SetDebugName(reinterpret_cast<u64>(buffer), VK_OBJECT_TYPE_BUFFER, identity.debugName);
 		return true;
 	}
 
@@ -159,6 +165,7 @@ namespace Shalltear::RHI {
 			}
 		}
 		impl->DeletionQueueForDestroy().buffers.push_back({resource->buffer, resource->allocation});
+		impl->destroyed.Add(impl->buffers.identities[handle.index], "buffer", impl->AgeMs());
 		*resource = BufferResource{};
 		impl->buffers.Release(handle.index);
 	}
@@ -204,16 +211,17 @@ namespace Shalltear::RHI {
 		created.depth = shape.depth;
 		created.dimension = shape.dimension;
 		created.swizzle = desc.swizzle;
-		if (!impl->lost && !impl->CreateTextureObjects(created, desc.debugName) && !impl->lost) {
+		ResourceIdentity identity(desc.debugName);
+		if (!impl->lost && !impl->CreateTextureObjects(created, identity) && !impl->lost) {
 			return {};
 		}
 
-		auto [index, generation] = impl->textures.Acquire();
+		auto [index, generation] = impl->textures.Acquire(identity);
 		impl->textures.slots[index].resource = std::move(created);
 		return TextureHandle{index, generation};
 	}
 
-	bool DeviceImpl::CreateTextureObjects(TextureResource& resource, const char* debugName) {
+	bool DeviceImpl::CreateTextureObjects(TextureResource& resource, ResourceIdentity& identity) {
 		const TextureDimension dimension = resource.dimension;
 		const bool cube = dimension == TextureDimension::Cube || dimension == TextureDimension::CubeArray;
 		const u32 arrayLayers = resource.arrayLayers;
@@ -238,10 +246,12 @@ namespace Shalltear::RHI {
 
 		VkImage image = VK_NULL_HANDLE;
 		VmaAllocation allocation = VK_NULL_HANDLE;
+		reportedCount = 0;
 		VkResult result = vmaCreateImage(allocator, &imageInfo, &allocInfo, &image, &allocation, nullptr);
 		if (result != VK_SUCCESS) {
 			if (!NoteLoss(result, "vmaCreateImage")) {
-				SLT_LOG_ERROR("Graphics", "CreateTextureResource failed ({}): {}", debugName ? debugName : "<unnamed>", VkResultName(result));
+				SLT_LOG_ERROR("Graphics", "CreateTextureResource failed ({}): {}", *identity.debugName ? identity.debugName : "<unnamed>",
+							  VkResultName(result));
 			}
 			return false;
 		}
@@ -322,7 +332,9 @@ namespace Shalltear::RHI {
 		resource.view = view;
 		resource.allocation = allocation;
 
-		impl->SetDebugName(reinterpret_cast<u64>(image), VK_OBJECT_TYPE_IMAGE, debugName);
+		identity.range = ReportedRange(allocation);
+
+		impl->SetDebugName(reinterpret_cast<u64>(image), VK_OBJECT_TYPE_IMAGE, identity.debugName);
 		return true;
 	}
 
@@ -345,6 +357,7 @@ namespace Shalltear::RHI {
 		for (VkImageView layerView : resource->layerViews) {
 			queue.textures.push_back({VK_NULL_HANDLE, layerView, VK_NULL_HANDLE});
 		}
+		impl->destroyed.Add(impl->textures.identities[handle.index], "texture", impl->AgeMs());
 		*resource = TextureResource{};
 		impl->textures.Release(handle.index);
 	}

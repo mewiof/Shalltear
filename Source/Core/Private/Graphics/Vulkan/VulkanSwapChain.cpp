@@ -39,6 +39,7 @@ namespace Shalltear::RHI {
 				TextureResource* resource = d.textures.Resolve(handle);
 				if (resource) {
 					d.fd.vkDestroyImageView(d.device, resource->view, nullptr);
+					d.destroyed.Add(d.textures.identities[handle.index], "swapchain image", d.AgeMs());
 					*resource = TextureResource{};
 					d.textures.Release(handle.index);
 				}
@@ -192,6 +193,7 @@ namespace Shalltear::RHI {
 			createInfo.clipped = VK_TRUE;
 			createInfo.oldSwapchain = oldChain;
 
+			d.reportedCount = 0;
 			VkResult result = d.fd.vkCreateSwapchainKHR(d.device, &createInfo, nullptr, &impl.swapchain);
 			if (result != VK_SUCCESS) {
 				if (!d.NoteLoss(result, "vkCreateSwapchainKHR")) {
@@ -219,7 +221,8 @@ namespace Shalltear::RHI {
 				VkImageView view = VK_NULL_HANDLE;
 				SLT_VK_CHECK(d, d.fd.vkCreateImageView(d.device, &viewInfo, nullptr, &view));
 
-				auto [index, generation] = d.textures.Acquire();
+				const size_t made = impl.imageHandles.size();
+				auto [index, generation] = d.textures.Acquire(ResourceIdentity(nullptr, made < d.reportedCount ? d.reported[made] : AddressRange{}));
 				TextureResource& resource = d.textures.slots[index].resource;
 				resource.image = image;
 				resource.view = view;

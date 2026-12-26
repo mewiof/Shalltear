@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Graphics/DeviceLossPolicy.h"
+#include "Graphics/FaultAddress.h"
 #include "Graphics/PipelineBindings.h"
 #include "Graphics/PresentPolicy.h"
 #include "Graphics/RHIResourcePool.h"
@@ -23,6 +24,18 @@
 #include <thread>
 
 namespace Shalltear::RHI {
+
+	template <typename TResource>
+	struct IdentifiedPool : ResourcePool<TResource> {
+		Vector<ResourceIdentity> identities{GetMemoryResource(MemTag::Graphics)};
+
+		std::pair<u32, u32> Acquire(const ResourceIdentity& identity) {
+			const std::pair<u32, u32> acquired = ResourcePool<TResource>::Acquire();
+			identities.resize(this->slots.size());
+			identities[acquired.first] = identity;
+			return acquired;
+		}
+	};
 
 	struct BufferResource {
 		VkBuffer buffer = VK_NULL_HANDLE;
@@ -285,6 +298,7 @@ namespace Shalltear::RHI {
 
 		VkInstance instance = VK_NULL_HANDLE;
 		VkDebugUtilsMessengerEXT debugMessenger = VK_NULL_HANDLE;
+		VkDebugUtilsMessengerEXT addressMessenger = VK_NULL_HANDLE;
 		VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 		VkDevice device = VK_NULL_HANDLE;
 		VkQueue queue = VK_NULL_HANDLE;
@@ -301,6 +315,11 @@ namespace Shalltear::RHI {
 		bool tableFeatures = false;
 		bool tableSupported = false;
 		bool faultInfo = false;
+		bool addressReports = false;
+		// reset count before a create call (or older ranges get read)
+		AddressRange reported[8];
+		u32 reportedCount = 0;
+		DestroyedResources destroyed;
 		bool checkpoints = false;
 		bool surfaceCapabilities2 = false;
 		PresentWait presentWait = PresentWait::None;
@@ -329,8 +348,8 @@ namespace Shalltear::RHI {
 		StageLimits stageLimits;
 		u64 maxUniformRange = 0;
 
-		ResourcePool<BufferResource> buffers;
-		ResourcePool<TextureResource> textures;
+		IdentifiedPool<BufferResource> buffers;
+		IdentifiedPool<TextureResource> textures;
 		ResourcePool<SamplerResource> samplers;
 		ResourcePool<PipelineResource> pipelines;
 
@@ -389,13 +408,17 @@ namespace Shalltear::RHI {
 		static FrameSync SyncFrame(std::span<SwapChain* const> presented, f64 refreshSeconds, u64 frameStartTicks);
 		void MarkLost(const char* call);
 		void LogLossCause();
+		static DeviceImpl& Of(const Device& device) { return *device._impl; }
+		u64 AgeMs() const;
+		str DescribeAddress(u64 address, u64 precision) const;
+		AddressRange ReportedRange(VmaAllocation allocation) const;
 		bool CreateCore(bool rebuild);
 		void DestroyCore();
 		bool CreateObjects();
 		void ReleaseObjects();
 		bool RestoreObjects();
-		bool CreateBufferObject(BufferResource& resource, const char* debugName);
-		bool CreateTextureObjects(TextureResource& resource, const char* debugName);
+		bool CreateBufferObject(BufferResource& resource, ResourceIdentity& identity);
+		bool CreateTextureObjects(TextureResource& resource, ResourceIdentity& identity);
 		bool CreateSamplerObject(SamplerResource& resource);
 		void SetDebugName(u64 objectHandle, u32 objectType, const char* name);
 		void DestroyDeferred(BufferResource& resource);

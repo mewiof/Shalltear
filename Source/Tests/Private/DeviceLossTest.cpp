@@ -118,6 +118,48 @@ namespace {
 		return device.CreateBufferResource(desc);
 	}
 
+	constexpr u32 FAULT_COUNT = 4096;
+
+	bool LoseDeviceReading(RHI::Device& device, const ShaderAsset& kernel, RHI::BufferHandle values, u64 vertices, u64 indices, u64 step) {
+		struct Push {
+			u64 vertices = 0;
+			u64 indices = 0;
+			u32 count = FAULT_COUNT;
+			u32 padding = 0;
+		};
+		RHI::PipelineHandle pipeline = MakeKernel(device, kernel);
+		EXPECT_TRUE(pipeline.IsValid());
+		for (u32 frame = 0; pipeline.IsValid() && frame < 600 && !device.IsLost(); ++frame) {
+			RHI::CommandList* cmd = device.BeginFrame();
+			cmd->Breadcrumb("FaultedKernel");
+			cmd->TransitionBuffer(values, RHI::ResourceState::UnorderedAccess);
+			cmd->SetPipeline(pipeline);
+			cmd->BindTransientSet(0, device.CreateTransientSet(pipeline, 0).WriteStorageBuffer(0, values, 0, FAULT_COUNT * 8).Commit());
+			Push push;
+			push.vertices = vertices + frame * step;
+			push.indices = indices + frame * step;
+			cmd->PushConstants({reinterpret_cast<const u8*>(&push), sizeof(push)});
+			cmd->Dispatch(FAULT_COUNT / 64);
+			device.EndFrame();
+			device.WaitIdle();
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		}
+		device.DestroyResource(pipeline);
+		return device.IsLost();
+	}
+
+	bool WaitForRebuild(RHI::Device& device) {
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+		bool rebuilt = false;
+		while (!rebuilt && std::chrono::steady_clock::now() < deadline) {
+			rebuilt = device.Recover();
+			if (!rebuilt) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			}
+		}
+		return rebuilt;
+	}
+
 	void FlushDeletes(RHI::Device& device) {
 		for (int i = 0; i < 2; ++i) {
 			device.BeginFrame();
@@ -744,54 +786,22 @@ TEST_F(DeviceLossFixture, FaultedAddressLosesDevice) {
 	if (!ImportFixture(kernel, "ComputeMeshFixture.hlsl")) {
 		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
 	}
-	constexpr u32 COUNT = 4096;
-	RHI::BufferHandle values = MakeStorage(*_device, COUNT * 8);
+	RHI::BufferHandle values = MakeStorage(*_device, FAULT_COUNT * 8);
 	RHI::TextureHandle sampled = MakeSampled(*_device, 8);
 	ASSERT_TRUE(values.IsValid() && sampled.IsValid());
 	const Vector<u8> pixels = Ramp(8 * 8 * 4, 9);
 	_device->UploadTexture(sampled, {pixels.data(), pixels.size()});
 
-	struct Push {
-		u64 vertices = 0;
-		u64 indices = 0;
-		u32 count = COUNT;
-		u32 padding = 0;
-	};
 	ScopedLog log;
-	RHI::PipelineHandle pipeline = MakeKernel(*_device, kernel);
-	ASSERT_TRUE(pipeline.IsValid());
 	const auto started = std::chrono::steady_clock::now();
-	for (int frame = 0; frame < 600 && !_device->IsLost(); ++frame) {
-		RHI::CommandList* cmd = _device->BeginFrame();
-		cmd->Breadcrumb("FaultedKernel");
-		cmd->TransitionBuffer(values, RHI::ResourceState::UnorderedAccess);
-		cmd->SetPipeline(pipeline);
-		cmd->BindTransientSet(0, _device->CreateTransientSet(pipeline, 0).WriteStorageBuffer(0, values, 0, COUNT * 8).Commit());
-		Push push;
-		push.vertices = 0x00007FDEAD000000ull + static_cast<u64>(frame) * 0x10000;
-		push.indices = 0x00007FBEEF000000ull + static_cast<u64>(frame) * 0x10000;
-		cmd->PushConstants({reinterpret_cast<const u8*>(&push), sizeof(push)});
-		cmd->Dispatch(COUNT / 64);
-		_device->EndFrame();
-		_device->WaitIdle();
-		std::this_thread::sleep_for(std::chrono::milliseconds(20));
-	}
-	_device->DestroyResource(pipeline);
-	if (!_device->IsLost()) {
+	if (!LoseDeviceReading(*_device, kernel, values, 0x00007FDEAD000000ull, 0x00007FBEEF000000ull, 0x10000)) {
 		_device->DestroyResource(values);
 		_device->DestroyResource(sampled);
 		GTEST_SKIP() << "driver survives a read of an unmapped address";
 	}
 	const auto lostAfter = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
 
-	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-	bool rebuilt = false;
-	while (!rebuilt && std::chrono::steady_clock::now() < deadline) {
-		rebuilt = _device->Recover();
-		if (!rebuilt) {
-			std::this_thread::sleep_for(std::chrono::milliseconds(100));
-		}
-	}
+	const bool rebuilt = WaitForRebuild(*_device);
 	const LogSink& seen = log.Delivered();
 	std::printf("lost after %lld ms\n%s", static_cast<long long>(lostAfter.count()), seen.Joined().c_str());
 	ASSERT_TRUE(rebuilt);
@@ -807,4 +817,42 @@ TEST_F(DeviceLossFixture, FaultedAddressLosesDevice) {
 	_device->DestroyResource(values);
 	_device->DestroyResource(sampled);
 	FlushDeletes(*_device);
+}
+
+TEST_F(DeviceLossFixture, FaultNamesDestroyedBuffer) {
+	if (TestPlatform::GetEnvironment("SHALLTEAR_TEST_GPU_FAULT").empty()) {
+		GTEST_SKIP() << "faults the GPU. Set SHALLTEAR_TEST_GPU_FAULT=1 to run";
+	}
+	ShaderAsset kernel;
+	if (!ImportFixture(kernel, "ComputeMeshFixture.hlsl")) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	RHI::BufferHandle values = MakeStorage(*_device, FAULT_COUNT * 8);
+	RHI::BufferHandle indices = MakeStorage(*_device, FAULT_COUNT * 4);
+	RHI::BufferDesc desc;
+	desc.size = 192ull << 20;
+	desc.usage = RHI::BufferUsage::Storage | RHI::BufferUsage::DeviceAddress;
+	desc.debugName = "Doomed";
+	RHI::BufferHandle doomed = _device->CreateBufferResource(desc);
+	ASSERT_TRUE(values.IsValid() && indices.IsValid() && doomed.IsValid());
+	Vector<u8> zeros{GetMemoryResource(MemTag::Graphics)};
+	zeros.assign(FAULT_COUNT * 4, 0);
+	_device->UploadBuffer(indices, {zeros.data(), zeros.size()});
+	const u64 address = _device->GetBufferDeviceAddress(doomed);
+	_device->DestroyResource(doomed);
+	FlushDeletes(*_device);
+
+	ScopedLog log;
+	const bool lost = LoseDeviceReading(*_device, kernel, values, address, _device->GetBufferDeviceAddress(indices), 0);
+	const bool rebuilt = WaitForRebuild(*_device);
+	const LogSink& seen = log.Delivered();
+	std::printf("%s", seen.Joined().c_str());
+	_device->DestroyResource(values);
+	_device->DestroyResource(indices);
+	FlushDeletes(*_device);
+	if (!lost) {
+		GTEST_SKIP() << "driver survives a read of an unmapped address";
+	}
+	ASSERT_TRUE(rebuilt);
+	EXPECT_GE(seen.Count(" -> buffer 'Doomed' (201326592 B, destroyed "), 1u) << seen.Joined();
 }

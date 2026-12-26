@@ -229,6 +229,11 @@ namespace Shalltear::RHI {
 			VkDebugUtilsMessageTypeFlagsEXT,
 			const VkDebugUtilsMessengerCallbackDataEXT* data,
 			void*) {
+			// bogus before layer 1.4.330 (address reports are a device extension)
+			if (data && data->pMessageIdName &&
+				std::string_view(data->pMessageIdName) == "VUID-VkDebugUtilsMessengerCreateInfoEXT-messageType-parameter") {
+				return VK_FALSE;
+			}
 			const char* message = (data && data->pMessage) ? data->pMessage : "<no message>";
 			if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) {
 				SLT_LOG_ERROR("Vulkan", "{}", message);
@@ -236,6 +241,27 @@ namespace Shalltear::RHI {
 				SLT_LOG_WARN("Vulkan", "{}", message);
 			} else {
 				SLT_LOG_DEBUG("Vulkan", "{}", message);
+			}
+			return VK_FALSE;
+		}
+
+		VKAPI_ATTR VkBool32 VKAPI_CALL AddressReportCallback(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
+															 const VkDebugUtilsMessengerCallbackDataEXT* data, void* user) {
+			DeviceImpl& impl = *static_cast<DeviceImpl*>(user);
+			const VkObjectType type = data->objectCount > 0 ? data->pObjects[0].objectType : VK_OBJECT_TYPE_UNKNOWN;
+			if ((type != VK_OBJECT_TYPE_BUFFER && type != VK_OBJECT_TYPE_IMAGE) || std::this_thread::get_id() != impl.mainThread ||
+				impl.reportedCount == std::size(impl.reported)) {
+				return VK_FALSE;
+			}
+			for (auto* next = static_cast<const VkBaseInStructure*>(data->pNext); next; next = next->pNext) {
+				if (next->sType != VK_STRUCTURE_TYPE_DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT) {
+					continue;
+				}
+				const auto& binding = *reinterpret_cast<const VkDeviceAddressBindingCallbackDataEXT*>(next);
+				if (binding.bindingType == VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT) {
+					impl.reported[impl.reportedCount++] = {binding.baseAddress, binding.size};
+				}
+				break;
 			}
 			return VK_FALSE;
 		}
@@ -374,7 +400,7 @@ namespace Shalltear::RHI {
 	} // anonymous namespace
 
 	void DeviceImpl::SetDebugName(u64 objectHandle, u32 objectType, const char* name) {
-		if (!fd.vkSetDebugUtilsObjectNameEXT || !name || lost) {
+		if (!validation || !fd.vkSetDebugUtilsObjectNameEXT || !name || lost) {
 			return;
 		}
 		VkDebugUtilsObjectNameInfoEXT info{VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT};
@@ -460,7 +486,7 @@ namespace Shalltear::RHI {
 		}
 		block.mapped = static_cast<u8*>(resultInfo.pMappedData);
 
-		auto [index, generation] = buffers.Acquire();
+		auto [index, generation] = buffers.Acquire(ResourceIdentity("UploadRingBlock"));
 		BufferResource& resource = buffers.slots[index].resource;
 		resource.buffer = block.buffer;
 		resource.allocation = VK_NULL_HANDLE;
@@ -473,6 +499,7 @@ namespace Shalltear::RHI {
 			addressInfo.buffer = block.buffer;
 			resource.deviceAddress = fd.vkGetBufferDeviceAddress(device, &addressInfo);
 		}
+		buffers.identities[index].range = {resource.deviceAddress, capacity};
 		block.handle = BufferHandle{index, generation};
 
 		SetDebugName(reinterpret_cast<u64>(block.buffer), VK_OBJECT_TYPE_BUFFER, "UploadRingBlock");
@@ -486,8 +513,10 @@ namespace Shalltear::RHI {
 		if (device && fd.vkDestroyDevice) {
 			fd.vkDestroyDevice(device, nullptr);
 		}
-		if (debugMessenger && fi.vkDestroyDebugUtilsMessengerEXT) {
-			reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(fi.vkDestroyDebugUtilsMessengerEXT)(instance, debugMessenger, nullptr);
+		for (VkDebugUtilsMessengerEXT messenger : {debugMessenger, addressMessenger}) {
+			if (messenger && fi.vkDestroyDebugUtilsMessengerEXT) {
+				reinterpret_cast<PFN_vkDestroyDebugUtilsMessengerEXT>(fi.vkDestroyDebugUtilsMessengerEXT)(instance, messenger, nullptr);
+			}
 		}
 		if (instance && fi.vkDestroyInstance) {
 			fi.vkDestroyInstance(instance, nullptr);
@@ -496,7 +525,9 @@ namespace Shalltear::RHI {
 		queue = VK_NULL_HANDLE;
 		physicalDevice = VK_NULL_HANDLE;
 		debugMessenger = VK_NULL_HANDLE;
+		addressMessenger = VK_NULL_HANDLE;
 		instance = VK_NULL_HANDLE;
+		destroyed.Clear();
 		fd = {};
 		fi = {};
 	}
@@ -571,7 +602,7 @@ namespace Shalltear::RHI {
 			enabledExtensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
 		}
 		bool haveDebugUtils = HasExtension(instanceExtensions, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-		if (impl->validation && haveDebugUtils) {
+		if (haveDebugUtils) {
 			enabledExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		}
 
@@ -724,15 +755,19 @@ namespace Shalltear::RHI {
 			impl->fi.vkEnumerateDeviceExtensionProperties(impl->physicalDevice, nullptr, &count, available.data());
 		}
 		const bool haveFaultExtension = HasExtension(available, VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
+		const bool haveAddressReports = haveDebugUtils && impl->fi.vkCreateDebugUtilsMessengerEXT &&
+										HasExtension(available, VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME);
 
 		bool tableFeatures = false;
 		VkPhysicalDeviceFaultFeaturesEXT faultFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
+		VkPhysicalDeviceAddressBindingReportFeaturesEXT reportFeatures{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ADDRESS_BINDING_REPORT_FEATURES_EXT};
 		{
 			VkPhysicalDeviceVulkan12Features supported12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
 			VkPhysicalDeviceFeatures2 supported{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
 			supported.pNext = &supported12;
 			if (haveFaultExtension) {
 				supported12.pNext = &faultFeatures;
+				faultFeatures.pNext = haveAddressReports ? &reportFeatures : nullptr;
 			}
 			impl->fi.vkGetPhysicalDeviceFeatures2(impl->physicalDevice, &supported);
 			tableFeatures = supported12.runtimeDescriptorArray && supported12.shaderSampledImageArrayNonUniformIndexing &&
@@ -754,6 +789,7 @@ namespace Shalltear::RHI {
 		}
 		impl->tableFeatures = tableFeatures;
 		impl->faultInfo = haveFaultExtension && faultFeatures.deviceFault == VK_TRUE;
+		impl->addressReports = impl->faultInfo && reportFeatures.reportAddressBinding == VK_TRUE;
 		impl->checkpoints = HasExtension(available, VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
 		if (impl->checkpoints) {
 			impl->marks.resize(static_cast<size_t>(MARK_COUNT) * MARK_LENGTH, '\0');
@@ -775,9 +811,19 @@ namespace Shalltear::RHI {
 		}
 		if (impl->faultInfo) {
 			deviceExtensions.push_back(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
-			faultFeatures.pNext = nullptr;
+			faultFeatures.pNext = impl->addressReports ? &reportFeatures : nullptr;
 			faultFeatures.deviceFaultVendorBinary = VK_FALSE;
 			features13.pNext = &faultFeatures;
+		}
+		if (impl->addressReports) {
+			deviceExtensions.push_back(VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME);
+			VkDebugUtilsMessengerCreateInfoEXT messengerInfo{VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT};
+			messengerInfo.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
+			messengerInfo.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT;
+			messengerInfo.pfnUserCallback = &AddressReportCallback;
+			messengerInfo.pUserData = impl;
+			reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(impl->fi.vkCreateDebugUtilsMessengerEXT)(
+				impl->instance, &messengerInfo, nullptr, &impl->addressMessenger);
 		}
 		if (impl->checkpoints) {
 			deviceExtensions.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
@@ -1077,14 +1123,15 @@ namespace Shalltear::RHI {
 				return false;
 			}
 		}
-		for (auto& slot : buffers.slots) {
-			if (slot.alive && !CreateBufferObject(slot.resource, nullptr)) {
+		for (size_t i = 0; i < buffers.slots.size(); ++i) {
+			if (buffers.slots[i].alive && !CreateBufferObject(buffers.slots[i].resource, buffers.identities[i])) {
 				failure = "buffer creation failed";
 				return false;
 			}
 		}
-		for (auto& slot : textures.slots) {
-			if (slot.alive && !CreateTextureObjects(slot.resource, nullptr)) {
+		for (size_t i = 0; i < textures.slots.size(); ++i) {
+			auto& slot = textures.slots[i];
+			if (slot.alive && !CreateTextureObjects(slot.resource, textures.identities[i])) {
 				failure = "texture creation failed";
 				return false;
 			}
@@ -1295,7 +1342,7 @@ namespace Shalltear::RHI {
 			return;
 		}
 
-		const u32 inWindow = losses.Note(static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now - created).count()));
+		const u32 inWindow = losses.Note(AgeMs());
 		const u64 delayMs = RebuildDelayMs(inWindow);
 		nextRebuild = now + std::chrono::milliseconds(delayMs);
 		SLT_LOG_ERROR("Graphics", "device lost ({} returned VK_ERROR_DEVICE_LOST, {} loss(es) in last {} s). Rebuilding in {} s", call, inWindow,
@@ -1363,27 +1410,57 @@ namespace Shalltear::RHI {
 		}
 		for (u32 i = 0; i < counts.addressInfoCount && i < addresses.size(); ++i) {
 			const VkDeviceFaultAddressInfoEXT& fault = addresses[i];
-			const u64 precision = fault.addressPrecision > 0 ? fault.addressPrecision : 1;
-			const u64 low = fault.reportedAddress & ~(precision - 1);
-			const u64 high = fault.reportedAddress | (precision - 1);
-			u32 owner = 0;
-			for (u32 index = 1; index < buffers.slots.size() && owner == 0; ++index) {
-				const BufferResource& buffer = buffers.slots[index].resource;
-				if (buffers.slots[index].alive && buffer.deviceAddress != 0 && high >= buffer.deviceAddress && low < buffer.deviceAddress + buffer.size) {
-					owner = index;
-				}
-			}
-			if (owner != 0) {
-				SLT_LOG_ERROR("Graphics", "  {} at 0x{:x} (in live {}-byte buffer)", FaultAddressName(fault.addressType), fault.reportedAddress,
-							  buffers.slots[owner].resource.size);
-			} else {
-				SLT_LOG_ERROR("Graphics", "  {} at 0x{:x} (in no live buffer)", FaultAddressName(fault.addressType), fault.reportedAddress);
-			}
+			const bool code = fault.addressType >= VK_DEVICE_FAULT_ADDRESS_TYPE_INSTRUCTION_POINTER_UNKNOWN_EXT;
+			SLT_LOG_ERROR("Graphics", "  {} at 0x{:x}{}", FaultAddressName(fault.addressType), fault.reportedAddress,
+						  code ? str() : " -> " + DescribeAddress(fault.reportedAddress, fault.addressPrecision));
 		}
 		for (u32 i = 0; i < counts.vendorInfoCount && i < vendors.size(); ++i) {
 			vendors[i].description[VK_MAX_DESCRIPTION_SIZE - 1] = '\0';
 			SLT_LOG_ERROR("Graphics", "  driver fault 0x{:x} (data 0x{:x}): {}", vendors[i].vendorFaultCode, vendors[i].vendorFaultData, vendors[i].description);
 		}
+	}
+
+	u64 DeviceImpl::AgeMs() const {
+		return static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - created).count());
+	}
+
+	AddressRange DeviceImpl::ReportedRange(VmaAllocation allocation) const {
+		if (reportedCount == 0) {
+			return {};
+		}
+		VmaAllocationInfo2 info{};
+		vmaGetAllocationInfo2(allocator, allocation, &info);
+		return RangeOfAllocation({reported, reportedCount}, info.blockSize, info.allocationInfo.offset, info.allocationInfo.size);
+	}
+
+	str DeviceImpl::DescribeAddress(u64 address, u64 precision) const {
+		FaultSuspect suspect(address, precision);
+		for (size_t i = 0; i < buffers.slots.size(); ++i) {
+			if (buffers.slots[i].alive) {
+				suspect.Consider(buffers.identities[i], "buffer");
+			}
+		}
+		for (size_t i = 0; i < textures.slots.size(); ++i) {
+			if (textures.slots[i].alive) {
+				suspect.Consider(textures.identities[i], textures.slots[i].resource.external ? "swapchain image" : "texture");
+			}
+		}
+		for (const DestroyedResource& resource : destroyed.GetAll()) {
+			suspect.Consider(resource.identity, resource.kind, resource.atMs);
+		}
+		return suspect.Describe(AgeMs(), addressReports ? "no known resource" : "no known buffer");
+	}
+
+	str DescribeAddress(const Device& device, u64 address, u64 precision) {
+		return DeviceImpl::Of(device).DescribeAddress(address, precision);
+	}
+
+	std::span<const ResourceIdentity> GetBufferIdentities(const Device& device) {
+		return DeviceImpl::Of(device).buffers.identities;
+	}
+
+	std::span<const ResourceIdentity> GetTextureIdentities(const Device& device) {
+		return DeviceImpl::Of(device).textures.identities;
 	}
 
 	std::span<const AdapterInfo> Device::GetAdapters() const {
@@ -1475,6 +1552,7 @@ namespace Shalltear::RHI {
 		row("optional", "imageCubeArray", features.core.features.imageCubeArray == VK_TRUE);
 		row("optional", "texture table (runtime arrays updated after bind)", impl.tableFeatures);
 		row("optional", VK_EXT_DEVICE_FAULT_EXTENSION_NAME, impl.faultInfo);
+		row("optional", VK_EXT_DEVICE_ADDRESS_BINDING_REPORT_EXTENSION_NAME, impl.addressReports);
 		row("optional", VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME, impl.checkpoints);
 		row("optional", "present wait", impl.presentWait != PresentWait::None);
 		row("optional", "desired present times", impl.displayTiming);

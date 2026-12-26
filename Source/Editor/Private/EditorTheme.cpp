@@ -131,6 +131,7 @@ namespace Shalltear::EditorTheme {
 .ed-asset-cell:hover { background-color: transparent; }
 .ed-asset-cell:active { background-color: transparent; }
 .ed-asset-cell:drop { background-color: var(--slt-drop); }
+.ed-asset-pane:drop { background-color: var(--slt-drop); }
 .ed-play-tint { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 20000; pointer-events: none; background-color: var(--ed-play-tint); }
 )css";
 

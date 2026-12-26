@@ -53,7 +53,6 @@ namespace Shalltear {
 		void OnCloseRequested(const WindowCloseRequestedEvent& event);
 		void OnWindowDestroyed(const WindowDestroyedEvent& event);
 		void OnWindowResized(const WindowResizedEvent& event);
-		void OnFilesDropped(const FilesDroppedEvent& event);
 		void OnWindowStateChanged(const WindowStateEvent& event);
 	private:
 		void RunFrame();
@@ -72,6 +71,7 @@ namespace Shalltear {
 		void FocusRuntimeView();
 		void RestoreViewAfterPlay();
 		void RouteGameplayInput();
+		void RefuseFilesOverPanels(bool refuse);
 		bool RuntimeViewHasInputFocus() const;
 		struct RuntimeViewPointer {
 			bool aimed = false;

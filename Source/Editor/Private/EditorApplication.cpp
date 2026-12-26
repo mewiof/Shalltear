@@ -243,6 +243,9 @@ namespace Shalltear {
 			if (face.IsValid()) {
 				_floatingChrome.push_back({window, face});
 			}
+			if (_wasPlaying) {
+				RefuseFilesOverPanels(true);
+			}
 		};
 		UISystem::SetFloatingDockWindowPolicy(std::move(floating));
 
@@ -252,7 +255,6 @@ namespace Shalltear {
 		WindowEvents::Destroyed.Subscribe(bus, self, &EditorApplication::OnWindowDestroyed);
 		WindowEvents::Resized.Subscribe(bus, self, &EditorApplication::OnWindowResized);
 		WindowEvents::StateChanged.Subscribe(bus, self, &EditorApplication::OnWindowStateChanged);
-		WindowEvents::FilesDropped.Subscribe(bus, self, &EditorApplication::OnFilesDropped);
 		if (_frameCostEnabled) {
 			WindowEvents::DragBegan.Subscribe(bus, self, &EditorApplication::OnFrameCostDragBegan);
 			WindowEvents::DragMoved.Subscribe(bus, self, &EditorApplication::OnFrameCostDragMoved);
@@ -1107,6 +1109,7 @@ namespace Shalltear {
 		_playMode.PumpMainThread();
 		if (_playMode.IsPlaying() != _wasPlaying) {
 			_clock.DropBankedTime();
+			RefuseFilesOverPanels(_playMode.IsPlaying());
 		}
 		if (_playMode.IsPlaying() && !_wasPlaying) {
 			FocusRuntimeView();
@@ -1383,10 +1386,15 @@ namespace Shalltear {
 		_frameCost.EndModalPeriod(Time::GetTicks());
 	}
 
-	void EditorApplication::OnFilesDropped(const FilesDroppedEvent& event) {
-		for (const str& path : event.paths) {
-			SLT_LOG_INFO("Editor", "File dropped: {}", path);
-		}
+	// game should not hear about files over other panels
+	void EditorApplication::RefuseFilesOverPanels(bool refuse) {
+		UISystem::ForEachContext([refuse](Handle<Window>, UI::Context& context) {
+			UI::ElementEvents& events = context.Events(context.GetRoot());
+			events.onDragOver = nullptr;
+			if (refuse) {
+				events.onDragOver = [](const UI::DragPayload&) { return false; };
+			}
+		});
 	}
 
 } // namespace Shalltear

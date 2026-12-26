@@ -2434,6 +2434,47 @@ TEST_F(AssetBrowserPanelTest, AssetDropOnTreeFolderMoves) {
 	EXPECT_EQ(AssetDatabase::LookupGuid(Path("project://Assets/Sub/notes.txt")), notes);
 }
 
+TEST_F(AssetBrowserPanelTest, DraggedFilesImportIntoFolderUnderThem) {
+	WriteSource("project://Assets/notes.txt", "n");
+	WriteSource("project://Assets/Sub/inner.txt", "i");
+	AssetDatabase::ScanProjectDirectory();
+	const std::filesystem::path outside = _root / "Outside";
+	std::filesystem::create_directories(outside);
+	const str one = (outside / "one.txt").generic_string();
+	const str two = (outside / "two.txt").generic_string();
+	FileSystem::WriteTextFile(Path(one), "1");
+	FileSystem::WriteTextFile(Path(two), "2");
+	Handle<EditorPanel> panel = OpenBrowser();
+	PanelBuild build{BrowserContextDesc()};
+	BuildAndSettle(*panel.Get(), build);
+
+	UI::DragPayload files;
+	files.type = UI::FilesPayload;
+	files.files = {one};
+	const UI::ElementHandle row = TreeRow(build.context, build.root, "Sub");
+	EXPECT_EQ(build.context.UpdateDragTarget(files, CenterOf(build.context, row)), row);
+	const UI::ElementHandle folder = FilePaneEntry(build.context, build.root, "Sub");
+	EXPECT_EQ(build.context.UpdateDragTarget(files, CenterOf(build.context, folder)), folder);
+	ASSERT_TRUE(build.context.DeliverDrop(files, CenterOf(build.context, folder)));
+	EXPECT_EQ(FileSystem::ReadTextFile(Path("project://Assets/Sub/one.txt")), "1");
+	EXPECT_FALSE(FileSystem::Exists(Path("project://Assets/one.txt")));
+	panel.Get()->OnTick(0.016f);
+	build.context.Update();
+
+	const UI::ElementHandle pane = FindClassed(build.context, build.root, "ed-asset-pane"_hash);
+	const UI::Rect& box = build.context.GetLayout(pane).borderBox;
+	const Vec2 empty{box.x + box.w * 0.5f, box.y + box.h - 4.0f};
+	files.files = {outside.generic_string(), two};
+	EXPECT_EQ(build.context.UpdateDragTarget(files, empty), pane);
+	ASSERT_TRUE(build.context.DeliverDrop(files, empty));
+	EXPECT_EQ(FileSystem::ReadTextFile(Path("project://Assets/two.txt")), "2");
+
+	files.files = {outside.generic_string()};
+	EXPECT_FALSE(build.context.IsAlive(build.context.UpdateDragTarget(files, empty)));
+	files.files = {(outside / "missing.txt").generic_string()};
+	EXPECT_FALSE(build.context.IsAlive(build.context.UpdateDragTarget(files, empty)));
+}
+
 TEST_P(AssetBrowserGestureTest, ModeParameterReallyChangesWhatIsBuilt) {
 	WriteFourRows();
 	Handle<EditorPanel> panel = OpenBrowser();

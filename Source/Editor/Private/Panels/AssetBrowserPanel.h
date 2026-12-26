@@ -15,10 +15,10 @@
 #include "Shalltear/Editor/EditorPanel.h"
 
 #include <optional>
+#include <vector>
 
 namespace Shalltear {
 
-	struct FilesDroppedEvent;
 	struct EditorPingRequestedEvent;
 	class SceneObject;
 
@@ -41,8 +41,6 @@ namespace Shalltear {
 		void OnTick(f32 deltaSeconds) override;
 		void OnOpen() override;
 		void OnSelectionChanged() override;
-
-		void OnFilesDropped(const FilesDroppedEvent& event);
 
 		void OnPingRequested(const EditorPingRequestedEvent& event);
 
@@ -79,9 +77,9 @@ namespace Shalltear {
 		bool GoToTypedPath(UI::Context& context, const str& typed);
 		void NavigateToFolder(const str& folder);
 		void OpenFolder(const str& relPath);
-		bool AcceptsDropInto(const UI::DragPayload& payload, const str& folderRelPath) const;
+		bool CanImportDragged(const std::vector<str>& paths);
+		bool AcceptsDropInto(const UI::DragPayload& payload, const str& folderRelPath);
 		void DropInto(UI::Context& context, const UI::DragPayload& payload, const str& folderRelPath);
-		str DropFolderAt(UI::Context& context, Vec2 point) const;
 		void SelectOnlyFile(const str& relPath);
 		void PublishFileSelectionFromList();
 		void PushFileSelectionToList();
@@ -181,8 +179,9 @@ namespace Shalltear {
 		ListLayout _fileListLayout = ListLayout::Rows;
 		f32 _fileListCellWidthPx = 0.0f;
 		f32 _fileListCellHeightPx = 0.0f;
-		UI::Context* _buildContext = nullptr;
 		str _lastImportFolder;
+		std::vector<str> _draggedPaths;
+		bool _canImportDragged = false;
 		UI::ElementHandle _contentRoot;
 
 		AssetBrowserOps::FolderHistory _history;

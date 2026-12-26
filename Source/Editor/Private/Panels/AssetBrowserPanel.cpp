@@ -10,7 +10,6 @@
 #include "Shalltear/Core/Scene/SceneObject.h"
 #include "Shalltear/Core/Scene/SceneSystem.h"
 #include "Shalltear/Core/UI/UISystem.h"
-#include "Shalltear/Core/Window/WindowEvents.h"
 #include "Shalltear/Core/Window/WindowSystem.h"
 #include "Shalltear/Core/UI/Widgets.h"
 
@@ -534,6 +533,7 @@ namespace Shalltear {
 		_fileListCellHeightPx = 0.0f;
 		EnsureFileList(context);
 
+		context.AddClass(filePane, "ed-asset-pane"_hash);
 		UI::Context* paneContext = &context;
 		context.Events(filePane).onDragOver = [this](const UI::DragPayload& payload) {
 			return AcceptsDropInto(payload, selectedFolder);
@@ -547,62 +547,32 @@ namespace Shalltear {
 		context.AddClass(_footerHost, StringHash("ed-panel-footer"));
 		BuildFooter(context);
 
-		_buildContext = &context;
 		EnsureScanned();
 		RebuildPanes(context);
 	}
 
 	void AssetBrowserPanel::OnOpen() {
 		Handle<AssetBrowserPanel> self(this);
-		WindowEvents::FilesDropped.Subscribe(EventBus::GetGlobal(), self, &AssetBrowserPanel::OnFilesDropped);
 		EditorEvents::PingRequested.Subscribe(EventBus::GetGlobal(), self, &AssetBrowserPanel::OnPingRequested);
 		SyncSelectionFromEditor();
 	}
 
-	void AssetBrowserPanel::OnFilesDropped(const FilesDroppedEvent& event) {
-		if (!_mounted || !_filePane.IsValid() || event.paths.empty()) {
-			return;
+	bool AssetBrowserPanel::CanImportDragged(const std::vector<str>& paths) {
+		if (_draggedPaths != paths) {
+			_draggedPaths = paths;
+			_canImportDragged = std::any_of(paths.begin(), paths.end(), [](const str& path) {
+				return FileSystem::Exists(Path(path)) && !FileSystem::IsDirectory(Path(path));
+			});
 		}
-		UI::Context* context = UISystem::GetContext(event.window);
-		if (!context || context != _buildContext) {
-			return;
-		}
-		Vec2 point{static_cast<f32>(event.clientPosPx.x), static_cast<f32>(event.clientPosPx.y)};
-		if (!context->GetLayout(_filePane).borderBox.Contains(point)) {
-			return;
-		}
-
-		str folder = DropFolderAt(*context, point);
-		if (folder.empty()) {
-			return;
-		}
-		if (!ImportExternalFiles(event.paths, folder).empty()) {
-			Rescan();
-		}
+		return _canImportDragged;
 	}
 
-	str AssetBrowserPanel::DropFolderAt(UI::Context& context, Vec2 point) const {
-		for (UI::ElementHandle hit = context.HitTest(point); context.IsAlive(hit) && hit != _filePane;) {
-			const UI::Element* element = context.GetElement(hit);
-			if (!element) {
-				break;
-			}
-			if (element->userTag == 0) {
-				hit = element->parent == UI::INVALID_UI_INDEX ? UI::ElementHandle{} : context.MakeHandle(element->parent);
-				continue;
-			}
-			const AssetBrowserOps::Entry* row = RowOf(element->userTag);
-			if (row && row->IsDirectory()) {
-				return row->relPath;
-			}
-			break;
-		}
-		return selectedFolder;
-	}
-
-	bool AssetBrowserPanel::AcceptsDropInto(const UI::DragPayload& payload, const str& folderRelPath) const {
+	bool AssetBrowserPanel::AcceptsDropInto(const UI::DragPayload& payload, const str& folderRelPath) {
 		if (folderRelPath.empty()) {
 			return false;
+		}
+		if (payload.type == UI::FilesPayload) {
+			return _mounted && CanImportDragged(payload.files);
 		}
 		if (payload.type == "Asset"_hash) {
 			if (!payload.data.Is<AssetDragData>()) {
@@ -649,6 +619,12 @@ namespace Shalltear {
 				return;
 			}
 			CreatePrefabsFrom(dragged, folderRelPath);
+			return;
+		}
+		if (payload.type == UI::FilesPayload) {
+			if (!ImportExternalFiles(payload.files, folderRelPath).empty()) {
+				Rescan();
+			}
 			return;
 		}
 		Path source = AssetDatabase::LookupPath(payload.data.As<AssetDragData>().guid);

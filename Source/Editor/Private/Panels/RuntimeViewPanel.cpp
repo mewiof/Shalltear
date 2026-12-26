@@ -113,6 +113,13 @@ namespace Shalltear {
 		UI::ElementHandle viewport = _viewport.Build(context, root);
 
 		context.Events(viewport).onKeyDown = [](Key, KeyMod) { return true; };
+		context.Events(viewport).onDragOver = [this](const UI::DragPayload& payload) {
+			return PanelManager::GetPlayModeState() == PlayModeState::Playing && _claimant == this &&
+				   UISystem::DragOverScreen(payload, PointerInScreen());
+		};
+		context.Events(viewport).onDrop = [this](const UI::DragPayload& payload, Vec2) {
+			UISystem::DropOnScreen(payload, PointerInScreen());
+		};
 
 		_screenLayer = context.CreateElement();
 		context.AppendChild(viewport, _screenLayer);
@@ -247,6 +254,13 @@ namespace Shalltear {
 		} else {
 			ReleaseScreenPointer();
 		}
+	}
+
+	Vec2 RuntimeViewPanel::PointerInScreen() const {
+		UI::Context& context = *GetPanelContext();
+		const UI::Rect rect = _viewport.GetRect(context);
+		const Vec2 pointer = context.GetPointerPosition();
+		return {pointer.x - rect.x, pointer.y - rect.y};
 	}
 
 	void RuntimeViewPanel::ReleaseScreenPointer() {

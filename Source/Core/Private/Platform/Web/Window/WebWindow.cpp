@@ -612,8 +612,11 @@ namespace Shalltear::WindowBackend {
 	void RestoreDisplayMode(u64) {
 	}
 
-	Handle<Window> WindowAtPoint(Vec2I, Handle<Window>) {
-		return {};
+	Handle<Window> WindowAtPoint(Vec2I screenPx, Handle<Window> ignore) {
+		if (!_window || _window->self == ignore || !RectI{0, 0, _window->sizePx.x, _window->sizePx.y}.Contains(screenPx)) {
+			return {};
+		}
+		return _window->self;
 	}
 
 	bool SetClipboardText(std::string_view utf8) {

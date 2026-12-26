@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xf7144537b5ee398dull
-#define SLT_BINDINGS_INPUT_DIGEST 0xd7c3400162a4f014ull
+#define SLT_BRIDGE_LAYOUT_HASH 0x1f3d9aed007fdcfbull
+#define SLT_BINDINGS_INPUT_DIGEST 0x72181e847689b309ull
 
 typedef struct SltString SltString;
 
@@ -3903,6 +3903,8 @@ typedef struct SltBindings {
 	int32_t (*uiSystemForEachScreenSurface)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSystemGetSurfaceName)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSystemInjectScreenInput)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSystemDragOverScreen)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiSystemDropOnScreen)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSystemCreateDockManager)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSystemGetDockManager)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiSystemRegisterPanel)(const uint64_t* arguments, uint64_t* results);

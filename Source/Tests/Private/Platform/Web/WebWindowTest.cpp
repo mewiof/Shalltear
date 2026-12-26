@@ -196,6 +196,15 @@ TEST_F(WebWindowTest, SecondWindowIsRefused) {
 	EXPECT_TRUE(_window.IsValid());
 }
 
+TEST_F(WebWindowTest, PointsInsideFindTheWindow) {
+	ASSERT_TRUE(_window.IsValid());
+	const Vec2I size = _window->GetClientSize();
+	EXPECT_EQ(WindowSystem::GetWindowAtPoint({0, 0}), _window);
+	EXPECT_EQ(WindowSystem::GetWindowAtPoint({size.x - 1, size.y - 1}), _window);
+	EXPECT_FALSE(WindowSystem::GetWindowAtPoint(size).IsValid());
+	EXPECT_FALSE(WindowSystem::GetWindowAtPoint({0, 0}, _window).IsValid());
+}
+
 TEST_F(WebWindowTest, LeavingThePageAsksTheGame) {
 	ASSERT_TRUE(_window.IsValid());
 	auto listener = MakeShared<CloseListener>();

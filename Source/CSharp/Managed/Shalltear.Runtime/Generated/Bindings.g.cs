@@ -3851,6 +3851,8 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemForEachScreenSurface;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemGetSurfaceName;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemInjectScreenInput;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSystemDragOverScreen;
+	public delegate* unmanaged<ulong*, ulong*, int> uiSystemDropOnScreen;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemCreateDockManager;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemGetDockManager;
 	public delegate* unmanaged<ulong*, ulong*, int> uiSystemRegisterPanel;
@@ -4589,7 +4591,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xf7144537b5ee398d;
+	internal const ulong LAYOUT_HASH = 0x1f3d9aed007fdcfb;
 
 	internal static SltBindings table;
 

@@ -51,6 +51,7 @@ namespace Shalltear {
 		void SyncScreen(UI::Context& context);
 		void ForwardInputToScreen(UI::Context& context, const UI::Rect& rect);
 		void ReleaseScreenPointer();
+		Vec2 PointerInScreen() const;
 
 		ViewportHost _viewport;
 		UI::ElementHandle _statusLabel;

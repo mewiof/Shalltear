@@ -215,6 +215,28 @@
 			"csharp": { "member": "InjectScreenInput", "kind": "method" }
 		},
 		{
+			"id": "DragOverScreen",
+			"cpp": "::Shalltear::UISystem::DragOverScreen(*payload, pointPx)",
+			"returns": "bool",
+			"params": [
+				{ "name": "payload", "type": "UIDragPayload" },
+				{ "name": "pointPx", "type": "Vec2" }
+			],
+			"csharp": { "member": "DragOverScreen", "kind": "method" },
+			"doc": "Offers a drag to the screen's UI (for OnDragOver of an element showing the screen)."
+		},
+		{
+			"id": "DropOnScreen",
+			"cpp": "::Shalltear::UISystem::DropOnScreen(*payload, pointPx)",
+			"returns": "bool",
+			"params": [
+				{ "name": "payload", "type": "UIDragPayload" },
+				{ "name": "pointPx", "type": "Vec2" }
+			],
+			"csharp": { "member": "DropOnScreen", "kind": "method" },
+			"doc": "Drops on the screen's UI (for OnDrop of an element showing the screen)."
+		},
+		{
 			"id": "CreateDockManager",
 			"cpp": "::Shalltear::UISystem::CreateDockManager(::Shalltear::Handle<::Shalltear::Window>(window))",
 			"returns": "UIDockManager",

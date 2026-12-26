@@ -2600,20 +2600,36 @@ namespace Shalltear::UI {
 		return _impl->HandleFor(found);
 	}
 
-	ElementHandle Context::UpdateDragTarget(const DragPayload& payload, Vec2 point) {
-		u32 hit = _impl->HitTestIndex(point, HitTestMode::Box);
-		u32 accepted = INVALID_UI_INDEX;
-		for (u32 walk = hit; walk != INVALID_UI_INDEX; walk = _impl->E(walk).parent) {
-			auto eventsIt = _impl->events.find(walk);
-			if (eventsIt != _impl->events.end() && eventsIt->second.onDragOver) {
-				if (eventsIt->second.onDragOver(payload)) {
-					accepted = walk;
-				}
-				break;
+	WindowInternal::DragAnswer ContextImpl::OfferDrag(const DragPayload& payload, Vec2 point) {
+		for (u32 walk = HitTestIndex(point, HitTestMode::Box); walk != INVALID_UI_INDEX; walk = E(walk).parent) {
+			auto eventsIt = events.find(walk);
+			if (eventsIt == events.end() || !eventsIt->second.onDragOver) {
+				continue;
 			}
+			const ElementHandle target = HandleFor(walk);
+			const std::function<bool(const DragPayload&)> onDragOver = eventsIt->second.onDragOver;
+			SetDragTarget(onDragOver(payload) ? ResolveIndex(target) : INVALID_UI_INDEX);
+			return dragTarget != INVALID_UI_INDEX ? WindowInternal::DragAnswer::Accepted : WindowInternal::DragAnswer::Refused;
 		}
-		_impl->SetDragTarget(accepted);
-		return _impl->HandleFor(accepted);
+		SetDragTarget(INVALID_UI_INDEX);
+		return WindowInternal::DragAnswer::None;
+	}
+
+	bool ContextImpl::DropOnTarget(const DragPayload& payload, Vec2 point) {
+		const u32 index = dragTarget;
+		SetDragTarget(INVALID_UI_INDEX);
+		auto eventsIt = events.find(index);
+		if (index == INVALID_UI_INDEX || eventsIt == events.end() || !eventsIt->second.onDrop) {
+			return false;
+		}
+		const std::function<void(const DragPayload&, Vec2)> onDrop = eventsIt->second.onDrop;
+		onDrop(payload, ToLayoutSpace(index, point));
+		return true;
+	}
+
+	ElementHandle Context::UpdateDragTarget(const DragPayload& payload, Vec2 point) {
+		_impl->OfferDrag(payload, point);
+		return _impl->HandleFor(_impl->dragTarget);
 	}
 
 	void Context::ClearDragTarget() {
@@ -2621,18 +2637,8 @@ namespace Shalltear::UI {
 	}
 
 	bool Context::DeliverDrop(const DragPayload& payload, Vec2 point) {
-		ElementHandle target = UpdateDragTarget(payload, point);
-		_impl->SetDragTarget(INVALID_UI_INDEX);
-		u32 index = _impl->ResolveIndex(target);
-		if (index == INVALID_UI_INDEX) {
-			return false;
-		}
-		auto eventsIt = _impl->events.find(index);
-		if (eventsIt != _impl->events.end() && eventsIt->second.onDrop) {
-			eventsIt->second.onDrop(payload, _impl->ToLayoutSpace(index, point));
-			return true;
-		}
-		return false;
+		_impl->OfferDrag(payload, point);
+		return _impl->DropOnTarget(payload, point);
 	}
 
 	void Context::Resize(Vec2I sizePx) {

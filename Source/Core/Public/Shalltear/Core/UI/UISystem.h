@@ -76,6 +76,8 @@ namespace Shalltear {
 		static void ForEachScreenSurface(const std::function<void(UISurfaceId, UI::Context&)>& visit);
 		static std::string_view GetSurfaceName(UISurfaceId surface);
 		static void InjectScreenInput(const InputEvent& event);
+		static bool DragOverScreen(const UI::DragPayload& payload, Vec2 pointPx);
+		static bool DropOnScreen(const UI::DragPayload& payload, Vec2 pointPx);
 
 		static UI::DockManager* CreateDockManager(Handle<Window> window);
 		static UI::DockManager* GetDockManager(Handle<Window> window);

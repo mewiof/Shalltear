@@ -354,6 +354,38 @@ public static unsafe partial class UISystem {
 		}
 	}
 
+	/// <summary>Offers a drag to the screen's UI (for OnDragOver of an element showing the screen).</summary>
+	public static bool DragOverScreen(UIDragPayload payload, Vec2 pointPx) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("UISystem.DragOverScreen");
+		}
+		ArgumentNullException.ThrowIfNull(payload);
+		ulong* slots = stackalloc ulong[3];
+		slots[0] = payload.Pointer;
+		SlotValues.Put(slots + 1, pointPx);
+		int status = Bindings.table.uiSystemDragOverScreen(slots, slots + 2);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UISystem.DragOverScreen");
+		}
+		return slots[2] != 0;
+	}
+
+	/// <summary>Drops on the screen's UI (for OnDrop of an element showing the screen).</summary>
+	public static bool DropOnScreen(UIDragPayload payload, Vec2 pointPx) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("UISystem.DropOnScreen");
+		}
+		ArgumentNullException.ThrowIfNull(payload);
+		ulong* slots = stackalloc ulong[3];
+		slots[0] = payload.Pointer;
+		SlotValues.Put(slots + 1, pointPx);
+		int status = Bindings.table.uiSystemDropOnScreen(slots, slots + 2);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "UISystem.DropOnScreen");
+		}
+		return slots[2] != 0;
+	}
+
 	public static UIDockManager? CreateDockManager(Window? window = null) {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("UISystem.CreateDockManager");

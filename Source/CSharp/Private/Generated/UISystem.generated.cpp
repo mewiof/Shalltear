@@ -257,6 +257,26 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t UISystemDragOverScreen(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::DragPayload* const payload = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::Vec2 pointPx = Slots::Read<::Shalltear::Vec2>(arguments + 1);
+				results[0] = (::Shalltear::UISystem::DragOverScreen(*payload, pointPx)) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t UISystemDropOnScreen(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::UI::DragPayload* const payload = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::Vec2 pointPx = Slots::Read<::Shalltear::Vec2>(arguments + 1);
+				results[0] = (::Shalltear::UISystem::DropOnScreen(*payload, pointPx)) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UISystemCreateDockManager(const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::Window* const window = reinterpret_cast<::Shalltear::Window*>(static_cast<uintptr_t>(arguments[0]));
@@ -549,6 +569,8 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.uiSystemForEachScreenSurface = &UISystemForEachScreenSurface;
 		table.uiSystemGetSurfaceName = &UISystemGetSurfaceName;
 		table.uiSystemInjectScreenInput = &UISystemInjectScreenInput;
+		table.uiSystemDragOverScreen = &UISystemDragOverScreen;
+		table.uiSystemDropOnScreen = &UISystemDropOnScreen;
 		table.uiSystemCreateDockManager = &UISystemCreateDockManager;
 		table.uiSystemGetDockManager = &UISystemGetDockManager;
 		table.uiSystemRegisterPanel = &UISystemRegisterPanel;

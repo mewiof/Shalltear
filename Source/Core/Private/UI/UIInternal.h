@@ -16,6 +16,7 @@
 #include "Shalltear/Core/Graphics/TextureAsset.h"
 
 #include "UI/RichText.h"
+#include "Window/DragAnswer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -611,7 +612,10 @@ namespace Shalltear::UI {
 		size_t LowestScrimmedPopup() const;
 		bool IsBehindPopupScrim(u32 index) const;
 
+		static ContextImpl& Of(Context& context) { return *context._impl; }
 		void SetDragTarget(u32 index);
+		WindowInternal::DragAnswer OfferDrag(const DragPayload& payload, Vec2 point);
+		bool DropOnTarget(const DragPayload& payload, Vec2 point);
 
 		// idx must be a live slot
 		Element& E(u32 index) { return elements[index]; }

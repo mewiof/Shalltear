@@ -38,6 +38,7 @@ namespace Shalltear {
 	namespace {
 
 		using namespace Shalltear::UI;
+		using WindowInternal::DragAnswer;
 
 		const u8 _FRAME_STAGE_OWNER = 0;
 
@@ -48,6 +49,7 @@ namespace Shalltear {
 			bool floating = false;
 			UI::ElementHandle dockHost{};
 			bool owesCursorRestore = false;
+			bool dragAsked = false;
 			Vec2I renderSizeSeen{};
 		};
 
@@ -61,6 +63,8 @@ namespace Shalltear {
 			bool screen = false;
 			UIScreenSurfaceDesc screenDesc;
 			bool pointerInside = false;
+			bool dragAsked = false;
+			bool dragSuppressesHover = false;
 		};
 
 		struct PanelEntry {
@@ -117,7 +121,7 @@ namespace Shalltear {
 
 			bool dragPayloadActive = false;
 			UI::DragPayload dragPayload;
-			Handle<Window> ghostWindow;
+			UI::Context* ghostContext = nullptr;
 			UI::ElementHandle ghostElement;
 
 			Handle<Window> dragTarget;
@@ -378,68 +382,107 @@ namespace Shalltear {
 			});
 		}
 
-		void DestroyDragGhost(UIState& state) {
-			if (state.ghostElement.IsValid()) {
-				if (WindowUI* entry = state.Find(state.ghostWindow)) {
-					if (entry->context) {
-						entry->context->DestroyElement(state.ghostElement);
-					}
+		bool HasElementUnder(const UI::Context& context, Vec2 point) {
+			UI::ElementHandle hit = context.HitTest(point);
+			return hit.IsValid() && !(hit == context.GetRoot());
+		}
+
+		DragAnswer OfferDragTo(UI::Context& context, const UI::DragPayload& payload, Vec2 point, bool dropped) {
+			UI::ContextImpl& impl = UI::ContextImpl::Of(context);
+			impl.lastMousePos = point;
+			const DragAnswer answer = impl.OfferDrag(payload, point);
+			if (dropped && answer == DragAnswer::Accepted) {
+				impl.DropOnTarget(payload, point);
+			}
+			return answer;
+		}
+
+		DragAnswer OfferDragToScreen(UIState& state, const UI::DragPayload& payload, Vec2 point, bool dropped) {
+			for (auto it = state.screenOrder.rbegin(); it != state.screenOrder.rend(); ++it) {
+				UISurface& surface = state.surfaces[*it];
+				const bool covered = HasElementUnder(*surface.context, point);
+				surface.dragAsked = true;
+				const DragAnswer answer = OfferDragTo(*surface.context, payload, point, dropped);
+				if (covered || answer != DragAnswer::None) {
+					return answer;
 				}
 			}
+			return DragAnswer::None;
+		}
+
+		void ClearUnaskedDragTargets(UIState& state) {
+			for (WindowUI& entry : state.windows) {
+				if (!std::exchange(entry.dragAsked, false)) {
+					entry.context->ClearDragTarget();
+				}
+			}
+			for (UISurface& surface : state.surfaces) {
+				if (!std::exchange(surface.dragAsked, false)) {
+					surface.context->ClearDragTarget();
+				}
+			}
+		}
+
+		DragAnswer OfferDrag(UIState& state, Handle<Window> window, const UI::DragPayload& payload, Vec2 point, bool dropped) {
+			DragAnswer answer = DragAnswer::None;
+			bool covered = false;
+			if (WindowUI* entry = state.Find(window)) {
+				covered = HasElementUnder(*entry->context, point);
+				entry->dragAsked = true;
+				answer = OfferDragTo(*entry->context, payload, point, dropped);
+			}
+			if (answer == DragAnswer::None && !covered && state.ScreenIsWindow(window)) {
+				answer = OfferDragToScreen(state, payload, point, dropped);
+			}
+			ClearUnaskedDragTargets(state);
+			return answer;
+		}
+
+		void DestroyDragGhost(UIState& state) {
+			if (UISystem::IsContextLive(state.ghostContext)) {
+				state.ghostContext->DestroyElement(state.ghostElement);
+			}
 			state.ghostElement = {};
-			state.ghostWindow = {};
+			state.ghostContext = nullptr;
 		}
 
 		void EndDragPayload(UIState& state) {
 			DestroyDragGhost(state);
-			for (WindowUI& entry : state.windows) {
-				if (entry.context) {
-					entry.context->ClearDragTarget();
-				}
-			}
+			ClearUnaskedDragTargets(state);
 			state.dragPayloadActive = false;
 			state.dragPayload = {};
 		}
 
-		void UpdateDragPayloadFlow(UIState& state) {
-			Handle<Window> hoveredWindow;
-			if (WindowSystem::IsInitialized()) {
-				hoveredWindow = WindowSystem::GetWindowAtPoint(Input::GetMousePosition());
+		UI::Context* GhostContextFor(UIState& state, Handle<Window> window) {
+			if (WindowUI* entry = state.Find(window)) {
+				return entry->context;
 			}
-			WindowUI* hovered = hoveredWindow.IsValid() ? state.Find(hoveredWindow) : nullptr;
-			Vec2 clientMouse{};
-			if (hovered) {
-				Vec2I client = Input::GetMousePosition(hoveredWindow);
-				clientMouse = {static_cast<f32>(client.x), static_cast<f32>(client.y)};
-			}
+			return state.ScreenIsWindow(window) && !state.screenOrder.empty() ? state.surfaces[state.screenOrder.back()].context : nullptr;
+		}
 
-			if (!Input::IsMouseButtonDown(MouseButton::Left)) {
-				if (hovered && hovered->context) {
-					hovered->context->DeliverDrop(state.dragPayload, clientMouse);
-				}
+		void UpdateDragPayloadFlow(UIState& state) {
+			Handle<Window> window;
+			if (WindowSystem::IsInitialized()) {
+				window = WindowSystem::GetWindowAtPoint(Input::GetMousePosition());
+			}
+			const Vec2I pointer = Input::GetMousePosition(window);
+			const Vec2 clientMouse{static_cast<f32>(pointer.x), static_cast<f32>(pointer.y)};
+			const bool dropped = !Input::IsMouseButtonDown(MouseButton::Left);
+			OfferDrag(state, window, state.dragPayload, clientMouse, dropped);
+			if (dropped || !state.dragPayloadActive) {
 				EndDragPayload(state);
 				return;
 			}
 
-			for (WindowUI& entry : state.windows) {
-				if (!entry.context) {
-					continue;
-				}
-				if (hovered == &entry) {
-					entry.context->UpdateDragTarget(state.dragPayload, clientMouse);
-				} else {
-					entry.context->ClearDragTarget();
-				}
-			}
-
-			if (!hovered || !hovered->context) {
+			UI::Context* over = GhostContextFor(state, window);
+			if (!over) {
 				DestroyDragGhost(state);
 				return;
 			}
-			UI::Context& ctx = *hovered->context;
-			if (!(state.ghostWindow == hoveredWindow) || !ctx.IsAlive(state.ghostElement)) {
+			UI::Context& ctx = *over;
+			if (state.ghostContext != over || !ctx.IsAlive(state.ghostElement)) {
 				DestroyDragGhost(state);
-				state.ghostWindow = hoveredWindow;
+				state.ghostContext = over;
 				state.ghostElement = ctx.CreateElement();
 				ctx.AppendChild(ctx.GetRoot(), state.ghostElement);
 				ctx.SetHoverable(state.ghostElement, false);
@@ -874,11 +917,6 @@ namespace Shalltear {
 			}
 		}
 
-		bool HasElementUnder(const UI::Context& context, Vec2 point) {
-			UI::ElementHandle hit = context.HitTest(point);
-			return hit.IsValid() && !(hit == context.GetRoot());
-		}
-
 		UISurface* TopmostScreenSurfaceUnder(UIState& state, Vec2 point) {
 			for (auto it = state.screenOrder.rbegin(); it != state.screenOrder.rend(); ++it) {
 				UISurface& surface = state.surfaces[*it];
@@ -1184,6 +1222,14 @@ namespace Shalltear {
 		RouteScreenInput(*_state, event, nullptr);
 	}
 
+	bool UISystem::DragOverScreen(const UI::DragPayload& payload, Vec2 pointPx) {
+		return _state && OfferDragToScreen(*_state, payload, pointPx, false) == DragAnswer::Accepted;
+	}
+
+	bool UISystem::DropOnScreen(const UI::DragPayload& payload, Vec2 pointPx) {
+		return _state && OfferDragToScreen(*_state, payload, pointPx, true) == DragAnswer::Accepted;
+	}
+
 	UI::DockManager* UISystem::CreateDockManager(Handle<Window> window) {
 		if (!_state) {
 			return nullptr;
@@ -1474,6 +1520,10 @@ namespace Shalltear {
 		}
 
 		for (UISurface& surface : state.surfaces) {
+			if (surface.screen && surface.dragSuppressesHover != state.dragPayloadActive) {
+				surface.dragSuppressesHover = state.dragPayloadActive;
+				surface.context->SetHoverSuppressed(state.dragPayloadActive);
+			}
 			surface.context->Update();
 		}
 

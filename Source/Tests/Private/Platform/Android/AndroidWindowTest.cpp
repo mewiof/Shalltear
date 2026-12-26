@@ -131,6 +131,16 @@ TEST_F(AndroidWindowTest, ResizeReportsUprightSize) {
 	EXPECT_GT(window->GetMonitor().refreshRate, 0.0f);
 }
 
+TEST_F(AndroidWindowTest, PointsInsideFindTheWindow) {
+	const Handle<Window> window = WindowSystem::Create(WindowDesc{});
+	ASSERT_TRUE(PumpUntilVisible(window));
+	const Vec2I size = window->GetClientSize();
+	EXPECT_EQ(WindowSystem::GetWindowAtPoint({0, 0}), window);
+	EXPECT_EQ(WindowSystem::GetWindowAtPoint({size.x - 1, size.y - 1}), window);
+	EXPECT_FALSE(WindowSystem::GetWindowAtPoint(size).IsValid());
+	EXPECT_FALSE(WindowSystem::GetWindowAtPoint({0, 0}, window).IsValid());
+}
+
 TEST_F(AndroidWindowTest, ClipboardRoundTrips) {
 	const Handle<Window> window = WindowSystem::Create(WindowDesc{});
 	ASSERT_TRUE(PumpUntilVisible(window));

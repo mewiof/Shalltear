@@ -477,6 +477,8 @@ namespace Shalltear::UI {
 
 		LayoutStats layoutStats;
 
+		RenderList redrawnBox;
+
 		PaintStats paintStats;
 
 		TreeStats treeStats;

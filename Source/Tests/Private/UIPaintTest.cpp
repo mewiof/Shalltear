@@ -519,6 +519,159 @@ TEST(UIPaintTest, CustomDrawMayCreateElements) {
 	EXPECT_NEAR(list.quads[3].color0.a, 0.5f, 0.001f);
 }
 
+TEST(UIPaintTest, TintFromCustomDrawShowsSameFrame) {
+	UI::Context ctx(Desc(), nullptr);
+	UI::ElementHandle mark = MakeChild(ctx, ctx.GetRoot(), SolidBox(20.0f, 20.0f, Color::White()));
+	bool on = false;
+	u32 draws = 0;
+	ctx.Events(mark).onClick = [&] { on = !on; };
+	ctx.Events(mark).customDraw = [&](UI::Context& context, UI::ElementHandle self, UI::PaintScope&) {
+		context.SetTint(self, on ? Color::White() : Color::Clear());
+		++draws;
+	};
+	UI::RenderList list;
+	auto shownAlpha = [&] {
+		ctx.BuildRenderList(list);
+		return list.quads.size() == 1 ? list.quads[0].color0.a : -1.0f;
+	};
+
+	ctx.Update();
+	EXPECT_EQ(shownAlpha(), 0.0f);
+	ClickElement(ctx, mark);
+	ASSERT_TRUE(on);
+	EXPECT_EQ(shownAlpha(), 1.0f);
+	ClickElement(ctx, mark);
+	EXPECT_EQ(shownAlpha(), 0.0f);
+	EXPECT_EQ(draws, 3u);
+}
+
+namespace {
+
+	using LookChange = void (*)(UI::Context&, UI::ElementHandle);
+
+	constexpr Color LookTint{0.25f, 0.5f, 0.75f, 0.5f};
+
+	void SetLookTint(UI::Context& context, UI::ElementHandle element) {
+		context.SetTint(element, LookTint);
+	}
+
+	void AddLookClass(UI::Context& context, UI::ElementHandle element) {
+		context.AddClass(element, "look"_hash);
+	}
+
+	void AddLookClassAndRead(UI::Context& context, UI::ElementHandle element) {
+		context.AddClass(element, "look"_hash);
+		(void)context.GetComputedStyle(element);
+	}
+
+	UI::RenderList PaintLook(const UI::Style& style, LookChange change, bool inCustomDraw, f32 panelRadius = 0.0f) {
+		MockFontSystem fonts;
+		UI::Context ctx(Desc(), &fonts);
+		ctx.LoadStyleSheet(".look { background: #336699; border-color: #ff0000; border-radius: 6px; "
+						   "box-shadow: 0 2px 4px #000000, inset 0 0 0 2px #00ff00; color: #0000ff; }");
+		MakeChild(ctx, ctx.GetRoot(), SolidBox(10.0f, 10.0f, Color::White()));
+		UI::Style panelStyle = FixedBox(120.0f, 40.0f);
+		panelStyle.borderRadius = UI::Radii::All(panelRadius);
+		panelStyle.overflow = panelRadius > 0.0f ? UI::Overflow::Hidden : UI::Overflow::Visible;
+		UI::ElementHandle panel = MakeChild(ctx, ctx.GetRoot(), panelStyle);
+		for (int i = 0; i < 2; ++i) {
+			UI::ElementHandle host = MakeChild(ctx, panel, style);
+			ctx.SetTextString(host, "a");
+			MakeChild(ctx, host, SolidBox(5.0f, 5.0f, Color::White()));
+			ctx.Events(host).customDraw = [=](UI::Context& context, UI::ElementHandle self, UI::PaintScope& scope) {
+				scope.EmitQuad({12.0f, 2.0f, 4.0f, 4.0f}, Color::Red());
+				if (inCustomDraw) {
+					change(context, self);
+				}
+				scope.EmitTexturedQuad({18.0f, 2.0f, 4.0f, 4.0f}, {9, 1}, {0.0f, 0.0f, 1.0f, 1.0f}, Color::White());
+				scope.EmitQuad({24.0f, 2.0f, 4.0f, 4.0f}, Color::Blue());
+			};
+			if (!inCustomDraw) {
+				change(ctx, host);
+			}
+		}
+		ctx.Update();
+		UI::RenderList list;
+		ctx.BuildRenderList(list);
+		return list;
+	}
+
+	void ExpectSameLook(const char* name, const UI::Style& style, LookChange change, f32 panelRadius = 0.0f) {
+		SCOPED_TRACE(name);
+		const UI::RenderList late = PaintLook(style, change, true, panelRadius);
+		const UI::RenderList early = PaintLook(style, change, false, panelRadius);
+		ASSERT_EQ(late.quads.size(), early.quads.size());
+		for (size_t i = 0; i < early.quads.size(); ++i) {
+			EXPECT_EQ(std::memcmp(&late.quads[i], &early.quads[i], sizeof(UI::UIQuad)), 0) << i;
+		}
+		ASSERT_EQ(late.commands.size(), early.commands.size());
+		for (size_t i = 0; i < early.commands.size(); ++i) {
+			const UI::UICommand& a = late.commands[i];
+			const UI::UICommand& b = early.commands[i];
+			EXPECT_TRUE(a.kind == b.kind && a.sampler == b.sampler && a.z == b.z && a.texture == b.texture) << i;
+			EXPECT_TRUE(a.firstQuad == b.firstQuad && a.quadCount == b.quadCount && a.layerBounds == b.layerBounds) << i;
+		}
+	}
+
+} // anonymous namespace
+
+TEST(UIPaintTest, CustomDrawTintCoversWholeBox) {
+	const UI::Style plain = SolidBox(60.0f, 40.0f, Color::White());
+	const UI::RenderList tinted = PaintLook(plain, SetLookTint, true);
+	ASSERT_GE(tinted.quads.size(), 2u);
+	EXPECT_EQ(tinted.quads[1].color0, LookTint);
+	ExpectSameLook("plain", plain, SetLookTint);
+
+	UI::Style image = plain;
+	image.background = UI::Brush::ImageBrush({3, 1});
+	ExpectSameLook("image", image, SetLookTint);
+
+	UI::Style framed = plain;
+	framed.background = UI::Brush::Gradient(Color::White(), Color::Black());
+	framed.borderWidth = UI::Edges::All(2.0f);
+	framed.AddBoxShadow({0.0f, 3.0f, 6.0f, 0.0f, Color::White(), false});
+	framed.AddBoxShadow({0.0f, 0.0f, 0.0f, 2.0f, Color::White(), true});
+	ExpectSameLook("framed", framed, SetLookTint);
+
+	UI::Style faded = framed;
+	faded.opacity = 0.5f;
+	ExpectSameLook("faded", faded, SetLookTint);
+
+	UI::Style rounded = framed;
+	rounded.overflow = UI::Overflow::Hidden;
+	rounded.borderRadius = UI::Radii::All(8.0f);
+	ExpectSameLook("rounded", rounded, SetLookTint);
+
+	UI::Style turned = framed;
+	turned.rotate = 20.0f;
+	ExpectSameLook("turned", turned, SetLookTint);
+
+	UI::Style lifted = framed;
+	lifted.zIndex = 2;
+	lifted.dropShadow = {2.0f, 2.0f, 4.0f, Color::White()};
+	ExpectSameLook("lifted", lifted, SetLookTint);
+}
+
+TEST(UIPaintTest, CustomDrawClassRestylesItsBox) {
+	UI::Style bare = FixedBox(60.0f, 40.0f);
+	bare.borderWidth = UI::Edges::All(1.0f);
+	const UI::RenderList restyled = PaintLook(bare, AddLookClass, true);
+	ASSERT_GE(restyled.quads.size(), 5u);
+	EXPECT_NEAR(restyled.quads[2].color0.b, 0.6f, 0.001f);
+	ExpectSameLook("class", bare, AddLookClass);
+	ExpectSameLook("class + read", bare, AddLookClassAndRead);
+	ExpectSameLook("in a rounded panel", bare, AddLookClass, 6.0f);
+
+	UI::Style faded = FixedBox(60.0f, 40.0f);
+	faded.opacity = 0.5f;
+	ExpectSameLook("faded", faded, AddLookClass);
+
+	UI::Style rounded = bare;
+	rounded.overflow = UI::Overflow::Hidden;
+	rounded.borderRadius = UI::Radii::All(4.0f);
+	ExpectSameLook("rounded", rounded, AddLookClass);
+}
+
 TEST(UIPaintTest, TexturedQuadCarriesEncodingCallerAskedFor) {
 	UI::Context ctx(Desc(), nullptr);
 	UI::ElementHandle host = MakeChild(ctx, ctx.GetRoot(), FixedBox(100.0f, 100.0f));

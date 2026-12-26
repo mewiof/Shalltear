@@ -153,6 +153,51 @@ namespace Shalltear::UI {
 			list.commands.push_back(command);
 		}
 
+		struct ListEnd {
+			size_t quads = 0;
+			size_t commands = 0;
+			u32 lastQuadCount = 0;
+		};
+
+		ListEnd EndOf(const RenderList& list) {
+			return {list.quads.size(), list.commands.size(), list.commands.empty() ? 0u : list.commands.back().quadCount};
+		}
+
+		void CutTo(RenderList& list, const ListEnd& end) {
+			list.quads.erase(list.quads.begin() + static_cast<std::ptrdiff_t>(end.quads), list.quads.end());
+			list.commands.erase(list.commands.begin() + static_cast<std::ptrdiff_t>(end.commands), list.commands.end());
+			if (!list.commands.empty()) {
+				list.commands.back().quadCount = end.lastQuadCount;
+			}
+		}
+
+		void CopyPast(const RenderList& from, const ListEnd& end, RenderList& to) {
+			for (size_t i = end.commands > 0 ? end.commands - 1 : 0; i < from.commands.size(); ++i) {
+				const UICommand& command = from.commands[i];
+				if (command.kind != UICommandKind::Quads) {
+					if (i >= end.commands) {
+						to.commands.push_back(command);
+					}
+					continue;
+				}
+				const u32 past = command.firstQuad + command.quadCount;
+				for (u32 quad = std::max(command.firstQuad, static_cast<u32>(end.quads)); quad < past; ++quad) {
+					PushQuad(to, from.quads[quad], command.texture, command.sampler, command.z);
+				}
+			}
+		}
+
+		void ReplaceBox(RenderList& list, const ListEnd& start, const ListEnd& end, RenderList& box, bool restyled) {
+			if (!restyled) {
+				SLT_CORE_ASSERT(box.quads.size() == end.quads - start.quads);
+				std::copy(box.quads.begin(), box.quads.end(), list.quads.begin() + static_cast<std::ptrdiff_t>(start.quads));
+				return;
+			}
+			CopyPast(list, end, box);
+			CutTo(list, start);
+			CopyPast(box, {}, list);
+		}
+
 		struct EmitParams {
 			Rect rect{};
 			Color colorSRGB = Color::White();
@@ -1178,56 +1223,70 @@ namespace Shalltear::UI {
 				}
 			}
 
-			bool hasOwnBox = style.background.type != BrushType::None || style.boxShadowCount > 0;
-			auto emitOutsetShadows = [&](f32 opacity, const Rect& boxClip, const Radii& boxClipRadii) {
-				if (hasOwnBox) {
-					EmitOutsetShadows(state, index, drawBounds, opacity, effectiveZ, boxClip, boxClipRadii);
-				}
-			};
-			auto emitBoxItself = [&](f32 opacity, const Rect& boxClip, const Radii& boxClipRadii) {
-				if (hasOwnBox) {
-					EmitBackgroundAndInsetShadows(state, index, drawBounds, opacity, effectiveZ,
-												  boxClip, boxClipRadii, ownOuterRadii);
-				}
-				EmitBorder(state, index, drawBounds, opacity, effectiveZ, boxClip, boxClipRadii, ownOuterRadii);
-			};
-
 			const bool castsShadow = style.dropShadow.color.a > 0.0f;
 			const u32 shadowPush = castsShadow ? OpenShadowScope(state, effectiveZ) : 0u;
 
-			if (needsLayer && !outsetShadowInsideLayer) {
-				emitOutsetShadows(combinedOpacity, clipRect, clipRadii);
-			}
-
-			Rect drawClipRect;
-			Radii drawClipRadii;
-			f32 drawOpacity;
 			if (needsLayer) {
 				childClipRect = RectIntersect(childClipRect, state.frame);
-
-				UICommand push;
-				push.kind = UICommandKind::PushLayer;
-				push.z = effectiveZ;
-				push.layerBounds = childClipRect;
-				state.list->commands.push_back(push);
-				drawClipRect = childClipRect;
-				drawClipRadii = ZeroRadii;
-				drawOpacity = 1.0f;
-				childClipRect = drawClipRect;
-			} else {
-				drawClipRect = childClipRect;
-				drawClipRadii = childClipRadii;
-				drawOpacity = combinedOpacity;
 			}
+			const Rect drawClipRect = childClipRect;
+			const Radii drawClipRadii = needsLayer ? ZeroRadii : childClipRadii;
+			const f32 drawOpacity = needsLayer ? 1.0f : combinedOpacity;
 
-			if (!needsLayer || outsetShadowInsideLayer) {
-				emitOutsetShadows(drawOpacity, drawClipRect, drawClipRadii);
-			}
-			emitBoxItself(drawOpacity, drawClipRect, drawClipRadii);
+			RenderList& list = *state.list;
+			ListEnd boxStart;
+			ListEnd boxEnd;
+			bool restyled = false;
+			for (bool redraw = false;; redraw = true) {
+				if (hasCustomDraw && !redraw) {
+					boxStart = EndOf(list);
+				}
 
-			if (hasCustomDraw) {
-				PaintScope scope = PaintScopeAccess::Make(state.list, &state.ink, drawClipRect, drawClipRadii, drawOpacity, effectiveZ);
+				const Style& look = ctx.ComputedS(index);
+				const bool hasOwnBox = look.background.type != BrushType::None || look.boxShadowCount > 0;
+				if (hasOwnBox && needsLayer && !outsetShadowInsideLayer) {
+					EmitOutsetShadows(state, index, drawBounds, combinedOpacity, effectiveZ, clipRect, clipRadii);
+				}
+				if (needsLayer) {
+					UICommand push;
+					push.kind = UICommandKind::PushLayer;
+					push.z = effectiveZ;
+					push.layerBounds = drawClipRect;
+					state.list->commands.push_back(push);
+				}
+				if (hasOwnBox) {
+					if (!needsLayer || outsetShadowInsideLayer) {
+						EmitOutsetShadows(state, index, drawBounds, drawOpacity, effectiveZ, drawClipRect, drawClipRadii);
+					}
+					EmitBackgroundAndInsetShadows(state, index, drawBounds, drawOpacity, effectiveZ,
+												  drawClipRect, drawClipRadii, ownOuterRadii);
+				}
+				EmitBorder(state, index, drawBounds, drawOpacity, effectiveZ, drawClipRect, drawClipRadii, ownOuterRadii);
+				if (redraw || !hasCustomDraw) {
+					break;
+				}
+
+				boxEnd = EndOf(list);
+				const Color boxTint = element.tint;
+				const u64 recalcs = ctx.styleStats.recalcs;
+				PaintScope scope = PaintScopeAccess::Make(&list, &state.ink, drawClipRect, drawClipRadii, drawOpacity, effectiveZ);
 				eventsIt->second.customDraw(*ctx.owner, ctx.HandleFor(index), scope);
+
+				// flag already cleared by a style read in customDraw
+				restyled = HasFlag(ctx.E(index).flags, ElementFlags::DirtyStyle) || ctx.styleStats.recalcs != recalcs;
+				if (!restyled && ctx.E(index).tint == boxTint) {
+					break;
+				}
+				if (restyled) {
+					physicalRadii = ScaleRadii(ctx.ComputedS(index).borderRadius, state.scale);
+					ownOuterRadii = roundedClipLayer ? ZeroRadii : RadiiMinus(physicalRadii, MaskSuppliedArcs(state, drawBounds, physicalRadii));
+				}
+				ctx.redrawnBox.Clear();
+				state.list = &ctx.redrawnBox;
+			}
+			if (state.list != &list) {
+				state.list = &list;
+				ReplaceBox(list, boxStart, boxEnd, ctx.redrawnBox, restyled);
 			}
 
 			// pools may have grown in customDraw (damn dangling element/style refs)

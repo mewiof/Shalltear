@@ -53,7 +53,7 @@ public unsafe partial class FilesDraggedEvent {
 		}
 	}
 
-	/// <summary>Paths of the files.</summary>
+	/// <summary>Paths of the files (empty on Web until dropped).</summary>
 	public string[] Paths {
 		get {
 			ulong* slots = stackalloc ulong[3];

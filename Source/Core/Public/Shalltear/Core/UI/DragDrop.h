@@ -14,7 +14,7 @@ namespace Shalltear::UI {
 		StringHash type{};
 		Variant data;
 		str display;
-		// set for FilesPayload
+		// set for FilesPayload, empty on Web until dropped
 		std::vector<str> files;
 	};
 

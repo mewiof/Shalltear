@@ -68,7 +68,7 @@
 			"returns": "list<string>",
 			"params": [],
 			"csharp": { "member": "Files", "kind": "getter" },
-			"doc": "Paths of dragged files."
+			"doc": "Paths of dragged files (empty on Web until dropped)."
 		},
 		{
 			"id": "SetFiles",

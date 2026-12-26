@@ -3,14 +3,16 @@ if (ENVIRONMENT_IS_WEB) {
 		"use strict";
 
 		// must match WebBridge.h
-		const RING_VERSION = 1;
+		const RING_VERSION = 2;
 		const RECORD_BYTES = 64;
-		const HEADER_BYTES = 16;
+		const HEADER_BYTES = 24;
 		const RECORD_VALUES = 6;
 		const WRITTEN = 0;
 		const READ = 1;
 		const DROPPED = 2;
 		const LEAVE = 3;
+		const DRAG = 4;
+		const COUNTERS = 5;
 		const KIND_VISIBILITY = 1;
 		const KIND_FOCUS = 2;
 		const KIND_POINTER_MOVE = 3;
@@ -27,6 +29,7 @@ if (ENVIRONMENT_IS_WEB) {
 		const KIND_TEXT_STATE = 14;
 		const KIND_TEXT_SUBMIT = 15;
 		const KIND_LEAVE = 16;
+		const KIND_DRAG = 17;
 		const FLAG_DOWN = 1;
 		const FLAG_REPEAT = 2;
 		const LEAVE_STAYS = 1;
@@ -37,6 +40,10 @@ if (ENVIRONMENT_IS_WEB) {
 		const ACTION_DOWN = 1;
 		const ACTION_UP = 2;
 		const ACTION_CANCEL = 3;
+		const DRAG_OVER = 1;
+		const DRAG_LEAVE = 2;
+		const DRAG_DROP = 3;
+		const DRAG_FAIL = 4;
 		const CODE_WORDS = 5;
 		const PAD_SLOTS = 4;
 		const PAD_BUTTONS = 17;
@@ -115,6 +122,9 @@ if (ENVIRONMENT_IS_WEB) {
 		let composingFrom = -1;
 		const keysDown = new Set();
 		let leaveRequests = 0;
+		let dragNumber = 1;
+		let dragAt = null;
+		let copyingDrop = false;
 		let audioContext = null;
 		let audioWanted = false;
 
@@ -123,7 +133,7 @@ if (ENVIRONMENT_IS_WEB) {
 		}
 
 		function counters() {
-			return new Int32Array(wasmMemory.buffer, ring.address, 4);
+			return new Int32Array(wasmMemory.buffer, ring.address, COUNTERS);
 		}
 
 		function write(record) {
@@ -549,6 +559,79 @@ if (ENVIRONMENT_IS_WEB) {
 			event.preventDefault();
 		}
 
+		async function copyFile(item, folder) {
+			const path = `${folder}/${item.name}`;
+			if (item.isDirectory) {
+				FS.mkdirTree(path);
+				const reader = item.createReader();
+				const list = () => new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+				// at most 100 entries per call in Chrome
+				for (let entries = await list(); entries.length > 0; entries = await list()) {
+					for (const entry of entries) {
+						await copyFile(entry, path);
+					}
+				}
+				return path;
+			}
+			const file = item.isFile ? await new Promise((resolve, reject) => item.file(resolve, reject)) : item;
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			FS.mkdirTree(folder);
+			FS.writeFile(path, bytes, { canOwn: true });
+			return path;
+		}
+
+		async function copyFiles(items, folder) {
+			const paths = [];
+			for (const item of items) {
+				paths.push(await copyFile(item, `${folder}/${paths.length}`));
+			}
+			return paths;
+		}
+
+		function postDrag(at, action, text) {
+			const [address, length] = text ? Module["shalltearCopyText"](text) : [0, 0];
+			post({ kind: KIND_DRAG, values: [at[0], at[1], dragNumber, action, address, length] });
+		}
+
+		function endDrag(at, action, text) {
+			postDrag(at, action, text);
+			++dragNumber;
+			dragAt = null;
+		}
+
+		function onFileDrag(event) {
+			const data = event.dataTransfer;
+			if (!data?.types.includes("Files")) {
+				return;
+			}
+			event.preventDefault();
+			data.dropEffect = "none";
+			if (stopped || copyingDrop) {
+				return;
+			}
+			const at = position(event);
+			if (event.type === "dragleave") {
+				endDrag(at, DRAG_LEAVE);
+			} else if (event.type === "drop") {
+				copyingDrop = true;
+				data.dropEffect = "copy";
+				const items = [...data.items].filter((item) => item.kind === "file").map((item) => item.webkitGetAsEntry?.() ?? item.getAsFile());
+				copyFiles(items, `/tmp/DroppedFiles/${dragNumber}`)
+					.then((paths) => endDrag(at, DRAG_DROP, paths.join("\0")), (error) => endDrag(at, DRAG_FAIL, String(error)))
+					.finally(() => {
+						copyingDrop = false;
+					});
+			} else {
+				if (at[0] !== dragAt?.[0] || at[1] !== dragAt?.[1]) {
+					dragAt = at;
+					postDrag(at, DRAG_OVER);
+				}
+				if (Atomics.load(counters(), DRAG) === ((dragNumber << 1) | 1)) {
+					data.dropEffect = "copy";
+				}
+			}
+		}
+
 		function writePads() {
 			const pads = navigator.getGamepads?.() ?? [];
 			const sequence = new Int32Array(wasmMemory.buffer, padSlots, 1);
@@ -603,6 +686,9 @@ if (ENVIRONMENT_IS_WEB) {
 			});
 			canvas.addEventListener("wheel", onWheel, { passive: false });
 			canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+			for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+				canvas.addEventListener(type, onFileDrag);
+			}
 			// mousedown's default focus change would blur an open text field
 			canvas.addEventListener("mousedown", (event) => textField && event.preventDefault());
 		}
@@ -955,22 +1041,11 @@ if (ENVIRONMENT_IS_WEB) {
 					call(value);
 				}
 			};
-			const copyFiles = async () => {
-				const paths = [];
-				for (const file of input.files) {
-					const bytes = new Uint8Array(await file.arrayBuffer());
-					const copy = `${folder}/${paths.length}`;
-					FS.mkdirTree(copy);
-					FS.writeFile(`${copy}/${file.name}`, bytes, { canOwn: true });
-					paths.push(`${copy}/${file.name}`);
-				}
-				return paths;
-			};
 			input.type = "file";
 			input.accept = extensions;
 			input.multiple = multiple;
 			input.hidden = true;
-			input.onchange = () => copyFiles().then((paths) => answer(chosen, paths), (error) => answer(failed, error));
+			input.onchange = () => copyFiles(input.files, folder).then((paths) => answer(chosen, paths), (error) => answer(failed, error));
 			input.oncancel = () => answer(chosen, []);
 			document.body.append(input);
 			fileInput = input;

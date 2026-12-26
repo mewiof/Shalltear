@@ -3,6 +3,7 @@
 #include "Shalltear/Core/Types.h"
 
 #include <atomic>
+#include <cstddef>
 #include <span>
 
 namespace Shalltear::Web {
@@ -39,6 +40,8 @@ namespace Shalltear::Web {
 		TextSubmit = 15,
 		// values[0]: request id, answered in Ring::leave
 		Leave = 16,
+		// values: x, y, drag's number (answered in Ring::drag), DragAction, malloc'd UTF-8 + length
+		Drag = 17,
 	};
 
 	// must match ShalltearPage.js's constants
@@ -59,6 +62,16 @@ namespace Shalltear::Web {
 		Down = 1,
 		Up = 2,
 		Cancel = 3,
+	};
+
+	// must match ShalltearPage.js's constants
+	enum class DragAction : i32 {
+		Over = 1,
+		Leave = 2,
+		// text: paths of copies, NUL separated
+		Drop = 3,
+		// text: error
+		Fail = 4,
 	};
 
 	inline constexpr size_t CODE_WORDS = 5;
@@ -85,7 +98,7 @@ namespace Shalltear::Web {
 		Handled = 2,
 	};
 
-	inline constexpr u32 RING_LAYOUT_VERSION = 1;
+	inline constexpr u32 RING_LAYOUT_VERSION = 2;
 	inline constexpr u32 RING_CAPACITY = 4096;
 	inline constexpr size_t RECORD_VALUES = 6;
 
@@ -107,6 +120,8 @@ namespace Shalltear::Web {
 		std::atomic<u32> dropped{0};
 		// last answered request's id << 2, LeaveFlag bits
 		std::atomic<u32> leave{0};
+		// last answered drag's number << 1, bit 0 = accepted
+		std::atomic<u32> drag{0};
 		Record records[RING_CAPACITY];
 
 		bool Post(const Record& record);
@@ -116,6 +131,7 @@ namespace Shalltear::Web {
 		bool FindLatest(RecordKind kind, Record& out) const;
 	};
 	static_assert(RING_CAPACITY > 0 && (RING_CAPACITY & (RING_CAPACITY - 1)) == 0);
+	static_assert(offsetof(Ring, records) == 24);
 
 	struct RingLayout {
 		u32 version = 0;

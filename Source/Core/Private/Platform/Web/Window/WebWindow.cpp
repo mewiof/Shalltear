@@ -11,6 +11,7 @@
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Memory.h"
 #include "Shalltear/Core/NativeWindow.h"
+#include "Shalltear/Core/StringUtil.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
 
 #include "Platform/Services.h"
@@ -19,6 +20,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include <emscripten/html5.h>
 #include <emscripten/threading.h>
@@ -66,6 +68,7 @@ namespace Shalltear {
 		Vec2I _pageSizePx{};
 		bool _hidden = false;
 		u32 _leaveAnswer = 0;
+		u32 _dragNumber = 0;
 		bool _pageFocused = false;
 		bool _fullscreen = false;
 		bool _lockLost = false;
@@ -418,12 +421,46 @@ namespace Shalltear {
 			InputInternal::PushEvent(event);
 		}
 
-		void HandleTextState(const Web::Record& record) {
-			TextInputState state;
-			if (char* text = reinterpret_cast<char*>(static_cast<uintptr_t>(static_cast<u32>(record.values[0])))) {
-				state.text.assign(text, static_cast<size_t>(std::max(record.values[1], 0)));
+		str TakeText(i32 address, i32 length) {
+			str out;
+			if (char* text = reinterpret_cast<char*>(static_cast<uintptr_t>(static_cast<u32>(address)))) {
+				out.assign(text, static_cast<size_t>(std::max(length, 0)));
 				std::free(text);
 			}
+			return out;
+		}
+
+		void HandleDrag(const Web::Record& record) {
+			using WindowInternal::FileDragStep;
+			const str text = TakeText(record.values[4], record.values[5]);
+			if (!_window) {
+				return;
+			}
+			FileDragStep step{FileDragStep::Kind::Left, _window->self, Vec2I{record.values[0], record.values[1]}, {}};
+			switch (static_cast<Web::DragAction>(record.values[3])) {
+			case Web::DragAction::Over: {
+				const u32 number = static_cast<u32>(record.values[2]);
+				step.kind = std::exchange(_dragNumber, number) == number ? FileDragStep::Kind::Moved : FileDragStep::Kind::Entered;
+				break;
+			}
+			case Web::DragAction::Leave:
+				break;
+			case Web::DragAction::Drop:
+				if (!text.empty()) {
+					step.kind = FileDragStep::Kind::Dropped;
+					step.paths = StringUtil::Split(text, std::string_view("\0", 1));
+				}
+				break;
+			case Web::DragAction::Fail:
+				SLT_LOG_ERROR("Platform", "couldn't read dropped files ({})", text);
+				break;
+			}
+			WindowInternal::PostFileDrag(std::move(step));
+		}
+
+		void HandleTextState(const Web::Record& record) {
+			TextInputState state;
+			state.text = TakeText(record.values[0], record.values[1]);
 			state.selectionStart = static_cast<u32>(std::max(record.values[2], 0));
 			state.selectionEnd = static_cast<u32>(std::max(record.values[3], 0));
 			state.composingStart = record.values[4];
@@ -472,6 +509,9 @@ namespace Shalltear {
 				break;
 			case Web::RecordKind::PointerLeave:
 				HandlePointerLeave();
+				break;
+			case Web::RecordKind::Drag:
+				HandleDrag(record);
 				break;
 			case Web::RecordKind::TextState:
 				HandleTextState(record);
@@ -619,7 +659,8 @@ namespace Shalltear::WindowBackend {
 		return _window->self;
 	}
 
-	void AnswerFileDrag(bool) {
+	void AnswerFileDrag(bool accepted) {
+		Web::GetRing().drag.store((_dragNumber << 1) | (accepted ? 1u : 0u), std::memory_order_release);
 	}
 
 	bool SetClipboardText(std::string_view utf8) {

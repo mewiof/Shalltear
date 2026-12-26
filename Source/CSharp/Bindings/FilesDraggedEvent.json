@@ -43,7 +43,7 @@
 			"returns": "list<string>",
 			"params": [],
 			"csharp": { "member": "Paths", "kind": "getter" },
-			"doc": "Paths of the files."
+			"doc": "Paths of the files (empty on Web until dropped)."
 		},
 		{
 			"id": "SetPaths",

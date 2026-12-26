@@ -116,7 +116,7 @@ public unsafe partial class UIDragPayload {
 		}
 	}
 
-	/// <summary>Paths of dragged files.</summary>
+	/// <summary>Paths of dragged files (empty on Web until dropped).</summary>
 	public string[] Files {
 		get {
 			ulong* slots = stackalloc ulong[3];

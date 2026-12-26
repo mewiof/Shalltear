@@ -103,7 +103,7 @@ namespace Shalltear {
 		Handle<Window> window;
 		// content pxs like Input::GetMousePosition
 		Vec2I clientPosPx;
-		// valid during callback
+		// valid during callback, empty on Web until dropped
 		std::span<const str> paths;
 		bool entered = false;
 

@@ -381,6 +381,47 @@ addToLibrary({
 	ShalltearTestsCloseDialog__proxy: "sync",
 	ShalltearTestsCloseDialog: () => document.querySelector("dialog[open] button")?.click(),
 
+	$shalltearTestsPatchFile: (file) => {
+		if (file.name.startsWith("unreadable")) {
+			file.arrayBuffer = () => Promise.reject(new DOMException("unreadable", "NotReadableError"));
+		}
+		if (file.name.startsWith("slow")) {
+			const bytes = file.arrayBuffer();
+			file.arrayBuffer = () => new Promise((resolve) => setTimeout(() => resolve(bytes), 200));
+		}
+		return file;
+	},
+
+	ShalltearTestsDragFiles__proxy: "sync",
+	ShalltearTestsDragFiles__deps: ["$shalltearTestsPatchFile", "$UTF8ToString", "$stringToUTF8"],
+	ShalltearTestsDragFiles: (type, x, y, names, answer, size) => {
+		const canvas = document.querySelector("#canvas");
+		const rect = canvas.getBoundingClientRect();
+		const ratio = window.devicePixelRatio || 1;
+		const fileNamed = (name, index) => shalltearTestsPatchFile(new File([`${index} ${name}`], name));
+		const entryOf = (name, children) => ({
+			name, isFile: !children, isDirectory: !!children,
+			file: (resolve) => resolve(fileNamed(name, 0)),
+			createReader: () => {
+				const lists = [...children.map((child) => [child]), []];
+				return { readEntries: (resolve) => resolve(lists.shift()) };
+			},
+		});
+		const folderNamed = (name) => entryOf(name, [entryOf("1.txt"), entryOf("Inner", [entryOf("2.txt")])]);
+		const listed = UTF8ToString(names).split(",").filter((name) => name);
+		const items = listed.filter((name) => name !== "nothing").map((name, index) => ({
+			kind: "file", getAsFile: () => fileNamed(name, index),
+			webkitGetAsEntry: () => (name.endsWith("/") ? folderNamed(name.slice(0, -1)) : null),
+		}));
+		const data = { types: listed.length > 0 ? ["Files"] : ["text/plain"], dropEffect: "unset", items };
+		const event = new DragEvent(UTF8ToString(type), {
+			clientX: rect.left + (x + 0.25) / ratio, clientY: rect.top + (y + 0.25) / ratio, bubbles: true, cancelable: true,
+		});
+		Object.defineProperty(event, "dataTransfer", { value: data });
+		canvas.dispatchEvent(event);
+		stringToUTF8(`${event.defaultPrevented} ${data.dropEffect}`, answer, size);
+	},
+
 	$shalltearTestsFileInput: null,
 	ShalltearTestsInstallFileInput__proxy: "sync",
 	ShalltearTestsInstallFileInput__deps: ["$shalltearTestsFileInput"],
@@ -415,7 +456,7 @@ addToLibrary({
 	},
 
 	ShalltearTestsChooseFiles__proxy: "sync",
-	ShalltearTestsChooseFiles__deps: ["$shalltearTestsFileInput", "$UTF8ToString"],
+	ShalltearTestsChooseFiles__deps: ["$shalltearTestsFileInput", "$shalltearTestsPatchFile", "$UTF8ToString"],
 	ShalltearTestsChooseFiles: (names) => {
 		const input = shalltearTestsFileInput.input;
 		const files = new DataTransfer();
@@ -423,13 +464,7 @@ addToLibrary({
 			files.items.add(new File([`${index} ${name}`], name));
 		}
 		for (const file of files.files) {
-			if (file.name.startsWith("unreadable")) {
-				file.arrayBuffer = () => Promise.reject(new DOMException("unreadable", "NotReadableError"));
-			}
-			if (file.name.startsWith("slow")) {
-				const bytes = file.arrayBuffer();
-				file.arrayBuffer = () => new Promise((resolve) => setTimeout(() => resolve(bytes), 200));
-			}
+			shalltearTestsPatchFile(file);
 		}
 		input.files = files.files;
 		input.dispatchEvent(new Event(files.files.length > 0 ? "change" : "cancel"));

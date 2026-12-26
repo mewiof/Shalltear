@@ -203,7 +203,7 @@ TEST(WindowsFileDialogTest, SystemDialogsAnswer) {
 	if (!TestPlatform::ShowsErrorDialogs()) {
 		GTEST_SKIP() << "no dialogs on this host";
 	}
-	const fs::path folder = fs::temp_directory_path() / ("shalltear_dialogs_" + std::to_string(::GetCurrentProcessId()));
+	const fs::path folder = fs::canonical(fs::temp_directory_path()) / ("shalltear_dialogs_" + std::to_string(::GetCurrentProcessId()));
 	fs::create_directories(folder);
 	std::ofstream(folder / "a.lvl") << "a";
 	std::ofstream(folder / "b.lvl") << "b";

@@ -97,6 +97,8 @@ TEST_F(CasterInputsFixture, SurfaceReadsSetCasterInputs) {
 		 ShaderCasterInputs::Frame},
 		{"view direction", material, "", "\tsurface.alpha = input.viewDirectionWS.y;\n", ShaderCasterInputs::None, ShaderCasterInputs::Frame},
 		{"relative position", material, "", "\tsurface.alpha = frac(input.positionRWS.x);\n", ShaderCasterInputs::None, ShaderCasterInputs::Frame},
+		{"object position", material, "", "\tsurface.alpha = frac(ShalltearSurfacePositionOS(input).x);\n", ShaderCasterInputs::None,
+		 ShaderCasterInputs::None},
 		{"relative offset", material, "\tvertex.positionOS = input.positionOS + sin(input.positionRWS);\n", "", ShaderCasterInputs::Frame | moved,
 		 ShaderCasterInputs::Frame | moved},
 		{"global alpha", "[[vk::binding(SHALLTEAR_GLOBALS_BINDING, 0)]] cbuffer ShalltearGlobals { float4 fade; };\n", "", "\tsurface.alpha = fade.x;\n",

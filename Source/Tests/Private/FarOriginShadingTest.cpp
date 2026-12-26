@@ -210,9 +210,9 @@ namespace {
 			return light;
 		}
 
-		void Render(const Vec3& offset, Picture& out) {
+		void Render(const Vec3& offset, Picture& out, const Vec3& toEye = Vec3(0.0f, 0.0f, EYE_DISTANCE)) {
 			const Vec3 surface = offset + Vec3(0.0f, 0.0f, 0.5f);
-			const Vec3 eye = surface + Vec3(0.0f, 0.0f, EYE_DISTANCE);
+			const Vec3 eye = surface + toEye;
 			ViewDesc desc;
 			desc.view = Mat4::LookAt(eye, surface);
 			desc.projection = Mat4::PerspectiveReverseZ(75.0f, 1.0f, 1.0f / 1024.0f, 64.0f);
@@ -373,6 +373,7 @@ TEST_F(FarOriginFixture, RelativePositionsMatchOrigin) {
 	const std::pair<const char*, const char*> rows[] = {
 		{"Facets", "normalize(cross(ddx(input.positionRWS), ddy(input.positionRWS))) * 0.5 + 0.5"},
 		{"Vertices", "frac(input.interpolators[0].xyz * 1000.0)"},
+		{"Object", "frac(ShalltearSurfacePositionOS(input) * 1000.0)"},
 	};
 	for (const auto& [name, color] : rows) {
 		SCOPED_TRACE(name);
@@ -391,6 +392,35 @@ TEST_F(FarOriginFixture, RelativePositionsMatchOrigin) {
 		EXPECT_GT(Lit(pictures[0]), 1000u);
 		EXPECT_EQ(Differing(pictures[0], pictures[1], 0), 0u);
 	}
+}
+
+TEST_F(FarOriginFixture, ViewPositionMatchesPixel) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	ASSERT_TRUE(Prepare());
+	str source = StringUtil::Replace(RELATIVE_SHADER, "\tsurface.baseColor = COLOR;\n",
+									 "\tfloat4 clip = mul(ShalltearProjectionMatrix(), float4(ShalltearViewFromRWS(input.positionRWS), 1.0));\n"
+									 "\tfloat2 pixel = float2(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w) * ShalltearScreenParameters().xy;\n"
+									 "\tsurface.baseColor = float3(1.0, 1.0, 1.0) - saturate(length(pixel - input.positionSS) * 20.0);\n");
+	MaterialAsset* material = LoadSurface("Pixels", source);
+	ASSERT_NE(material, nullptr);
+	Handle<Scene> scene = SceneSystem::CreateScene("Pixels");
+	AddMesh(scene, _sphere, FarAway, Vec3::One(), material);
+	SceneSystem::EndFrame();
+	Picture picture;
+	Render(FarAway, picture, Vec3(3.0f, 2.0f, 8.0f) * (EYE_DISTANCE / 8.0f));
+
+	u32 off = 0;
+	for (i32 y = 0; y < PICTURE_SIZE; ++y) {
+		for (i32 x = 0; x < PICTURE_SIZE; ++x) {
+			off += Channel(picture, x, y, 1) < 200 ? 1u : 0u;
+		}
+	}
+	EXPECT_EQ(off, 0u);
 }
 
 TEST_F(FarOriginFixture, OwnShadowLookupMatchesTemplate) {

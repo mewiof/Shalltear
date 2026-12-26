@@ -3967,6 +3967,54 @@ TEST_F(VisualEffectNodeShaderFixture, LitGraphShadesLikeQuad) {
 	AssetDatabase::UnloadAsset(unlitParticle);
 }
 
+TEST_F(VisualEffectNodeShaderFixture, GraphPositionsMatchMeshRenderer) {
+	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	Handle<MeshAsset> cube(static_cast<MeshAsset*>(AssetDatabase::LoadAsset(Path(GetPrimitiveMeshPath(PrimitiveShape::Cube)))));
+	ASSERT_TRUE(cube.Get());
+	const str mesh = std::format(R"({{"Mesh":{{"value":"{}"}}}})", cube->assetId.ToString());
+	for (std::string_view source : {"Default", "Predisplacement"}) {
+		for (std::string_view space : {"Object", "World", "View"}) {
+			const str name = str(space) + str(source);
+			SCOPED_TRACE(name);
+			const str nodes = std::format(R"({{"id":10,"def":"Input/Position","settings":{{"Space":"{}","Source":"{}"}}}},
+				{{"id":11,"def":"Math/Multiply","in":{{"A":{{"from":[10,"Out"]}},"B":{{"value":[0.125,0.125,0.125]}}}}}},
+				{{"id":12,"def":"Math/Add","in":{{"A":{{"from":[11,"Out"]}},"B":{{"value":[0.5,0.5,0.5]}}}}}})",
+										  space, source);
+			const Guid graph = AddGraph((name + ".slshader").c_str(), NodeShaderText(Flat, "", nodes, ColorFrom(12, "Out")));
+			Asset* effect = ImportDrawn((name + ".sleffect").c_str(), 1, 0.5f, "", Shaded(GraphEffectOutputNodeShaderMesh, graph, "", mesh));
+			if (!effect) {
+				GTEST_SKIP() << "import failed (dxcompiler.dll unavailable?)";
+			}
+			Vector<u8> particle{GetMemoryResource(MemTag::Graphics)};
+			Vec2I size{};
+			ASSERT_TRUE(Render(effect, particle, size));
+
+			ShadingStage stage;
+			ASSERT_TRUE(BuildStage(LoadMaterial((name + ".mat").c_str(), graph, ""), stage));
+			stage.quad->SetLocalPosition(Vec3(0.5f / UNIT, -0.5f / UNIT, 0.5f));
+			stage.quad->SetLocalScale(Vec3(0.5f, 0.5f, 0.5f));
+			stage.quad->GetComponent<MeshRenderer>()->SetMesh(cube);
+			SceneSystem::EndFrame();
+			Vector<u8> renderer{GetMemoryResource(MemTag::Graphics)};
+			ASSERT_TRUE(RenderStage(stage, renderer, size));
+			TearDownStage(stage);
+
+			u32 covered = 0;
+			i32 worst = 0;
+			for (size_t i = 0; i < renderer.size(); ++i) {
+				covered += i % 4 == 2 && renderer[i] != 0 ? 1u : 0u;
+				worst = std::max(worst, std::abs(static_cast<i32>(renderer[i]) - static_cast<i32>(particle[i])));
+			}
+			EXPECT_GT(covered, 100u);
+			EXPECT_LE(worst, 2);
+			AssetDatabase::UnloadAsset(effect);
+		}
+	}
+}
+
 TEST_F(VisualEffectNodeShaderFixture, LitOutputsHaveNoSpecklesFarAway) {
 	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
 	if (!RenderSystem::IsRenderingAvailable()) {

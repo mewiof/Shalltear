@@ -372,7 +372,7 @@ namespace Shalltear {
 	}
 
 	GraphValueId GraphProgramBuilder::External(GraphValueType type, std::string_view name, std::string_view expression,
-											   GraphStageMask stages, std::string_view unavailable) {
+											   GraphStageMask stages, std::string_view unavailable, std::string_view derivative) {
 		u32 index = 0;
 		for (; index < _program.externals.size(); ++index) {
 			if (_program.externals[index].name == name) {
@@ -385,6 +385,7 @@ namespace Shalltear {
 			external.expression.assign(expression);
 			external.stages = unavailable.empty() ? stages : GraphStageNone;
 			external.unavailable.assign(unavailable);
+			external.derivative.assign(derivative);
 			_program.externals.push_back(std::move(external));
 		}
 		GraphValue value;

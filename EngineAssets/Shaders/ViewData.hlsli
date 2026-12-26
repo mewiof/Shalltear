@@ -16,12 +16,15 @@ struct ShalltearViewData {
 	float4 screenParams;
 	ShalltearAddress exposureAddress;
 	float2 exposurePad;
+	// not 0 far from world origin (shitty float rounding in view matrix)
+	float4 cameraViewPosition;
 };
 
 #define SHALLTEAR_VIEW_DATA_TIME 320
 #define SHALLTEAR_VIEW_DATA_PROJECTION_PARAMS 336
 #define SHALLTEAR_VIEW_DATA_SCREEN_PARAMS 352
 #define SHALLTEAR_VIEW_DATA_EXPOSURE 368
+#define SHALLTEAR_VIEW_DATA_CAMERA_VIEW_POSITION 384
 
 float4x4 ShalltearViewDataMatrix(float4 c0, float4 c1, float4 c2, float4 c3) { return transpose(float4x4(c0, c1, c2, c3)); }
 

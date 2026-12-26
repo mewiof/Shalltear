@@ -1106,7 +1106,7 @@ namespace Shalltear {
 		if (GraphTypes::IsTexture(type)) {
 			return builder.Texture(type, name, expression, sampler, stages, unavailable);
 		}
-		return builder.External(type, name, expression, stages, unavailable);
+		return builder.External(type, name, expression, stages, unavailable, derivative);
 	}
 
 	namespace GraphCompiler {

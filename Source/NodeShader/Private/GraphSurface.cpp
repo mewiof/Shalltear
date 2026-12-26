@@ -172,18 +172,17 @@ namespace Shalltear {
 			{"UV0", "input.uv", GraphValueType::Float2, GraphStageAll},
 			{"VertexColor", "input.color", GraphValueType::Float4, GraphStageAll},
 
-			{"WorldSpacePosition", "input.positionWS", GraphValueType::Float3, GraphStageAll},
+			{"WorldSpacePosition", "input.positionWS", GraphValueType::Float3, GraphStageAll, {}, {}, "input.positionRWS"},
 			{"ObjectSpacePosition", "ShalltearGraphObjectPosition(input)", GraphValueType::Float3, GraphStageAll},
-			{"ViewSpacePosition", "mul(ShalltearViewMatrix(), float4(input.positionWS, 1.0)).xyz", GraphValueType::Float3, GraphStageAll},
+			{"ViewSpacePosition", "ShalltearViewFromRWS(input.positionRWS)", GraphValueType::Float3, GraphStageAll},
 			{"TangentSpacePosition", "float3(0.0, 0.0, 0.0)", GraphValueType::Float3, GraphStageAll},
-			{"AbsoluteWorldSpacePosition", "input.positionWS", GraphValueType::Float3, GraphStageAll},
+			{"AbsoluteWorldSpacePosition", "input.positionWS", GraphValueType::Float3, GraphStageAll, {}, {}, "input.positionRWS"},
 
-			{"WorldSpacePositionPredisplacement", "ShalltearGraphPredisplacementWS(input)", GraphValueType::Float3, GraphStageAll},
+			{"WorldSpacePositionPredisplacement", "ShalltearGraphPredisplacementWS(input)", GraphValueType::Float3, GraphStageAll, {}, {}, "ShalltearGraphPredisplacementRWS(input)"},
 			{"ObjectSpacePositionPredisplacement", "ShalltearGraphPredisplacementOS(input)", GraphValueType::Float3, GraphStageAll},
-			{"ViewSpacePositionPredisplacement", "mul(ShalltearViewMatrix(), float4(ShalltearGraphPredisplacementWS(input), 1.0)).xyz",
-			 GraphValueType::Float3, GraphStageAll},
+			{"ViewSpacePositionPredisplacement", "ShalltearViewFromRWS(ShalltearGraphPredisplacementRWS(input))", GraphValueType::Float3, GraphStageAll},
 			{"TangentSpacePositionPredisplacement", "float3(0.0, 0.0, 0.0)", GraphValueType::Float3, GraphStageAll},
-			{"AbsoluteWorldSpacePositionPredisplacement", "ShalltearGraphPredisplacementWS(input)", GraphValueType::Float3, GraphStageAll},
+			{"AbsoluteWorldSpacePositionPredisplacement", "ShalltearGraphPredisplacementWS(input)", GraphValueType::Float3, GraphStageAll, {}, {}, "ShalltearGraphPredisplacementRWS(input)"},
 
 			{"WorldSpaceNormal", "input.normalWS", GraphValueType::Float3, GraphStageAll},
 			{"ObjectSpaceNormal", "ShalltearGraphObjectNormal(input)", GraphValueType::Float3, GraphStageAll},
@@ -311,7 +310,7 @@ float3 ShalltearGraphTangentSpaceViewDirection(Input input)
 template <typename Input>
 float4 ShalltearGraphScreenPosition(Input input)
 {
-	float4 clip = mul(mul(ShalltearProjectionMatrix(), ShalltearViewMatrix()), float4(input.positionWS, 1.0));
+	float4 clip = mul(ShalltearProjectionMatrix(), float4(ShalltearViewFromRWS(input.positionRWS), 1.0));
 	return float4(clip.x * 0.5 + clip.w * 0.5, clip.w * 0.5 - clip.y * 0.5, clip.z, clip.w);
 }
 
@@ -322,7 +321,7 @@ float3 ShalltearGraphObjectPosition(ShalltearVertexInput input)
 
 float3 ShalltearGraphObjectPosition(ShalltearSurfaceInput input)
 {
-	return mul(input.worldToObject, float4(input.positionWS, 1.0)).xyz;
+	return ShalltearSurfacePositionOS(input);
 }
 
 float3 ShalltearGraphObjectNormal(ShalltearVertexInput input)
@@ -358,7 +357,7 @@ float2 ShalltearGraphPixelPosition(ShalltearSurfaceInput input)
 
 float2 ShalltearGraphClipPosition(ShalltearVertexInput input)
 {
-	return mul(mul(ShalltearProjectionMatrix(), ShalltearViewMatrix()), float4(input.positionWS, 1.0)).xy;
+	return mul(ShalltearProjectionMatrix(), float4(ShalltearViewFromRWS(input.positionRWS), 1.0)).xy;
 }
 
 float2 ShalltearGraphClipPosition(ShalltearSurfaceInput input)
@@ -369,6 +368,11 @@ float2 ShalltearGraphClipPosition(ShalltearSurfaceInput input)
 float3 ShalltearGraphPredisplacementWS(ShalltearVertexInput input)
 {
 	return input.positionWS;
+}
+
+float3 ShalltearGraphPredisplacementRWS(ShalltearVertexInput input)
+{
+	return input.positionRWS;
 }
 
 float3 ShalltearGraphPredisplacementOS(ShalltearVertexInput input)
@@ -955,7 +959,7 @@ ShalltearFullscreenVaryings VSMain(uint vertexId : SV_VertexID)
 		}
 
 		bool IsObjectBinding(std::string_view name) {
-			return name.starts_with("ObjectSpace") || name == "ObjectToWorld" || name == "WorldToObject";
+			return name.starts_with("ObjectSpace") || name.ends_with("Predisplacement") || name == "ObjectToWorld" || name == "WorldToObject";
 		}
 
 		bool Functions(const GraphDocument& document, StackRead& stack, GraphDefinitions& resolver, GraphSurfaceFunctions& out,
@@ -1162,9 +1166,11 @@ ShalltearFullscreenVaryings VSMain(uint vertexId : SV_VertexID)
 			if (predisplacement != nullptr) {
 				const str read = "input.interpolators[" + std::to_string(predisplacement->slot) + "]." +
 								 str(ComponentsAt(predisplacement->offset, predisplacement->width));
-				text += "float3 ShalltearGraphPredisplacementWS(ShalltearSurfaceInput input)\n{\n\treturn " + read + ";\n}\n\n";
-				text += "float3 ShalltearGraphPredisplacementOS(ShalltearSurfaceInput input)\n{\n"
-						"\treturn mul(input.worldToObject, float4(ShalltearGraphPredisplacementWS(input), 1.0)).xyz;\n}\n\n";
+				text += "float3 ShalltearGraphPredisplacementOS(ShalltearSurfaceInput input)\n{\n\treturn " + read + ";\n}\n\n";
+				text += "float3 ShalltearGraphPredisplacementWS(ShalltearSurfaceInput input)\n{\n"
+						"\treturn mul(input.objectToWorld, float4(ShalltearGraphPredisplacementOS(input), 1.0)).xyz;\n}\n\n";
+				text += "float3 ShalltearGraphPredisplacementRWS(ShalltearSurfaceInput input)\n{\n"
+						"\treturn ShalltearTransformPositionRWS(input.objectToWorld, ShalltearGraphPredisplacementOS(input));\n}\n\n";
 			}
 
 			if (vertexFunction) {
@@ -1179,7 +1185,7 @@ ShalltearFullscreenVaryings VSMain(uint vertexId : SV_VertexID)
 					const Interpolant& interpolant = interpolants[i];
 					const str slot = "\tvertex.interpolators[" + std::to_string(interpolant.slot) + "]." + str(ComponentsAt(interpolant.offset, interpolant.width));
 					if (interpolant.block == 0) {
-						text += slot + " = input.positionWS;\n";
+						text += slot + " = input.positionOS;\n";
 					} else {
 						text += slot + " = (" + vertexText.roots[interpolantRoots[i]] + ")." + str(ComponentsAt(0, interpolant.width)) + ";\n";
 					}

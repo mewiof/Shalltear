@@ -332,12 +332,14 @@ namespace Shalltear {
 			u64 exposureAddress = 0;
 			f32 exposurePad0 = 0.0f;
 			f32 exposurePad1 = 0.0f;
+			Vec4 cameraViewPosition;
 		};
-		static_assert(sizeof(GPUViewData) == 384);
+		static_assert(sizeof(GPUViewData) == 400);
 		static_assert(offsetof(GPUViewData, time) == 320, "must match SHALLTEAR_VIEW_DATA_TIME");
 		static_assert(offsetof(GPUViewData, projectionParams) == 336, "must match SHALLTEAR_VIEW_DATA_PROJECTION_PARAMS");
 		static_assert(offsetof(GPUViewData, screenParams) == 352, "must match SHALLTEAR_VIEW_DATA_SCREEN_PARAMS");
 		static_assert(offsetof(GPUViewData, exposureAddress) == 368, "must match SHALLTEAR_VIEW_DATA_EXPOSURE");
+		static_assert(offsetof(GPUViewData, cameraViewPosition) == 384, "must match SHALLTEAR_VIEW_DATA_CAMERA_VIEW_POSITION");
 
 		struct GPUEnvironment {
 			Vec4 sh[9];
@@ -2498,10 +2500,11 @@ namespace Shalltear {
 		struct PassView {
 			Mat4 view;
 			Mat4 projection;
+			Vec3 cameraPosition;
 			Vec2I extent;
 		};
 
-		GPUViewData BuildViewData(const Mat4& view, const Mat4& projection, Vec2I extent);
+		GPUViewData BuildViewData(const Mat4& view, const Mat4& projection, const Vec3& cameraPosition, Vec2I extent);
 
 		RHI::TextureHandle ResolveSceneTexture(std::string_view name, const SceneRequestTextures& textures) {
 			switch (SceneRequests::RequestNamed(name)) {
@@ -2553,7 +2556,7 @@ namespace Shalltear {
 					if (!allocation.IsValid()) {
 						return false;
 					}
-					const GPUViewData record = BuildViewData(passView.view, passView.projection, passView.extent);
+					const GPUViewData record = BuildViewData(passView.view, passView.projection, passView.cameraPosition, passView.extent);
 					std::memcpy(allocation.cpu, &record, sizeof(GPUViewData));
 					writer.WriteUniformBuffer(resource.binding, allocation.buffer, allocation.offset, sizeof(GPUViewData));
 					continue;
@@ -5288,7 +5291,7 @@ namespace Shalltear {
 			ViewRecordScope& operator=(const ViewRecordScope&) = delete;
 		};
 
-		GPUViewData BuildViewData(const Mat4& view, const Mat4& projection, Vec2I extent) {
+		GPUViewData BuildViewData(const Mat4& view, const Mat4& projection, const Vec3& cameraPosition, Vec2I extent) {
 			GPUViewData record;
 			record.view = view;
 			record.inverseView = view.Inverse();
@@ -5313,15 +5316,16 @@ namespace Shalltear {
 									   projection(0, 0) != 0.0f ? 1.0f / projection(0, 0) : 0.0f,
 									   projection(1, 1) != 0.0f ? 1.0f / projection(1, 1) : 0.0f);
 			record.exposureAddress = state.viewExposureAddress;
+			record.cameraViewPosition = GraphicsInternal::ViewPositionOf(view, cameraPosition);
 			return record;
 		}
 
-		u64 WriteViewData(RHI::Device& device, const Mat4& view, const Mat4& projection, Vec2I extent) {
+		u64 WriteViewData(RHI::Device& device, const Mat4& view, const Mat4& projection, const Vec3& cameraPosition, Vec2I extent) {
 			RHI::TransientAllocation allocation = device.AllocateTransient(sizeof(GPUViewData), 16);
 			if (!allocation.IsValid()) {
 				return 0;
 			}
-			const GPUViewData record = BuildViewData(view, projection, extent);
+			const GPUViewData record = BuildViewData(view, projection, cameraPosition, extent);
 			std::memcpy(allocation.cpu, &record, sizeof(GPUViewData));
 			return device.GetBufferDeviceAddress(allocation.buffer) + allocation.offset;
 		}
@@ -5332,7 +5336,7 @@ namespace Shalltear {
 			uniforms.viewForwardRow = Vec4(view(2, 0), view(2, 1), view(2, 2), GraphicsInternal::ViewPositionOf(view, cameraPosition).z);
 			uniforms.renderExtentInverseX = extent.x > 0 ? 1.0f / static_cast<f32>(extent.x) : 0.0f;
 			uniforms.renderExtentInverseY = extent.y > 0 ? 1.0f / static_cast<f32>(extent.y) : 0.0f;
-			uniforms.viewDataAddress = WriteViewData(device, view, projection, extent);
+			uniforms.viewDataAddress = WriteViewData(device, view, projection, cameraPosition, extent);
 			return uniforms;
 		}
 
@@ -7088,7 +7092,7 @@ namespace Shalltear {
 			RHI::Device& device = *state.device;
 
 			SceneRequestTextures bound{reads.copiesColor ? RHI::TextureHandle{} : reads.color, reads.depth, reads.normals, {}, {}, {}};
-			const PassView passView{view, projection, targets.extent};
+			const PassView passView{view, projection, cameraPosition, targets.extent};
 
 			const bool isolated = kind != SceneKind::World;
 			Mat4 viewProjection = projection * view;
@@ -11361,7 +11365,7 @@ namespace Shalltear {
 		cmd.SetPipeline(pipeline);
 		BindGlobalsOnlyViewSet(cmd, *_exec->device, pipeline, *asset);
 		BindSceneTextureSet(cmd, *_exec->device, pipeline, *asset, SceneRequestTextures{_sceneColor, _sceneDepth, _sceneNormals, _passInput0, _passInput1, _passVolume},
-							PassView{_view, _projection, _extent});
+							PassView{_view, _projection, _cameraPosition, _extent});
 		if (!pushConstants.empty()) {
 			cmd.PushConstants(pushConstants);
 		}
@@ -11423,7 +11427,7 @@ namespace Shalltear {
 		BindGlobalsOnlyViewSet(cmd, device, pipeline, *shader);
 		BindMaterialSet(cmd, device, pipeline, entry);
 		BindSceneTextureSet(cmd, device, pipeline, *shader, SceneRequestTextures{_sceneColor, _sceneDepth, _sceneNormals, _passInput0, _passInput1, _passVolume},
-							PassView{_view, _projection, _extent});
+							PassView{_view, _projection, _cameraPosition, _extent});
 		if (!pushConstants.empty()) {
 			cmd.PushConstants(pushConstants);
 		}
@@ -11645,7 +11649,7 @@ namespace Shalltear {
 		}
 		BindMaterialSet(*_cmd, *_device, pipeline, entry);
 		BindSceneTextureSet(*_cmd, *_device, pipeline, *shader, SceneRequestTextures{_sceneColor, _sceneDepth, _sceneNormals, {}, {}, {}},
-							PassView{_view, _projection, _extent});
+							PassView{_view, _projection, _cameraPosition, _extent});
 		if (!pushConstants.empty()) {
 			_cmd->PushConstants(pushConstants);
 		}

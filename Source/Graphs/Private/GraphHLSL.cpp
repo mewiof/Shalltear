@@ -905,6 +905,13 @@ float4 ShalltearGraphNoiseCellularWeight(float4 samples)
 				case GraphOp::ParallaxOcclusion:
 					return "ShalltearGraphParallaxOcclusion(" + operand(0) + ", " + SamplerOf(value) + ", " + operand(1) + ", " + operand(2) + ", " +
 						   operand(3) + ", " + std::to_string(value.payload) + "u)";
+				case GraphOp::DerivativeX:
+				case GraphOp::DerivativeY:
+				case GraphOp::DerivativeWidth: {
+					const GraphValue& source = _program.values[value.operands[0]];
+					const str derivative = source.op == GraphOp::External ? _program.externals[source.payload].derivative : str();
+					return str(GraphOps::Name(value.op)) + "(" + (derivative.empty() ? operand(0) : derivative) + ")";
+				}
 				default: {
 					str out = str(GraphOps::Name(value.op)) + "(";
 					for (u32 i = 0; i < value.operandCount; ++i) {

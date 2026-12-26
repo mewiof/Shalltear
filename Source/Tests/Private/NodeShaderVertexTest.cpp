@@ -228,7 +228,7 @@ TEST(NodeShaderVertexTest, PredisplacementReadSpendsSlotOnRestPosition) {
 	Generated generated = Generate(b.document);
 	ASSERT_TRUE(generated.ok) << generated.Report();
 	EXPECT_TRUE(generated.Has("#define SHALLTEAR_INTERPOLATORS_LINEAR 1\n")) << generated.text;
-	EXPECT_TRUE(generated.Has("\tvertex.interpolators[0].xyz = input.positionWS;\n")) << generated.text;
+	EXPECT_TRUE(generated.Has("\tvertex.interpolators[0].xyz = input.positionOS;\n")) << generated.text;
 	EXPECT_TRUE(generated.Has("float3 ShalltearGraphPredisplacementWS(ShalltearSurfaceInput input)")) << generated.text;
 }
 
@@ -347,6 +347,7 @@ namespace {
 		}
 
 		static void Pose(ShadingStage& stage) {
+			stage.quad->SetLocalPosition(Vec3(0.1f, -0.05f, 0.1f));
 			stage.quad->SetLocalRotation(Quat::FromEuler(Vec3(20.0f, 35.0f, 10.0f)));
 			stage.quad->SetLocalScale(Vec3(1.3f, 0.8f, 1.0f));
 			stage.sun->SetEnabled(false);
@@ -381,6 +382,76 @@ namespace {
 		b.Connect(firstId, "Out", firstId + 1, "A");
 		b.Connect(firstId + 1, "Out", firstId + 2, "In");
 		b.Connect(firstId + 2, "Out", 11, "Value");
+	}
+
+	enum class FarStage : u8 {
+		Pixel,
+		Vertex,
+		Rest
+	};
+
+	enum class FarColor : u8 {
+		Digits,
+		Facet,
+		Height
+	};
+
+	struct FarRow {
+		const char* name;
+		std::string_view def;
+		std::string_view key;
+		std::string_view value;
+		FarStage stage;
+		FarColor color;
+	};
+
+	GraphDocument FarGraph(const FarRow& row) {
+		GraphBuilder b = UnlitStacks();
+		b.Graph("cull", "\"off\"");
+		GraphNode& read = b.Node(20, row.def);
+		DocumentBuilder::Setting(read, row.key, Ops::Quote(row.value));
+		if (row.stage == FarStage::Rest) {
+			DocumentBuilder::Setting(read, "Source", Ops::Quote("Predisplacement"));
+		}
+		u32 source = 20;
+		if (row.stage == FarStage::Vertex) {
+			Interpolator(b, 40, "Far");
+			b.Connect(20, "Out", 40, "Value");
+			Reader(b, 50, "Far");
+			source = 50;
+		}
+		switch (row.color) {
+		case FarColor::Digits:
+			b.Node(60, "Math/Multiply");
+			DocumentBuilder::Constant(b.document.nodes.back(), "B", "[1000,1000,1000,1000]");
+			b.Node(61, "Math/Fraction");
+			b.Connect(source, "Out", 60, "A");
+			b.Connect(60, "Out", 61, "In");
+			b.Connect(61, "Out", 11, "Value");
+			break;
+		case FarColor::Facet:
+			b.Node(60, "Math/DDX");
+			b.Node(61, "Math/DDY");
+			b.Node(62, "Math/CrossProduct");
+			b.Node(63, "Math/Normalize");
+			b.Connect(source, "Out", 60, "In");
+			b.Connect(source, "Out", 61, "In");
+			b.Connect(60, "Out", 62, "A");
+			b.Connect(61, "Out", 62, "B");
+			b.Connect(62, "Out", 63, "In");
+			Encode(b, 63, "Out", 70);
+			break;
+		case FarColor::Height:
+			b.Node(60, "Channel/Split");
+			b.Node(61, "Artistic/NormalFromHeight");
+			DocumentBuilder::Setting(b.document.nodes.back(), "Output Space", Ops::Quote("World"));
+			DocumentBuilder::Constant(b.document.nodes.back(), "Strength", "[1]");
+			b.Connect(source, "Out", 60, "In");
+			b.Connect(60, "R", 61, "In");
+			Encode(b, 61, "Out", 70);
+			break;
+		}
+		return b.document;
 	}
 
 	u32 MostOff(const Vector<u8>& a, const Vector<u8>& b, u32& covered) {
@@ -519,6 +590,51 @@ TEST_F(NodeShaderVertexFixture, VertexSpacesMatchFragment) {
 	}
 }
 
+TEST_F(NodeShaderVertexFixture, PositionsMatchOriginFarAway) {
+	const FarRow rows[] = {
+		{"Object", "Input/Position", "Space", "Object", FarStage::Pixel, FarColor::Digits},
+		{"View", "Input/Position", "Space", "View", FarStage::Pixel, FarColor::Digits},
+		{"Screen", "Input/ScreenPosition", "Mode", "Default", FarStage::Pixel, FarColor::Digits},
+		{"RestObject", "Input/Position", "Space", "Object", FarStage::Rest, FarColor::Digits},
+		{"RestView", "Input/Position", "Space", "View", FarStage::Rest, FarColor::Digits},
+		{"VertexView", "Input/Position", "Space", "View", FarStage::Vertex, FarColor::Digits},
+		{"VertexScreen", "Input/ScreenPosition", "Mode", "Raw", FarStage::Vertex, FarColor::Digits},
+		{"VertexClip", "Input/ScreenPosition", "Mode", "Clip", FarStage::Vertex, FarColor::Digits},
+		{"Facet", "Input/Position", "Space", "World", FarStage::Pixel, FarColor::Facet},
+		{"AbsoluteFacet", "Input/Position", "Space", "AbsoluteWorld", FarStage::Pixel, FarColor::Facet},
+		{"RestFacet", "Input/Position", "Space", "World", FarStage::Rest, FarColor::Facet},
+		{"AbsoluteRestFacet", "Input/Position", "Space", "AbsoluteWorld", FarStage::Rest, FarColor::Facet},
+		{"Height", "Input/Position", "Space", "Object", FarStage::Pixel, FarColor::Height},
+	};
+	const Vec3 offsets[2] = {Vec3::Zero(), Vec3(-1024.0f, 0.0f, -256.0f)};
+	for (const FarRow& row : rows) {
+		SCOPED_TRACE(row.name);
+		ShaderAsset* shader = AddGraph((str(row.name) + ".slshader").c_str(), FarGraph(row));
+		ASSERT_NE(shader, nullptr);
+		ShadingStage stage;
+		ASSERT_TRUE(BuildStage(LoadMaterial((str(row.name) + ".mat").c_str(), shader->assetId, ""), stage));
+		stage.quad->SetLocalRotation(Quat::FromEuler(Vec3(20.0f, 35.0f, 10.0f)));
+		Vector<u8> pictures[2] = {Vector<u8>{GetMemoryResource(MemTag::Graphics)}, Vector<u8>{GetMemoryResource(MemTag::Graphics)}};
+		for (u32 i = 0; i < 2; ++i) {
+			stage.quad->SetLocalPosition(offsets[i]);
+			SceneSystem::EndFrame();
+			ViewDesc desc;
+			desc.cameraPosition = offsets[i] + Vec3(0.0f, 0.0f, 1.0f / 64.0f);
+			desc.view = Mat4::LookAt(desc.cameraPosition, offsets[i]);
+			desc.projection = Mat4::PerspectiveReverseZ(75.0f, 1.0f, 1.0f / 1024.0f, 64.0f);
+			desc.clearColor = Color::Black();
+			RenderSystem::SubmitView(stage.target, desc);
+			RenderSystem::RenderAll();
+			Vec2I size{};
+			ASSERT_TRUE(RenderSystem::ReadbackViewTarget(stage.target, pictures[i], size));
+		}
+		u32 covered = 0;
+		EXPECT_EQ(MostOff(pictures[0], pictures[1], covered), 0u);
+		EXPECT_GT(covered, 1000u);
+		TearDownStage(stage);
+	}
+}
+
 TEST_F(NodeShaderVertexFixture, FlatVertexIdPerTriangle) {
 	auto distinct = [&](std::string_view mode, const char* fileName) {
 		GraphBuilder b = UnlitStacks();
@@ -555,6 +671,46 @@ TEST_F(NodeShaderVertexFixture, FlatVertexIdPerTriangle) {
 	EXPECT_GE(flat, 1u);
 	EXPECT_LE(flat, 2u);
 	EXPECT_GT(ramp, 8u);
+}
+
+TEST_F(NodeShaderVertexFixture, PredisplacementMatchesVertexStage) {
+	for (std::string_view space : {"Object", "World", "View", "AbsoluteWorld"}) {
+		SCOPED_TRACE(space);
+		const auto graph = [&](bool inVertexStage) -> MaterialAsset* {
+			GraphBuilder b = UnlitStacks();
+			Geometry(b, 20, "Input/Position", "Object");
+			b.Node(21, "Math/Add");
+			DocumentBuilder::Constant(b.document.nodes.back(), "B", "[0.25,0,0]");
+			b.Connect(20, "Out", 21, "A");
+			b.Connect(21, "Out", 2, "Value");
+			GraphNode& read = Geometry(b, 30, "Input/Position", space);
+			u32 source = 30;
+			if (inVertexStage) {
+				Interpolator(b, 40, "Rest", "Vector3");
+				b.Connect(30, "Out", 40, "Value");
+				Reader(b, 50, "Rest", "Vector3");
+				source = 50;
+			} else {
+				DocumentBuilder::Setting(read, "Source", Ops::Quote("Predisplacement"));
+			}
+			Encode(b, source, "Out", 70);
+			const str name = str(space) + (inVertexStage ? "Vertex" : "Rest");
+			ShaderAsset* shader = AddGraph((name + ".slshader").c_str(), b.document);
+			return shader ? LoadMaterial((name + ".mat").c_str(), shader->assetId, "") : nullptr;
+		};
+		MaterialAsset* rest = graph(false);
+		MaterialAsset* vertex = graph(true);
+		ASSERT_NE(rest, nullptr);
+		ASSERT_NE(vertex, nullptr);
+		Vector<u8> a{GetMemoryResource(MemTag::Graphics)};
+		Vector<u8> b{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		ASSERT_TRUE(Render(rest, a, size));
+		ASSERT_TRUE(Render(vertex, b, size));
+		u32 covered = 0;
+		EXPECT_LE(MostOff(a, b, covered), 1u);
+		EXPECT_GT(covered, 200u);
+	}
 }
 
 TEST_F(NodeShaderVertexFixture, PredisplacementReadsVertexBeforeGraphMovedIt) {

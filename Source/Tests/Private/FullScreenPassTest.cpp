@@ -985,6 +985,7 @@ TEST_F(FullScreenPassFixture, PassDrawReadsViewsRecordByName) {
 									"\t[unroll] for (uint row = 0; row < 4; ++row) {\n"
 									"\t\terror += dot(abs(product[row] - float4(row == 0, row == 1, row == 2, row == 3)), 1.0);\n"
 									"\t}\n"
+									"\terror += length(sltPassView.cameraViewPosition.xyz);\n"
 									"\treturn float4(sltPassView.screenParams.x / 256.0, sltPassView.inverseView[3].y / 4.0, saturate(1.0 - error * 50.0), 1.0);\n"
 									"}\n");
 	MaterialAsset* material = LoadMaterial("Record.mat", "Record.hlsl", "");

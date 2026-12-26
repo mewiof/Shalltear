@@ -37,6 +37,7 @@ namespace Shalltear::NodeShaderTest {
 			for (const GraphBinding& binding : every) {
 				GraphBinding test = binding;
 				test.expression = "t" + binding.name;
+				test.derivative.clear();
 				test.stages = binding.stages == GraphStageVertex ? GraphStageVertex : GraphStageAll;
 				out.push_back(std::move(test));
 			}

@@ -30,6 +30,8 @@ namespace Shalltear {
 		GraphStageMask stages = GraphStageAll;
 		str unavailable;
 		str sampler;
+		// used inside derivatives when set (must have same slope as expression)
+		str derivative;
 
 		SHALLTEAR_GRAPHS_API GraphValueId Read(GraphProgramBuilder& builder) const;
 	};

@@ -219,6 +219,7 @@ namespace Shalltear {
 		GraphStageMask stages = GraphStageAll;
 		str sampler;
 		str unavailable;
+		str derivative;
 	};
 
 	struct GraphCall {
@@ -278,7 +279,7 @@ namespace Shalltear {
 		GraphValueId Constant(GraphValueType type, std::span<const f32> components);
 		GraphValueId Scalar(f32 value);
 		GraphValueId External(GraphValueType type, std::string_view name, std::string_view expression,
-							  GraphStageMask stages = GraphStageAll, std::string_view unavailable = {});
+							  GraphStageMask stages = GraphStageAll, std::string_view unavailable = {}, std::string_view derivative = {});
 		GraphValueId Texture(GraphValueType type, std::string_view name, std::string_view expression, std::string_view sampler,
 							 GraphStageMask stages = GraphStageAll, std::string_view unavailable = {});
 

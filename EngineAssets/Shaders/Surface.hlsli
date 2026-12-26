@@ -174,6 +174,14 @@ float3 ShalltearTransformPositionRWS(float4x4 objectToWorld, float3 position) {
 	return mul((float3x3)objectToWorld, position) + ShalltearObjectOriginRWS(objectToWorld);
 }
 
+float3 ShalltearSurfacePositionOS(ShalltearSurfaceInput input) {
+#ifdef SHALLTEAR_CASTER_INPUTS
+	return mul(input.worldToObject, float4(input.positionWS, 1.0)).xyz;
+#else
+	return mul((float3x3)input.worldToObject, input.positionRWS - ShalltearObjectOriginRWS(input.objectToWorld));
+#endif
+}
+
 float3 ShalltearUnpackNormalMap(float4 sampled, float scale) {
 	float3 normal;
 	normal.xy = (sampled.xy * 2.0 - 1.0) * scale;

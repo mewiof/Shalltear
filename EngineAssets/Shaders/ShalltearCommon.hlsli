@@ -216,6 +216,10 @@ float4 ShalltearClipFromRWS(float3 positionRWS) {
 	return mul(sltViewProjection, float4(positionRWS, 0.0)) + sltCameraClipPosition;
 }
 
+float3 ShalltearViewFromRWS(float3 positionRWS) {
+	return mul((float3x3)ShalltearViewMatrix(), positionRWS) + ShalltearLoadViewFloat4(SHALLTEAR_VIEW_DATA_CAMERA_VIEW_POSITION).xyz;
+}
+
 // orthographic rays are parallel. This is camera's backward axis
 float3 ShalltearViewDirectionRWS(float3 positionRWS) {
 	if (ShalltearProjectionParameters().z != 0.0) {

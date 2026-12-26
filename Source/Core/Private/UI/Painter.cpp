@@ -1230,12 +1230,14 @@ namespace Shalltear::UI {
 				eventsIt->second.customDraw(*ctx.owner, ctx.HandleFor(index), scope);
 			}
 
-			if (element.textIndex != INVALID_UI_INDEX) {
+			// pools may have grown in customDraw (damn dangling element/style refs)
+			const Element& content = ctx.E(index);
+			if (content.textIndex != INVALID_UI_INDEX) {
 				EmitText(state, index, drawOpacity, effectiveZ, drawClipRect, drawClipRadii);
 			}
-			if (HasFlag(element.flags, ElementFlags::HasIcon)) {
+			if (HasFlag(content.flags, ElementFlags::HasIcon)) {
 				EmitIcon(state, index, drawOpacity, effectiveZ, drawClipRect, drawClipRadii);
-			} else if (HasFlag(element.flags, ElementFlags::HasImage)) {
+			} else if (HasFlag(content.flags, ElementFlags::HasImage)) {
 				EmitImage(state, index, drawOpacity, effectiveZ, drawClipRect, drawClipRadii);
 			}
 
@@ -1249,7 +1251,7 @@ namespace Shalltear::UI {
 			}
 
 			f32 childOpacity = needsLayer ? 1.0f : combinedOpacity;
-			for (u32 child = element.firstChild; child != INVALID_UI_INDEX; child = ctx.E(child).nextSibling) {
+			for (u32 child = content.firstChild; child != INVALID_UI_INDEX; child = ctx.E(child).nextSibling) {
 				const Rect& childInk = ctx.Ink(child);
 				if (!InkReachesClip(childInk, childClipRect)) {
 					state.ink = RectUnion(state.ink, childInk);
@@ -1347,7 +1349,7 @@ namespace Shalltear::UI {
 				UIQuad composite;
 				composite.rect = {center.x - layer.w * 0.5f, center.y - layer.h * 0.5f, layer.w, layer.h};
 				composite.uv = {0.0f, 0.0f, 1.0f, 1.0f};
-				composite.color0 = Color(1.0f, 1.0f, 1.0f, opacity * std::clamp(style.opacity, 0.0f, 1.0f));
+				composite.color0 = Color(1.0f, 1.0f, 1.0f, opacity * std::clamp(ctx.ComputedS(index).opacity, 0.0f, 1.0f));
 				composite.color1 = composite.color0;
 				composite.clipRect = clipRect;
 				composite.clipRadii = clipRadii;

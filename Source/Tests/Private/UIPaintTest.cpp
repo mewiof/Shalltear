@@ -493,6 +493,32 @@ TEST(UIPaintTest, CustomDrawEmitsThroughTheScope) {
 	EXPECT_NEAR(list.quads[0].color0.a, 0.5f, 0.001f);
 }
 
+TEST(UIPaintTest, CustomDrawMayCreateElements) {
+	MockFontSystem fonts;
+	UI::Context ctx(Desc(), &fonts);
+	UI::Style turnedStyle = SolidBox(100.0f, 100.0f, Color::White());
+	turnedStyle.rotate = 10.0f;
+	UI::ElementHandle turned = MakeChild(ctx, ctx.GetRoot(), turnedStyle);
+	UI::ElementHandle host = MakeChild(ctx, turned, FixedBox(50.0f, 50.0f));
+	ctx.Events(host).customDraw = [&](UI::Context& context, UI::ElementHandle self, UI::PaintScope&) {
+		for (u32 i = 0; i < 4096; ++i) {
+			context.CreateElement();
+		}
+		context.SetText(self, {}, 12.0f, Color::White(), "ab");
+		turnedStyle.opacity = 0.5f;
+		context.SetStyle(turned, turnedStyle);
+	};
+	ctx.Update();
+
+	UI::RenderList list;
+	ctx.BuildRenderList(list);
+	ASSERT_EQ(list.quads.size(), 4u);
+	EXPECT_NE(list.quads[1].flags & UI::QUAD_FLAG_GLYPH, 0u);
+	EXPECT_NE(list.quads[2].flags & UI::QUAD_FLAG_GLYPH, 0u);
+	EXPECT_NE(list.quads[3].flags & UI::QUAD_FLAG_ROTATED, 0u);
+	EXPECT_NEAR(list.quads[3].color0.a, 0.5f, 0.001f);
+}
+
 TEST(UIPaintTest, TexturedQuadCarriesEncodingCallerAskedFor) {
 	UI::Context ctx(Desc(), nullptr);
 	UI::ElementHandle host = MakeChild(ctx, ctx.GetRoot(), FixedBox(100.0f, 100.0f));

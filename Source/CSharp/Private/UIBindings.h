@@ -42,6 +42,7 @@ namespace Shalltear::CSharpImpl::UIBindings {
 	void ClearFocus(UIPanelRenderer& panel);
 
 	bool IsAlive(UIPanelRenderer& panel, u64 element) noexcept;
+	UI::ElementHandle GetHandle(UIPanelRenderer& panel, u64 element) noexcept;
 	u64 GetParent(UIPanelRenderer& panel, u64 element);
 	u64 GetFirstChild(UIPanelRenderer& panel, u64 element);
 	u64 GetNextSibling(UIPanelRenderer& panel, u64 element);

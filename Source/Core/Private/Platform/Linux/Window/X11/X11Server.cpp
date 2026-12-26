@@ -1,6 +1,7 @@
 #include "Shalltear/Core/Assert.h"
 #include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/Log.h"
+#include "Shalltear/Core/Time.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
 
 #include "Input/InputInternal.h"
@@ -461,6 +462,9 @@ namespace Shalltear::Linux {
 		if (focusLost == &impl) {
 			focusLost = nullptr;
 		}
+		if (fileDrag.target == w.handle) {
+			fileDrag = {};
+		}
 		if (w.inputContext) {
 			x.XDestroyIC(w.inputContext);
 		}
@@ -492,6 +496,9 @@ namespace Shalltear::Linux {
 			XEvent event;
 			x.XNextEvent(display, &event);
 			HandleEvent(event);
+		}
+		if (fileDrag.pathsAsked && Time::GetRealtimeSinceStartup() > fileDrag.pathsDeadline) {
+			TakeDraggedPaths();
 		}
 		SettleFocus();
 		PollMoves();

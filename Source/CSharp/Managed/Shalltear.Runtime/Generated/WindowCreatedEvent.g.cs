@@ -255,6 +255,46 @@ public sealed unsafe partial class WindowDragEndedEvent : NativeObject {
 	}
 }
 
+public sealed unsafe partial class FilesDraggedEvent : NativeObject {
+	internal FilesDraggedEvent(nint pointer, bool owned) : base(pointer, owned ? Bindings.table.windowCreatedEventFilesDraggedEventDelete : null) {}
+
+	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
+	public static FilesDraggedEvent? FromAddress(ulong address) {
+		return address == 0 ? null : new FilesDraggedEvent((nint)address, false);
+	}
+
+	public FilesDraggedEvent() : this(Create(), true) {}
+
+	static nint Create() {
+		ulong* slots = stackalloc ulong[1];
+		int status = Bindings.table.windowCreatedEventFilesDraggedEventNew(slots, slots);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "FilesDraggedEvent");
+		}
+		return (nint)slots[0];
+	}
+}
+
+public sealed unsafe partial class FilesDragLeftEvent : NativeObject {
+	internal FilesDragLeftEvent(nint pointer, bool owned) : base(pointer, owned ? Bindings.table.windowCreatedEventFilesDragLeftEventDelete : null) {}
+
+	/// <summary>Wrapper of the C++ object at an address (not owned, null at 0).</summary>
+	public static FilesDragLeftEvent? FromAddress(ulong address) {
+		return address == 0 ? null : new FilesDragLeftEvent((nint)address, false);
+	}
+
+	public FilesDragLeftEvent() : this(Create(), true) {}
+
+	static nint Create() {
+		ulong* slots = stackalloc ulong[1];
+		int status = Bindings.table.windowCreatedEventFilesDragLeftEventNew(slots, slots);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "FilesDragLeftEvent");
+		}
+		return (nint)slots[0];
+	}
+}
+
 public sealed unsafe partial class FilesDroppedEvent : NativeObject {
 	internal FilesDroppedEvent(nint pointer, bool owned) : base(pointer, owned ? Bindings.table.windowCreatedEventFilesDroppedEventDelete : null) {}
 

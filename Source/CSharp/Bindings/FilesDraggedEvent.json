@@ -1,0 +1,87 @@
+{
+	"area": "FilesDraggedEvent",
+	"slots": true,
+	"include": [
+		"Shalltear/Core/Window/WindowEvents.h",
+		"Shalltear/Core/Window/Window.h"
+	],
+	"class": "Shalltear.FilesDraggedEvent",
+	"instance": "FilesDraggedEvent",
+	"doc": "Raised per frame while files from other apps are over a window (refused without a FilesDropped subscriber).",
+	"functions": [
+		{
+			"id": "GetWindow",
+			"cpp": "(self->window).Get()",
+			"returns": "Window",
+			"params": [],
+			"csharp": { "member": "Window", "kind": "getter" }
+		},
+		{
+			"id": "SetWindow",
+			"cpp": "self->window = ::Shalltear::Handle<::Shalltear::Window>(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "Window", "optional": true }],
+			"csharp": { "member": "Window", "kind": "setter" }
+		},
+		{
+			"id": "GetClientPosPx",
+			"cpp": "self->clientPosPx",
+			"returns": "Vec2I",
+			"params": [],
+			"csharp": { "member": "ClientPosPx", "kind": "getter" }
+		},
+		{
+			"id": "SetClientPosPx",
+			"cpp": "self->clientPosPx = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "Vec2I" }],
+			"csharp": { "member": "ClientPosPx", "kind": "setter" }
+		},
+		{
+			"id": "GetPaths",
+			"cpp": "self->paths",
+			"returns": "list<string>",
+			"params": [],
+			"csharp": { "member": "Paths", "kind": "getter" },
+			"doc": "Paths of the files."
+		},
+		{
+			"id": "SetPaths",
+			"cpp": "self->paths = Slots::KeepFieldStrings(self, 0x7107d1cef8b61b06ull, value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "list<string>" }],
+			"csharp": { "member": "Paths", "kind": "setter" }
+		},
+		{
+			"id": "GetEntered",
+			"cpp": "self->entered",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "Entered", "kind": "getter" },
+			"doc": "True for the 1st event over the window."
+		},
+		{
+			"id": "SetEntered",
+			"cpp": "self->entered = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "bool" }],
+			"csharp": { "member": "Entered", "kind": "setter" }
+		},
+		{
+			"id": "Refuse",
+			"cpp": "self->Refuse()",
+			"returns": "void",
+			"params": [],
+			"csharp": { "member": "Refuse", "kind": "method" },
+			"doc": "Refuses a drop here (shown by the cursor)."
+		},
+		{
+			"id": "IsRefused",
+			"cpp": "self->IsRefused()",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "IsRefused", "kind": "getter" },
+			"doc": "True once refused by a handler."
+		}
+	]
+}

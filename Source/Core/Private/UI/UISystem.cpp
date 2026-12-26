@@ -26,6 +26,7 @@
 #include "UI/RHIUIRenderer.h"
 #include "UI/UIInternal.h"
 #include "StaticLinkAnchors.h"
+#include "Window/FileDrag.h"
 #include "Window/WindowInternal.h"
 #include "ScreenInternal.h"
 #include "UI/UIScreenInternal.h"
@@ -85,7 +86,7 @@ namespace Shalltear {
 			UI::DockDropTarget drop;
 		};
 
-		class UIState : public Object, public IWindowOverlay {
+		class UIState : public Object, public IWindowOverlay, public WindowInternal::IFileDragTarget {
 		public:
 			Vector<WindowUI> windows{GetMemoryResource(MemTag::UI)};
 			Vector<UISurface> surfaces{GetMemoryResource(MemTag::UI)};
@@ -123,6 +124,7 @@ namespace Shalltear {
 			UI::DragPayload dragPayload;
 			UI::Context* ghostContext = nullptr;
 			UI::ElementHandle ghostElement;
+			UI::DragPayload draggedFiles;
 
 			Handle<Window> dragTarget;
 			UI::DockDropTarget dragDrop;
@@ -239,6 +241,12 @@ namespace Shalltear {
 				}
 				return drawCalls;
 			}
+
+			void SetDraggedFiles(const std::vector<str>& paths) override {
+				draggedFiles = {UI::FilesPayload, {}, {}, paths};
+			}
+			DragAnswer OfferFiles(Handle<Window> window, Vec2I clientPosPx, bool dropped) override;
+			void EndFileDrag() override;
 
 			void OnWindowResized(const WindowResizedEvent& event) {
 				if (WindowUI* entry = Find(event.window)) {
@@ -438,6 +446,26 @@ namespace Shalltear {
 			return answer;
 		}
 
+		bool OfferDragToGame(UIState& state, const UI::DragPayload& payload, Vec2 point, bool dropped) {
+			DragAnswer answer = OfferDragToScreen(state, payload, point, dropped);
+			if (answer == DragAnswer::None && payload.type == UI::FilesPayload) {
+				const Vec2I posPx{static_cast<i32>(point.x), static_cast<i32>(point.y)};
+				answer = WindowInternal::OfferFilesToEvents(WindowSystem::GetPrimaryWindow(), posPx, dropped);
+			}
+			return answer == DragAnswer::Accepted;
+		}
+
+		DragAnswer UIState::OfferFiles(Handle<Window> window, Vec2I clientPosPx, bool dropped) {
+			const Window* target = window.Get();
+			const Vec2I point = target ? WindowInternal::ClientToRender(*target, clientPosPx) : clientPosPx;
+			return OfferDrag(*this, window, draggedFiles, {static_cast<f32>(point.x), static_cast<f32>(point.y)}, dropped);
+		}
+
+		void UIState::EndFileDrag() {
+			ClearUnaskedDragTargets(*this);
+			draggedFiles = {};
+		}
+
 		void DestroyDragGhost(UIState& state) {
 			if (UISystem::IsContextLive(state.ghostContext)) {
 				state.ghostContext->DestroyElement(state.ghostElement);
@@ -510,7 +538,7 @@ namespace Shalltear {
 			desc.title = std::move(title);
 			desc.clientSize = clientSizePx;
 			desc.position = screenPosPx;
-			desc.flags = WindowFlags::Resizable | WindowFlags::NoMaximize |
+			desc.flags = WindowFlags::Resizable | WindowFlags::NoMaximize | WindowFlags::AcceptFileDrops |
 						 _state->floatingPolicy.extraFlags;
 			Handle<Window> window = WindowSystem::Create(desc);
 			if (!window.IsValid()) {
@@ -611,6 +639,7 @@ namespace Shalltear {
 		if (RenderSystem::IsInitialized()) {
 			RenderSystem::SetWindowOverlay(&state);
 		}
+		WindowInternal::GetState().fileDrag.target = &state;
 		FrameStages::Register(
 			FrameStage::UIUpdate, FrameStagePosition::Normal,
 			[](const FrameStageArgs&, void*) { UISystem::Update(); },
@@ -645,6 +674,7 @@ namespace Shalltear {
 		if (RenderSystem::IsInitialized()) {
 			RenderSystem::SetWindowOverlay(nullptr);
 		}
+		WindowInternal::GetState().fileDrag.target = nullptr;
 		ScreenInternal::Terminate();
 		FrameStages::UnregisterOwnedBy(&_FRAME_STAGE_OWNER);
 		EventBus::GetGlobal().UnsubscribeAll(state.GetInstanceId());
@@ -1223,11 +1253,11 @@ namespace Shalltear {
 	}
 
 	bool UISystem::DragOverScreen(const UI::DragPayload& payload, Vec2 pointPx) {
-		return _state && OfferDragToScreen(*_state, payload, pointPx, false) == DragAnswer::Accepted;
+		return _state && OfferDragToGame(*_state, payload, pointPx, false);
 	}
 
 	bool UISystem::DropOnScreen(const UI::DragPayload& payload, Vec2 pointPx) {
-		return _state && OfferDragToScreen(*_state, payload, pointPx, true) == DragAnswer::Accepted;
+		return _state && OfferDragToGame(*_state, payload, pointPx, true);
 	}
 
 	UI::DockManager* UISystem::CreateDockManager(Handle<Window> window) {
@@ -1588,11 +1618,17 @@ namespace Shalltear {
 	}
 
 	bool UISystem::IsDragPayloadActive() {
-		return _state && _state->dragPayloadActive;
+		return GetDragPayload() != nullptr;
 	}
 
 	const UI::DragPayload* UISystem::GetDragPayload() {
-		return (_state && _state->dragPayloadActive) ? &_state->dragPayload : nullptr;
+		if (!_state) {
+			return nullptr;
+		}
+		if (_state->draggedFiles.type == UI::FilesPayload) {
+			return &_state->draggedFiles;
+		}
+		return _state->dragPayloadActive ? &_state->dragPayload : nullptr;
 	}
 
 	void UISystem::CancelDragPayload() {

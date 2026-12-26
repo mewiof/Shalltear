@@ -9,6 +9,8 @@
 #include "Shalltear/Core/Window/Window.h"
 #include "Shalltear/Core/Window/WindowEvents.h"
 
+#include "Window/FileDrag.h"
+
 #include <cmath>
 #include <new>
 #include <string_view>
@@ -56,6 +58,7 @@ namespace Shalltear {
 			// app stopped or its primary window without a surface
 			bool suspended = false;
 			bool fileDialogShown = false;
+			FileDragState fileDrag;
 
 			void (*modalTick)(void* user) = nullptr;
 			void* modalTickUser = nullptr;
@@ -156,6 +159,7 @@ namespace Shalltear {
 		bool SetDisplayMode(u64 monitorId, Vec2I sizePx, f32 refreshRate, bool testOnly);
 		void RestoreDisplayMode(u64 monitorId);
 		Handle<Window> WindowAtPoint(Vec2I screenPx, Handle<Window> ignore);
+		void AnswerFileDrag(bool accepted);
 
 		bool SetClipboardText(std::string_view utf8);
 		str GetClipboardText();

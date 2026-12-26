@@ -29,6 +29,8 @@
 		{ "name": "WindowDragBeganEvent", "cpp": "::Shalltear::WindowDragBeganEvent", "owned": true, "create": true },
 		{ "name": "WindowDragMovedEvent", "cpp": "::Shalltear::WindowDragMovedEvent", "owned": true, "create": true },
 		{ "name": "WindowDragEndedEvent", "cpp": "::Shalltear::WindowDragEndedEvent", "owned": true, "create": true },
+		{ "name": "FilesDraggedEvent", "cpp": "::Shalltear::FilesDraggedEvent", "owned": true, "create": true },
+		{ "name": "FilesDragLeftEvent", "cpp": "::Shalltear::FilesDragLeftEvent", "owned": true, "create": true },
 		{ "name": "FilesDroppedEvent", "cpp": "::Shalltear::FilesDroppedEvent", "owned": true, "create": true }
 	],
 	"functions": [

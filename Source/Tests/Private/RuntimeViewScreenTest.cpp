@@ -20,6 +20,8 @@
 #include "Shalltear/Editor/UIDebugOps.h"
 #include "Shalltear/Editor/UndoSystem.h"
 
+#include "Window/FileDrag.h"
+
 #include "TestPlatform.h"
 
 #include <filesystem>
@@ -284,6 +286,44 @@ TEST_F(RuntimeViewScreenFixture, InsidePressReachesScreen) {
 	PostClick(X(rect, rect.w - 20.0f), Y(rect, rect.h - 20.0f));
 	Frame();
 	EXPECT_EQ(probe.clicks, 1u);
+	UISystem::DestroySurface(probe.surface);
+}
+
+TEST_F(RuntimeViewScreenFixture, DraggedFilesReachPlayingGame) {
+	OpenView view = Open();
+	ASSERT_TRUE(view.panel.IsValid());
+	Frame();
+	Frame();
+	const UI::Rect rect = RectOf(view);
+	Probe probe;
+	MakeProbe(probe, 0.0f, 0.0f, 100.0f, 100.0f);
+	std::vector<str> dropped;
+	Vec2 point;
+	UI::ElementEvents& events = UISystem::GetSurfaceContext(probe.surface)->Events(probe.element);
+	events.onDragOver = [](const UI::DragPayload& payload) { return payload.type == UI::FilesPayload; };
+	events.onDrop = [&dropped, &point](const UI::DragPayload& payload, Vec2 at) {
+		dropped = payload.files;
+		point = at;
+	};
+	Frame();
+
+	using Kind = WindowInternal::FileDragStep::Kind;
+	auto drag = [this](Kind kind, Vec2I at) {
+		WindowInternal::PostFileDrag({kind, _window, at, {"C:/Art/a.png"}});
+		WindowSystem::PumpEvents();
+		return WindowInternal::IsFileDragAccepted();
+	};
+	const Vec2I inside{X(rect, 40.0f), Y(rect, 30.0f)};
+	EXPECT_TRUE(drag(Kind::Entered, inside));
+	EXPECT_FALSE(drag(Kind::Moved, {X(rect, rect.w - 20.0f), Y(rect, rect.h - 20.0f)}));
+	drag(Kind::Dropped, inside);
+	EXPECT_EQ(dropped, std::vector<str>{"C:/Art/a.png"});
+	EXPECT_NEAR(point.x, 40.0f, 1.0f);
+	EXPECT_NEAR(point.y, 30.0f, 1.0f);
+
+	SetPlayState(PlayModeState::Editing);
+	EXPECT_FALSE(drag(Kind::Entered, inside));
+	drag(Kind::Left, inside);
 	UISystem::DestroySurface(probe.surface);
 }
 

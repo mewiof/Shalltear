@@ -65,6 +65,9 @@ public readonly struct UIElement : IEquatable<UIElement> {
 	/// <summary>True while the element exists.</summary>
 	public bool IsValid => _panel && _key != 0 && UIElementBindings.IsAlive(_panel!, _key, "UIElement.IsValid");
 
+	/// <summary>Element's handle in its panel's Context (IsValid false once gone).</summary>
+	public UIElementHandle Handle => Panel("UIElement.Handle").GetElementHandle(_key);
+
 	/// <summary>Parent element (IsValid false for the root).</summary>
 	public UIElement Parent => new(_panel!, UIElementBindings.GetParent(Panel("UIElement.Parent"), _key, "UIElement.Parent"));
 

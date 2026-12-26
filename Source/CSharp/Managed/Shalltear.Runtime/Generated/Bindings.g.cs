@@ -640,6 +640,18 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> fileSystemGetUserPicturesDirectory;
 	public delegate* unmanaged<ulong*, ulong*, int> fileSystemGetExecutablePath;
 	public delegate* unmanaged<ulong*, ulong*, int> fileWatcherCreate;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDragLeftEventGetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDragLeftEventSetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventGetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventSetWindow;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventGetClientPosPx;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventSetClientPosPx;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventGetPaths;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventSetPaths;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventGetEntered;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventSetEntered;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventRefuse;
+	public delegate* unmanaged<ulong*, ulong*, int> filesDraggedEventIsRefused;
 	public delegate* unmanaged<ulong*, ulong*, int> filesDroppedEventGetWindow;
 	public delegate* unmanaged<ulong*, ulong*, int> filesDroppedEventSetWindow;
 	public delegate* unmanaged<ulong*, ulong*, int> filesDroppedEventGetClientPosPx;
@@ -3317,12 +3329,15 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> uiDocumentTemplateSetSrc;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDocumentTemplateGetDocument;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDocumentTemplateSetDocument;
+	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadGetFilesPayload;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadGetTypeField;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadSetTypeField;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadGetData;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadSetData;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadGetDisplay;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadSetDisplay;
+	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadGetFiles;
+	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadSetFiles;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadUIDragPayloadDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> uiDragPayloadUIDragPayloadNew;
 	public delegate* unmanaged<ulong*, ulong*, int> uiEdgesAll;
@@ -3475,6 +3490,8 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong, ulong*, int> uiPanelRendererGetFocusedKey;
 	public delegate* unmanaged<ulong, ulong*, int> uiPanelRendererGetHoveredKey;
 	public delegate* unmanaged<ulong, int> uiPanelRendererClearFocus;
+	public delegate* unmanaged<ulong*, ulong*, int> uiPanelRendererSlotsGetContext;
+	public delegate* unmanaged<ulong*, ulong*, int> uiPanelRendererSlotsGetElementHandle;
 	public delegate* unmanaged[SuppressGCTransition]<ulong, byte*, int> uiPanelSettingsGetScaleMode;
 	public delegate* unmanaged<ulong, byte, int> uiPanelSettingsSetScaleMode;
 	public delegate* unmanaged[SuppressGCTransition]<ulong, float*, int> uiPanelSettingsGetScale;
@@ -4469,6 +4486,10 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventWindowDragMovedEventNew;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventWindowDragEndedEventDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventWindowDragEndedEventNew;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDraggedEventDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDraggedEventNew;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDragLeftEventDelete;
+	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDragLeftEventNew;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDroppedEventDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> windowCreatedEventFilesDroppedEventNew;
 	public delegate* unmanaged<ulong*, ulong*, int> windowDPIChangedEventGetWindow;
@@ -4534,6 +4555,10 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsPublishDragMoved;
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsSubscribeDragEnded;
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsPublishDragEnded;
+	public delegate* unmanaged<ulong*, ulong*, int> windowEventsSubscribeFilesDragged;
+	public delegate* unmanaged<ulong*, ulong*, int> windowEventsPublishFilesDragged;
+	public delegate* unmanaged<ulong*, ulong*, int> windowEventsSubscribeFilesDragLeft;
+	public delegate* unmanaged<ulong*, ulong*, int> windowEventsPublishFilesDragLeft;
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsSubscribeFilesDropped;
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsPublishFilesDropped;
 	public delegate* unmanaged<ulong*, ulong*, int> windowEventsSubscribeMonitorsChanged;
@@ -4591,7 +4616,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0x1f3d9aed007fdcfb;
+	internal const ulong LAYOUT_HASH = 0xd0b22c3948f88d15;
 
 	internal static SltBindings table;
 

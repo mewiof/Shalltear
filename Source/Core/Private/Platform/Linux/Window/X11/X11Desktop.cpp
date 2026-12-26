@@ -17,7 +17,10 @@ namespace Shalltear::Linux {
 
 	namespace {
 
+		using WindowInternal::FileDragStep;
+
 		constexpr f64 CLIPBOARD_TIMEOUT_SECONDS = 1.0;
+		constexpr f64 DRAGGED_PATHS_TIMEOUT_SECONDS = 0.5;
 
 		RectI Intersect(const RectI& a, const RectI& b) {
 			const i32 left = std::max(a.position.x, b.position.x);
@@ -310,7 +313,6 @@ namespace Shalltear::Linux {
 	}
 
 	void X11Server::HandleClientMessage(Window::Impl& impl, const XClientMessageEvent& message) {
-		X11Window& w = Native(impl);
 		const long* data = message.data.l;
 
 		if (message.message_type == atoms.wmProtocols) {
@@ -327,78 +329,167 @@ namespace Shalltear::Linux {
 			}
 			return;
 		}
+		if (CanPublish(impl)) {
+			HandleFileDrag(impl, message);
+		}
+	}
 
-		auto answer = [&](Atom type, long l1, long l2) {
-			XEvent reply{};
-			reply.xclient.type = ClientMessage;
-			reply.xclient.window = w.dropSource;
-			reply.xclient.message_type = type;
-			reply.xclient.format = 32;
-			reply.xclient.data.l[0] = static_cast<long>(w.handle);
-			reply.xclient.data.l[1] = l1;
-			reply.xclient.data.l[4] = l2;
-			x.XSendEvent(display, w.dropSource, False, 0, &reply);
-		};
+	void X11Server::HandleFileDrag(Window::Impl& impl, const XClientMessageEvent& message) {
+		const X11Window& w = Native(impl);
+		const long* data = message.data.l;
+		const ::Window source = static_cast<::Window>(data[0]);
 
 		if (message.message_type == atoms.xdndEnter) {
-			w.dropSource = static_cast<::Window>(data[0]);
-			w.dropAccepts = false;
+			EndFileDrag();
+			fileDrag.source = source;
+			fileDrag.target = w.handle;
+			fileDrag.window = impl.self;
 			if (data[1] & 1) {
 				Vector<u8> raw{GetMemoryResource(MemTag::Platform)};
-				if (ReadProperty(w.dropSource, atoms.xdndTypeList, XA_ATOM, raw)) {
+				if (ReadProperty(source, atoms.xdndTypeList, XA_ATOM, raw)) {
 					const Atom* types = reinterpret_cast<const Atom*>(raw.data());
 					for (size_t i = 0; i < raw.size() / sizeof(Atom); ++i) {
-						w.dropAccepts = w.dropAccepts || types[i] == atoms.textUriList;
+						fileDrag.hasFiles = fileDrag.hasFiles || types[i] == atoms.textUriList;
 					}
 				}
 			} else {
 				for (int i = 2; i <= 4; ++i) {
-					w.dropAccepts = w.dropAccepts || static_cast<Atom>(data[i]) == atoms.textUriList;
+					fileDrag.hasFiles = fileDrag.hasFiles || static_cast<Atom>(data[i]) == atoms.textUriList;
 				}
 			}
-		} else if (message.message_type == atoms.xdndPosition) {
+			x.XSelectInput(display, source, StructureNotifyMask);
+			return;
+		}
+		if (source != fileDrag.source || w.handle != fileDrag.target) {
+			return;
+		}
+
+		if (message.message_type == atoms.xdndPosition) {
 			const Vec2I screenPos{static_cast<i32>((data[2] >> 16) & 0xFFFF), static_cast<i32>(data[2] & 0xFFFF)};
-			w.dropClientPos = screenPos - w.clientOrigin;
-			answer(atoms.xdndStatus, w.dropAccepts ? 1 : 0, w.dropAccepts ? static_cast<long>(atoms.xdndActionCopy) : 0);
+			fileDrag.clientPos = screenPos - w.clientOrigin;
+			fileDrag.statusOwed = true;
+			if (!fileDrag.hasFiles) {
+				AnswerFileDrag(false);
+			} else if (fileDrag.entered) {
+				PostFileDragStep(FileDragStep::Kind::Moved);
+			} else if (!fileDrag.pathsAsked) {
+				AskForDraggedPaths(static_cast<::Time>(data[3]));
+			}
 		} else if (message.message_type == atoms.xdndLeave) {
-			w.dropSource = 0;
-			w.dropAccepts = false;
+			EndFileDrag();
 		} else if (message.message_type == atoms.xdndDrop) {
-			if (w.dropAccepts) {
-				x.XConvertSelection(display, atoms.xdndSelection, atoms.textUriList, atoms.xdndSelection, w.handle, static_cast<::Time>(data[2]));
+			fileDrag.dropped = true;
+			if (!fileDrag.accepted) {
+				SendToDragSource(atoms.xdndFinished, false);
+				EndFileDrag();
+			} else if (fileDrag.paths.empty()) {
+				AskForDraggedPaths(static_cast<::Time>(data[2]));
 			} else {
-				answer(atoms.xdndFinished, 0, 0);
-				w.dropSource = 0;
+				TakeDraggedPaths();
 			}
 		}
 	}
 
-	void X11Server::HandleDropSelection(Window::Impl& impl, const XSelectionEvent& selection) {
-		X11Window& w = Native(impl);
-		std::vector<str> paths;
+	void X11Server::AskForDraggedPaths(::Time time) {
+		fileDrag.pathsAsked = true;
+		fileDrag.pathsDeadline = Time::GetRealtimeSinceStartup() + DRAGGED_PATHS_TIMEOUT_SECONDS;
+		fileDrag.incremental = false;
+		fileDrag.uriList.clear();
+		x.XConvertSelection(display, atoms.xdndSelection, atoms.textUriList, atoms.xdndSelection, fileDrag.target, time);
+	}
+
+	void X11Server::HandleDraggedPaths(const XSelectionEvent& selection) {
+		if (!fileDrag.pathsAsked || selection.requestor != fileDrag.target) {
+			return;
+		}
 		if (selection.property != X11_NONE) {
 			Vector<u8> raw{GetMemoryResource(MemTag::Platform)};
-			if (ReadProperty(w.handle, selection.property, AnyPropertyType, raw)) {
-				ParseUriList(std::string_view(reinterpret_cast<const char*>(raw.data()), raw.size()), paths);
+			Atom type = 0;
+			ReadProperty(fileDrag.target, selection.property, AnyPropertyType, raw, &type);
+			x.XDeleteProperty(display, fileDrag.target, selection.property);
+			fileDrag.incremental = type == atoms.incr;
+			if (fileDrag.incremental) {
+				return;
 			}
-			x.XDeleteProperty(display, w.handle, selection.property);
+			fileDrag.uriList.assign(reinterpret_cast<const char*>(raw.data()), raw.size());
 		}
-		if (w.dropSource) {
-			XEvent reply{};
-			reply.xclient.type = ClientMessage;
-			reply.xclient.window = w.dropSource;
-			reply.xclient.message_type = atoms.xdndFinished;
-			reply.xclient.format = 32;
-			reply.xclient.data.l[0] = static_cast<long>(w.handle);
-			reply.xclient.data.l[1] = paths.empty() ? 0 : 1;
-			reply.xclient.data.l[2] = paths.empty() ? 0 : static_cast<long>(atoms.xdndActionCopy);
-			x.XSendEvent(display, w.dropSource, False, 0, &reply);
+		TakeDraggedPaths();
+	}
+
+	void X11Server::HandleDraggedPathsChunk(const XPropertyEvent& event) {
+		if (!fileDrag.incremental || event.window != fileDrag.target || event.state != PropertyNewValue) {
+			return;
 		}
-		w.dropSource = 0;
-		w.dropAccepts = false;
-		if (CanPublish(impl) && !paths.empty()) {
-			WindowEvents::FilesDropped.Publish(EventBus::GetGlobal(), FilesDroppedEvent{impl.self, w.dropClientPos, std::move(paths)});
+		Vector<u8> chunk{GetMemoryResource(MemTag::Platform)};
+		ReadProperty(fileDrag.target, event.atom, AnyPropertyType, chunk);
+		x.XDeleteProperty(display, fileDrag.target, event.atom);
+		if (chunk.empty()) {
+			TakeDraggedPaths();
+			return;
 		}
+		fileDrag.uriList.append(reinterpret_cast<const char*>(chunk.data()), chunk.size());
+		fileDrag.pathsDeadline = Time::GetRealtimeSinceStartup() + DRAGGED_PATHS_TIMEOUT_SECONDS;
+	}
+
+	void X11Server::TakeDraggedPaths() {
+		fileDrag.pathsAsked = false;
+		fileDrag.incremental = false;
+		if (fileDrag.paths.empty()) {
+			ParseUriList(fileDrag.uriList, fileDrag.paths);
+		}
+		if (fileDrag.dropped) {
+			const bool taken = !fileDrag.paths.empty();
+			SendToDragSource(atoms.xdndFinished, taken);
+			if (taken) {
+				PostFileDragStep(FileDragStep::Kind::Dropped);
+			}
+			EndFileDrag();
+			return;
+		}
+		if (fileDrag.paths.empty() && !fileDrag.uriList.empty()) {
+			fileDrag.hasFiles = false;
+			AnswerFileDrag(false);
+			return;
+		}
+		fileDrag.entered = true;
+		PostFileDragStep(FileDragStep::Kind::Entered);
+	}
+
+	void X11Server::PostFileDragStep(FileDragStep::Kind kind) {
+		FileDragStep step{kind, fileDrag.window, fileDrag.clientPos, {}};
+		if (kind == FileDragStep::Kind::Entered || kind == FileDragStep::Kind::Dropped) {
+			step.paths = fileDrag.paths;
+		}
+		WindowInternal::PostFileDrag(std::move(step));
+	}
+
+	void X11Server::AnswerFileDrag(bool accepted) {
+		if (fileDrag.source == 0 || (!fileDrag.statusOwed && accepted == fileDrag.accepted)) {
+			return;
+		}
+		fileDrag.statusOwed = false;
+		fileDrag.accepted = accepted;
+		SendToDragSource(atoms.xdndStatus, accepted);
+	}
+
+	void X11Server::SendToDragSource(Atom type, bool accepted) {
+		XEvent message{};
+		message.xclient.type = ClientMessage;
+		message.xclient.window = fileDrag.source;
+		message.xclient.message_type = type;
+		message.xclient.format = 32;
+		message.xclient.data.l[0] = static_cast<long>(fileDrag.target);
+		message.xclient.data.l[1] = accepted ? 1 : 0;
+		message.xclient.data.l[type == atoms.xdndStatus ? 4 : 2] = accepted ? static_cast<long>(atoms.xdndActionCopy) : 0;
+		x.XSendEvent(display, fileDrag.source, False, 0, &message);
+		x.XFlush(display);
+	}
+
+	void X11Server::EndFileDrag() {
+		if (fileDrag.entered) {
+			PostFileDragStep(FileDragStep::Kind::Left);
+		}
+		fileDrag = {};
 	}
 
 } // namespace Shalltear::Linux

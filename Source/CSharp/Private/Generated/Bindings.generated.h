@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0x1f3d9aed007fdcfbull
-#define SLT_BINDINGS_INPUT_DIGEST 0x72181e847689b309ull
+#define SLT_BRIDGE_LAYOUT_HASH 0xd0b22c3948f88d15ull
+#define SLT_BINDINGS_INPUT_DIGEST 0xed6e8acfd9169917ull
 
 typedef struct SltString SltString;
 
@@ -692,6 +692,18 @@ typedef struct SltBindings {
 	int32_t (*fileSystemGetUserPicturesDirectory)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fileSystemGetExecutablePath)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*fileWatcherCreate)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDragLeftEventGetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDragLeftEventSetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventGetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventSetWindow)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventGetClientPosPx)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventSetClientPosPx)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventGetPaths)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventSetPaths)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventGetEntered)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventSetEntered)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventRefuse)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*filesDraggedEventIsRefused)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*filesDroppedEventGetWindow)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*filesDroppedEventSetWindow)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*filesDroppedEventGetClientPosPx)(const uint64_t* arguments, uint64_t* results);
@@ -3369,12 +3381,15 @@ typedef struct SltBindings {
 	int32_t (*uiDocumentTemplateSetSrc)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDocumentTemplateGetDocument)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDocumentTemplateSetDocument)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiDragPayloadGetFilesPayload)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadGetTypeField)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadSetTypeField)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadGetData)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadSetData)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadGetDisplay)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadSetDisplay)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiDragPayloadGetFiles)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiDragPayloadSetFiles)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadUIDragPayloadDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiDragPayloadUIDragPayloadNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiEdgesAll)(const uint64_t* arguments, uint64_t* results);
@@ -3527,6 +3542,8 @@ typedef struct SltBindings {
 	int32_t (*uiPanelRendererGetFocusedKey)(uint64_t self, uint64_t* outResult);
 	int32_t (*uiPanelRendererGetHoveredKey)(uint64_t self, uint64_t* outResult);
 	int32_t (*uiPanelRendererClearFocus)(uint64_t self);
+	int32_t (*uiPanelRendererSlotsGetContext)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*uiPanelRendererSlotsGetElementHandle)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*uiPanelSettingsGetScaleMode)(uint64_t self, uint8_t* outResult);
 	int32_t (*uiPanelSettingsSetScaleMode)(uint64_t self, uint8_t scaleMode);
 	int32_t (*uiPanelSettingsGetScale)(uint64_t self, float* outResult);
@@ -4521,6 +4538,10 @@ typedef struct SltBindings {
 	int32_t (*windowCreatedEventWindowDragMovedEventNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventWindowDragEndedEventDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventWindowDragEndedEventNew)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCreatedEventFilesDraggedEventDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCreatedEventFilesDraggedEventNew)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCreatedEventFilesDragLeftEventDelete)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowCreatedEventFilesDragLeftEventNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventFilesDroppedEventDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowCreatedEventFilesDroppedEventNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowDPIChangedEventGetWindow)(const uint64_t* arguments, uint64_t* results);
@@ -4586,6 +4607,10 @@ typedef struct SltBindings {
 	int32_t (*windowEventsPublishDragMoved)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowEventsSubscribeDragEnded)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowEventsPublishDragEnded)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowEventsSubscribeFilesDragged)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowEventsPublishFilesDragged)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowEventsSubscribeFilesDragLeft)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*windowEventsPublishFilesDragLeft)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowEventsSubscribeFilesDropped)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowEventsPublishFilesDropped)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*windowEventsSubscribeMonitorsChanged)(const uint64_t* arguments, uint64_t* results);

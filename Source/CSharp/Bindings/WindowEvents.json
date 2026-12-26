@@ -215,6 +215,38 @@
 			"csharp": { "member": "PublishDragEnded", "kind": "method" }
 		},
 		{
+			"id": "SubscribeFilesDragged",
+			"cpp": "EventBridge::Subscribe(::Shalltear::WindowEvents::FilesDragged, handler)",
+			"returns": "u64",
+			"params": [
+				{ "name": "handler", "type": "fn<void;FilesDraggedEvent>", "cpp": "std::function<void(const ::Shalltear::FilesDraggedEvent&)>" }
+			],
+			"csharp": { "member": "SubscribeFilesDragged", "kind": "method" }
+		},
+		{
+			"id": "PublishFilesDragged",
+			"cpp": "::Shalltear::WindowEvents::FilesDragged.Publish(::Shalltear::EventBus::GetGlobal(), *payload)",
+			"returns": "void",
+			"params": [{ "name": "payload", "type": "FilesDraggedEvent" }],
+			"csharp": { "member": "PublishFilesDragged", "kind": "method" }
+		},
+		{
+			"id": "SubscribeFilesDragLeft",
+			"cpp": "EventBridge::Subscribe(::Shalltear::WindowEvents::FilesDragLeft, handler)",
+			"returns": "u64",
+			"params": [
+				{ "name": "handler", "type": "fn<void;FilesDragLeftEvent>", "cpp": "std::function<void(const ::Shalltear::FilesDragLeftEvent&)>" }
+			],
+			"csharp": { "member": "SubscribeFilesDragLeft", "kind": "method" }
+		},
+		{
+			"id": "PublishFilesDragLeft",
+			"cpp": "::Shalltear::WindowEvents::FilesDragLeft.Publish(::Shalltear::EventBus::GetGlobal(), *payload)",
+			"returns": "void",
+			"params": [{ "name": "payload", "type": "FilesDragLeftEvent" }],
+			"csharp": { "member": "PublishFilesDragLeft", "kind": "method" }
+		},
+		{
 			"id": "SubscribeFilesDropped",
 			"cpp": "EventBridge::Subscribe(::Shalltear::WindowEvents::FilesDropped, handler)",
 			"returns": "u64",

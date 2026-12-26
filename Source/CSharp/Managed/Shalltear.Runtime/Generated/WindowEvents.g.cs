@@ -464,6 +464,76 @@ public static unsafe partial class WindowEvents {
 		}
 	}
 
+	public static ulong SubscribeFilesDragged(Action<FilesDraggedEvent> handler) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowEvents.SubscribeFilesDragged");
+		}
+		ArgumentNullException.ThrowIfNull(handler);
+		ulong* slots = stackalloc ulong[2];
+		slots[0] = SlotCallbacks.Keep(SubscribeFilesDraggedHandlerCallback(handler));
+		int status = Bindings.table.windowEventsSubscribeFilesDragged(slots, slots + 1);
+		if (status != Bridge.OK) {
+			SlotCallbacks.Drop(slots[0]);
+			throw Bridge.Failure(status, "WindowEvents.SubscribeFilesDragged");
+		}
+		return (ulong)slots[1];
+	}
+
+	static SlotCallback SubscribeFilesDraggedHandlerCallback(Action<FilesDraggedEvent> handler) {
+		return (slots, results) => {
+			using FilesDraggedEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new FilesDraggedEvent(pointer, owned), null)!;
+			handler(payload);
+		};
+	}
+
+	public static void PublishFilesDragged(FilesDraggedEvent payload) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowEvents.PublishFilesDragged");
+		}
+		ArgumentNullException.ThrowIfNull(payload);
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = payload.Pointer;
+		int status = Bindings.table.windowEventsPublishFilesDragged(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "WindowEvents.PublishFilesDragged");
+		}
+	}
+
+	public static ulong SubscribeFilesDragLeft(Action<FilesDragLeftEvent> handler) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowEvents.SubscribeFilesDragLeft");
+		}
+		ArgumentNullException.ThrowIfNull(handler);
+		ulong* slots = stackalloc ulong[2];
+		slots[0] = SlotCallbacks.Keep(SubscribeFilesDragLeftHandlerCallback(handler));
+		int status = Bindings.table.windowEventsSubscribeFilesDragLeft(slots, slots + 1);
+		if (status != Bridge.OK) {
+			SlotCallbacks.Drop(slots[0]);
+			throw Bridge.Failure(status, "WindowEvents.SubscribeFilesDragLeft");
+		}
+		return (ulong)slots[1];
+	}
+
+	static SlotCallback SubscribeFilesDragLeftHandlerCallback(Action<FilesDragLeftEvent> handler) {
+		return (slots, results) => {
+			using FilesDragLeftEvent payload = NativeObject.Wrap(slots[0], false, static (pointer, owned) => new FilesDragLeftEvent(pointer, owned), null)!;
+			handler(payload);
+		};
+	}
+
+	public static void PublishFilesDragLeft(FilesDragLeftEvent payload) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("WindowEvents.PublishFilesDragLeft");
+		}
+		ArgumentNullException.ThrowIfNull(payload);
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = payload.Pointer;
+		int status = Bindings.table.windowEventsPublishFilesDragLeft(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "WindowEvents.PublishFilesDragLeft");
+		}
+	}
+
 	public static ulong SubscribeFilesDropped(Action<FilesDroppedEvent> handler) {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("WindowEvents.SubscribeFilesDropped");

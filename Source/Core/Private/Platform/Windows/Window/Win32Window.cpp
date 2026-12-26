@@ -1,6 +1,5 @@
 #include "Platform/Windows/Window/Win32Internal.h"
 
-#include <shellapi.h>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
 
@@ -766,26 +765,6 @@ namespace Shalltear::Win32 {
 			}
 			break;
 
-		case WM_DROPFILES: {
-			auto drop = reinterpret_cast<HDROP>(wParam);
-			POINT dropPoint{};
-			::DragQueryPoint(drop, &dropPoint);
-			UINT count = ::DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-			std::vector<str> paths;
-			paths.reserve(count);
-			for (UINT i = 0; i < count; ++i) {
-				UINT length = ::DragQueryFileW(drop, i, nullptr, 0);
-				std::wstring wide(length, L'\0');
-				::DragQueryFileW(drop, i, wide.data(), length + 1);
-				paths.push_back(StringUtil::WideToUTF8(wide));
-			}
-			::DragFinish(drop);
-			if (CanPublish(*impl) && !paths.empty()) {
-				WindowEvents::FilesDropped.Publish(bus, FilesDroppedEvent{impl->self, Vec2I{dropPoint.x, dropPoint.y}, std::move(paths)});
-			}
-			return 0;
-		}
-
 		case WM_ERASEBKGND:
 			return 1;
 
@@ -894,7 +873,7 @@ namespace Shalltear::WindowBackend {
 						   SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 		}
 		if (HasFlag(desc.flags, WindowFlags::AcceptFileDrops)) {
-			::DragAcceptFiles(hwnd, TRUE);
+			AddDropTarget(hwnd, impl->self);
 		}
 
 		impl->lastClientSize = ClientSizeOf(hwnd);
@@ -917,6 +896,9 @@ namespace Shalltear::WindowBackend {
 		EndCursorWrap(*impl);
 		if (impl->hwnd) {
 			::KillTimer(impl->hwnd, MODAL_TICK_TIMER_ID);
+			if (HasFlag(impl->flags, WindowFlags::AcceptFileDrops)) {
+				RemoveDropTarget(impl->hwnd);
+			}
 			::DestroyWindow(impl->hwnd);
 		}
 		ReleaseIcons(*impl);

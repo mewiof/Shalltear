@@ -590,6 +590,13 @@ namespace Shalltear::CSharpImpl::Slots {
 		return kept;
 	}
 
+	inline std::span<const str> KeepFieldStrings(const void* object, u64 field, std::span<const std::string_view> texts) {
+		auto strings = std::make_shared<std::vector<str>>(texts.begin(), texts.end());
+		const std::span<const str> kept(*strings);
+		KeepFieldHeld(object, field, std::move(strings), {});
+		return kept;
+	}
+
 	template <size_t Count>
 	void AssignFieldTexts(const void* object, u64 field, const char* (&array)[Count], std::span<const std::string_view> items) {
 		if (items.size() > Count) {

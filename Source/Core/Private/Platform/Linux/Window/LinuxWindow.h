@@ -58,6 +58,7 @@ namespace Shalltear {
 
 			virtual bool SetClipboardText(std::string_view utf8) = 0;
 			virtual str GetClipboardText() = 0;
+			virtual void AnswerFileDrag(bool accepted) = 0;
 
 			virtual Vec2I GetClientSize(const Window::Impl& impl) = 0;
 			virtual void SetClientSize(Window::Impl& impl, Vec2I sizePx) = 0;

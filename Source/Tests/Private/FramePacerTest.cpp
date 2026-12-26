@@ -11,9 +11,11 @@
 
 #include "Graphics/PresentPolicy.h"
 #include "ScreenSettings.h"
+#include "Window/FileDrag.h"
 #include "Window/FramePacing.h"
 
 #include "FileDialogStandIn.h"
+#include "FileDragTestSupport.h"
 #include "TestPlatform.h"
 
 #include <atomic>
@@ -256,6 +258,32 @@ TEST_F(FramePacerFixture, FileDialogKeepsGameRunning) {
 	dialog.Choose({});
 	FileDialogStandIn::EndFrame();
 	EXPECT_FALSE(pacer.BeginFrame());
+}
+
+TEST_F(FramePacerFixture, FilesDraggedOverItWakePausedGame) {
+	if (!TestPlatform::HasDisplay()) {
+		GTEST_SKIP() << "no display in this process";
+	}
+	ASSERT_TRUE(_window.IsValid());
+	EXPECT_FALSE(Player().runInBackground);
+	using Kind = WindowInternal::FileDragStep::Kind;
+	FramePacer pacer;
+	EXPECT_FALSE(pacer.BeginFrame());
+	WindowInternal::PostFileDrag({Kind::Entered, _window, {1, 2}, {"a"}});
+	EXPECT_FALSE(pacer.BeginFrame());
+	EXPECT_FALSE(pacer.BeginFrame());
+
+	FileDragTestSupport::Listener listener;
+	EXPECT_FALSE(pacer.BeginFrame());
+	EXPECT_EQ(listener.hovers, 1u);
+	EXPECT_TRUE(pacer.BeginFrame());
+	WindowInternal::PostFileDrag({Kind::Left, _window, {}, {}});
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(listener.leaves, 1u);
+	EXPECT_TRUE(pacer.BeginFrame());
+	std::this_thread::sleep_for(std::chrono::milliseconds(600));
+	EXPECT_FALSE(pacer.BeginFrame());
+	EXPECT_FALSE(WindowSystem::GetFocusedWindow().IsValid());
 }
 
 TEST_F(FramePacerFixture, RunInBackgroundNeverPauses) {

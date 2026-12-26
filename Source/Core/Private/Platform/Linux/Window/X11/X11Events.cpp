@@ -605,6 +605,11 @@ namespace Shalltear::Linux {
 			x.XRefreshKeyboardMapping(&event.xmapping);
 			return;
 		}
+		// no XdndLeave from a crashed source
+		if (event.type == DestroyNotify && event.xdestroywindow.window == fileDrag.source) {
+			EndFileDrag();
+			return;
+		}
 
 		Window::Impl* impl = FindImpl(event.xany.window);
 		if (!impl || impl->destroying) {
@@ -713,6 +718,8 @@ namespace Shalltear::Linux {
 				RefreshState(*impl);
 			} else if (event.xproperty.atom == atoms.netFrameExtents) {
 				RefreshFrameExtents(*impl);
+			} else if (event.xproperty.atom == atoms.xdndSelection) {
+				HandleDraggedPathsChunk(event.xproperty);
 			}
 			break;
 
@@ -722,7 +729,7 @@ namespace Shalltear::Linux {
 
 		case SelectionNotify:
 			if (event.xselection.selection == atoms.xdndSelection) {
-				HandleDropSelection(*impl, event.xselection);
+				HandleDraggedPaths(event.xselection);
 			}
 			break;
 

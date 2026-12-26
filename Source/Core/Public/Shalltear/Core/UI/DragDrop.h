@@ -4,12 +4,18 @@
 #include "Shalltear/Core/StringHash.h"
 #include "Shalltear/Core/Types.h"
 
+#include <vector>
+
 namespace Shalltear::UI {
+
+	inline constexpr StringHash FilesPayload = "Files"_hash;
 
 	struct DragPayload {
 		StringHash type{};
 		Variant data;
 		str display;
+		// set for FilesPayload
+		std::vector<str> files;
 	};
 
 } // namespace Shalltear::UI

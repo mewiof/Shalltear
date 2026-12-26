@@ -619,6 +619,9 @@ namespace Shalltear::WindowBackend {
 		return _window->self;
 	}
 
+	void AnswerFileDrag(bool) {
+	}
+
 	bool SetClipboardText(std::string_view utf8) {
 		const str text(utf8);
 		return ShalltearHostRequestText(static_cast<i32>(Web::PageRequest::WriteClipboard), text.c_str()) != 0;

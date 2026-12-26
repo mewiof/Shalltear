@@ -575,6 +575,9 @@ namespace Shalltear::WindowBackend {
 		return _window->self;
 	}
 
+	void AnswerFileDrag(bool) {
+	}
+
 	bool SetClipboardText(std::string_view text) {
 		const auto set = Android::GetBridge().GetHooks().setClipboardText;
 		return set && set(text);

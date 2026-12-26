@@ -30,6 +30,23 @@ public sealed unsafe partial class UIDragPayload : NativeObject {
 }
 
 public unsafe partial class UIDragPayload {
+	/// <summary>Payload type of files dragged in from other apps.</summary>
+	public static StringHash FilesPayload {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("UIDragPayload.FilesPayload");
+			}
+			ulong* slots = stackalloc ulong[1];
+			StringHash result = default;
+			slots[0] = (ulong)&result;
+			int status = Bindings.table.uiDragPayloadGetFilesPayload(slots, slots);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "UIDragPayload.FilesPayload");
+			}
+			return result;
+		}
+	}
+
 	public StringHash TypeField {
 		get {
 			ulong* slots = stackalloc ulong[2];
@@ -95,6 +112,30 @@ public unsafe partial class UIDragPayload {
 			int status = Bindings.table.uiDragPayloadSetDisplay(slots, slots + 3);
 			if (status != Bridge.OK) {
 				throw Bridge.Failure(status, "UIDragPayload.Display");
+			}
+		}
+	}
+
+	/// <summary>Paths of dragged files.</summary>
+	public string[] Files {
+		get {
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			int status = Bindings.table.uiDragPayloadGetFiles(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "UIDragPayload.Files");
+			}
+			return SlotValues.Texts(slots + 1);
+		}
+		set {
+			using SlotList valueList = SlotList.OfTexts(value);
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			slots[1] = (ulong)valueList.Data;
+			slots[2] = (ulong)value.Length;
+			int status = Bindings.table.uiDragPayloadSetFiles(slots, slots + 3);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "UIDragPayload.Files");
 			}
 		}
 	}

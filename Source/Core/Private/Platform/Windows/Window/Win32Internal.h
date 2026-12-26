@@ -69,6 +69,8 @@ namespace Shalltear {
 
 		inline constexpr UINT_PTR MODAL_TICK_TIMER_ID = 0x534C5401;
 
+		struct FileDragThread;
+
 		struct BackendState {
 			HINSTANCE hinstance = nullptr;
 			ATOM classAtom = 0;
@@ -77,6 +79,7 @@ namespace Shalltear {
 			Window::Impl* lockedWindow = nullptr;
 			HANDLE waitTimer = nullptr;
 			bool waitTimerTried = false;
+			FileDragThread* fileDragThread = nullptr;
 		};
 
 		BackendState& GetBackendState();
@@ -90,6 +93,10 @@ namespace Shalltear {
 		Key TranslateVirtualKey(WPARAM wParam, LPARAM lParam);
 		u16 ExtractScancode(LPARAM lParam);
 		bool HandleInputMessage(Window::Impl& impl, UINT msg, WPARAM wParam, LPARAM lParam);
+
+		void AddDropTarget(HWND hwnd, Handle<Window> window);
+		void RemoveDropTarget(HWND hwnd);
+		void StopFileDragThread();
 
 	} // namespace Win32
 

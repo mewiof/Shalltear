@@ -171,6 +171,12 @@ namespace Shalltear::WindowBackend {
 		return _server ? _server->GetClipboardText() : str{};
 	}
 
+	void AnswerFileDrag(bool accepted) {
+		if (_server) {
+			_server->AnswerFileDrag(accepted);
+		}
+	}
+
 } // namespace Shalltear::WindowBackend
 
 namespace Shalltear {

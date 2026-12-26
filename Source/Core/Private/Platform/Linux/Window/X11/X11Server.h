@@ -6,6 +6,8 @@
 
 #include "Platform/Linux/Window/X11/X11API.h"
 
+#include <vector>
+
 namespace Shalltear::Linux {
 
 	struct X11Window {
@@ -38,10 +40,25 @@ namespace Shalltear::Linux {
 		bool swallowRelease[10] = {};
 		bool keyDown[256] = {};
 		int shownCursor = -2;
+	};
 
-		::Window dropSource = 0;
-		bool dropAccepts = false;
-		Vec2I dropClientPos;
+	struct X11FileDrag {
+		::Window source = 0;
+		::Window target = 0;
+		Handle<Window> window;
+		Vec2I clientPos;
+		bool hasFiles = false;
+		bool statusOwed = false;
+		bool accepted = false;
+
+		bool pathsAsked = false;
+		f64 pathsDeadline = 0.0;
+		bool incremental = false;
+		str uriList;
+		std::vector<str> paths;
+
+		bool entered = false;
+		bool dropped = false;
 	};
 
 	struct X11Atoms {
@@ -82,6 +99,7 @@ namespace Shalltear::Linux {
 
 		str clipboardText;
 		bool ownsClipboard = false;
+		X11FileDrag fileDrag;
 
 		struct MonitorModes {
 			u64 monitorId = 0;
@@ -106,6 +124,7 @@ namespace Shalltear::Linux {
 
 		bool SetClipboardText(std::string_view utf8) override;
 		str GetClipboardText() override;
+		void AnswerFileDrag(bool accepted) override;
 
 		Vec2I GetClientSize(const Window::Impl& impl) override;
 		void SetClientSize(Window::Impl& impl, Vec2I sizePx) override;
@@ -147,7 +166,14 @@ namespace Shalltear::Linux {
 		void HandleConfigure(Window::Impl& impl, const XConfigureEvent& event);
 		void HandleClientMessage(Window::Impl& impl, const XClientMessageEvent& event);
 		void HandleSelectionRequest(const XSelectionRequestEvent& event);
-		void HandleDropSelection(Window::Impl& impl, const XSelectionEvent& event);
+		void HandleFileDrag(Window::Impl& impl, const XClientMessageEvent& event);
+		void HandleDraggedPaths(const XSelectionEvent& event);
+		void HandleDraggedPathsChunk(const XPropertyEvent& event);
+		void AskForDraggedPaths(::Time time);
+		void TakeDraggedPaths();
+		void PostFileDragStep(WindowInternal::FileDragStep::Kind kind);
+		void SendToDragSource(Atom type, bool accepted);
+		void EndFileDrag();
 		void HandleRootProperty(Atom property);
 		void SettleFocus();
 		void PollMoves();

@@ -373,6 +373,32 @@ static class UITests {
 	}
 
 	[ConformanceTest]
+	internal static void ElementsTakeDraggedFiles() {
+		UIPanelRenderer panel = Panel("Files");
+		UIElement play = panel.FindElement("play");
+		string dropped = "";
+		UIElementEvents events = panel.Context!.Events(play.Handle);
+		events.SetOnDragOver(drag => drag.TypeField == UIDragPayload.FilesPayload && drag.Files[0].EndsWith(".png"));
+		events.SetOnDrop((drag, at) => dropped = string.Join("|", drag.Files));
+		BindingProbe.UpdateUI(panel);
+		RectF rect = play.Rect;
+		Vec2 over = rect.position + rect.size * 0.5f;
+		using UIDragPayload files = new() { TypeField = UIDragPayload.FilesPayload, Files = ["C:/Notes/a.txt"] };
+		Check.True(!UISystem.DragOverScreen(files, over) && !UISystem.DropOnScreen(files, over), "text refused");
+		files.Files = ["C:/Art/a.png", "C:/Art/b.png"];
+		Check.True(UISystem.DragOverScreen(files, over), "pictures welcome");
+		Check.Equal("", dropped);
+		Check.True(UISystem.DropOnScreen(files, over), "pictures dropped");
+		Check.Equal("C:/Art/a.png|C:/Art/b.png", dropped);
+		play.Destroy();
+		BindingProbe.UpdateUI(panel);
+		Check.True(!play.Handle.IsValid, "gone element's handle");
+		panel.SetEnabled(false);
+		Check.True(panel.Context is null, "disabled panel's context");
+		Retire(panel);
+	}
+
+	[ConformanceTest]
 	internal static void TextSpritesCross() {
 		ulong sheetId = BindingProbe.MakeAsset("TextureAsset");
 		Texture sheet = ObjectCache.Find<Texture>(sheetId)!;

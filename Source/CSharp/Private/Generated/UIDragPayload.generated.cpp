@@ -11,6 +11,14 @@ namespace Shalltear::CSharpImpl::Generated {
 
 	namespace {
 
+		int32_t UIDragPayloadGetFilesPayload([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				Slots::StructOut<::Shalltear::StringHash>(results[0], ::Shalltear::UI::FilesPayload);
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t UIDragPayloadGetTypeField(const uint64_t* arguments, uint64_t* results) noexcept {
 			return ScriptRuntime::Guard([&] {
 				::Shalltear::UI::DragPayload* const self = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
@@ -56,6 +64,21 @@ namespace Shalltear::CSharpImpl::Generated {
 			});
 		}
 
+		int32_t UIDragPayloadGetFiles(const uint64_t* arguments, uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::UI::DragPayload* const self = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
+				Slots::KeepTexts(results, self->files);
+			});
+		}
+
+		int32_t UIDragPayloadSetFiles(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			return ScriptRuntime::Guard([&] {
+				::Shalltear::UI::DragPayload* const self = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
+				const auto value = Slots::Views(arguments + 1);
+				self->files = std::vector<str>(value.begin(), value.end());
+			});
+		}
+
 		int32_t UIDragPayloadUIDragPayloadDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::UI::DragPayload* const target = reinterpret_cast<::Shalltear::UI::DragPayload*>(static_cast<uintptr_t>(arguments[0]));
@@ -76,12 +99,15 @@ namespace Shalltear::CSharpImpl::Generated {
 	} // anonymous namespace
 
 	void FillUIDragPayloadBindings(SltBindings& table) {
+		table.uiDragPayloadGetFilesPayload = &UIDragPayloadGetFilesPayload;
 		table.uiDragPayloadGetTypeField = &UIDragPayloadGetTypeField;
 		table.uiDragPayloadSetTypeField = &UIDragPayloadSetTypeField;
 		table.uiDragPayloadGetData = &UIDragPayloadGetData;
 		table.uiDragPayloadSetData = &UIDragPayloadSetData;
 		table.uiDragPayloadGetDisplay = &UIDragPayloadGetDisplay;
 		table.uiDragPayloadSetDisplay = &UIDragPayloadSetDisplay;
+		table.uiDragPayloadGetFiles = &UIDragPayloadGetFiles;
+		table.uiDragPayloadSetFiles = &UIDragPayloadSetFiles;
 		table.uiDragPayloadUIDragPayloadDelete = &UIDragPayloadUIDragPayloadDelete;
 		table.uiDragPayloadUIDragPayloadNew = &UIDragPayloadUIDragPayloadNew;
 	}

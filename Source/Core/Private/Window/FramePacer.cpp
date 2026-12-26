@@ -42,16 +42,17 @@ namespace Shalltear {
 
 	bool FramePacer::BeginFrame() {
 		ProfilerInternal::RefreshTracing();
+		const WindowInternal::SystemState& windows = WindowInternal::GetState();
 		const Handle<Window> focused = WindowSystem::GetFocusedWindow();
 		const GraphicsInternal::PresentCounts presents = GraphicsInternal::GetLastFramePresents();
 		FramePacingInternal::PacingInputs inputs;
 		inputs.targetFrameRate = Time::GetTargetFrameRate();
 		inputs.windowsPresented = presents.windows;
 		inputs.vsyncWindowsPresented = presents.vsyncWindows;
-		inputs.focused = focused.IsValid() || WindowInternal::GetState().fileDialogShown;
+		inputs.focused = focused.IsValid() || windows.fileDialogShown || Time::GetTicks() < windows.fileDrag.awakeUntilTicks;
 		inputs.runInBackground = _unattended || ScreenInternal::RunsInBackground();
 		inputs.backgroundFrameRate = _unattended ? 0 : ScreenInternal::BackgroundFrameRate();
-		inputs.suspended = WindowInternal::GetState().suspended;
+		inputs.suspended = windows.suspended;
 		if (const Window* window = (focused.IsValid() ? focused : WindowSystem::GetPrimaryWindow()).Get()) {
 			inputs.refreshRate = window->GetMonitor().refreshRate;
 		}
@@ -73,7 +74,8 @@ namespace Shalltear {
 		if (resumed) {
 			_paused = false;
 			_anchorTicks = 0;
-			SLT_LOG_INFO("Screen", "resumed: game window has focus");
+			const char* reason = windows.fileDialogShown ? "file dialog is open" : "files dragged over game window";
+			SLT_LOG_INFO("Screen", "resumed: {}", focused.IsValid() ? "game window has focus" : reason);
 		}
 
 		const u64 frequency = Time::GetTicksPerSecond();

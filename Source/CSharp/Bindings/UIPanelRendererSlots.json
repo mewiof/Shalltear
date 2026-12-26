@@ -1,0 +1,28 @@
+{
+	"area": "UIPanelRendererSlots",
+	"slots": true,
+	"include": [
+		"UIBindings.h",
+		"Shalltear/Core/UI/Context.h",
+		"Shalltear/Core/UI/UIPanelRenderer.h"
+	],
+	"class": "Shalltear.UIPanelRenderer",
+	"instance": "UIPanelRenderer",
+	"functions": [
+		{
+			"id": "GetContext",
+			"cpp": "self->GetContext()",
+			"returns": "UIContext",
+			"params": [],
+			"csharp": { "member": "Context", "kind": "getter" },
+			"doc": "UI built by the panel (null when none)."
+		},
+		{
+			"id": "GetElementHandle",
+			"cpp": "::Shalltear::CSharpImpl::UIBindings::GetHandle(*self, element)",
+			"returns": "UIElementHandle",
+			"params": [{ "name": "element", "type": "u64" }],
+			"csharp": { "member": "GetElementHandle", "kind": "method", "access": "internal" }
+		}
+	]
+}

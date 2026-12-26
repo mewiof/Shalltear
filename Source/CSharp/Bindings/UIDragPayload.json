@@ -11,6 +11,15 @@
 	"natives": [{ "name": "UIDragPayload", "cpp": "::Shalltear::UI::DragPayload", "owned": true, "create": true }],
 	"functions": [
 		{
+			"id": "GetFilesPayload",
+			"cpp": "::Shalltear::UI::FilesPayload",
+			"returns": "StringHash",
+			"params": [],
+			"csharp": { "member": "FilesPayload", "kind": "getter" },
+			"static": true,
+			"doc": "Payload type of files dragged in from other apps."
+		},
+		{
 			"id": "GetTypeField",
 			"cpp": "self->type",
 			"returns": "StringHash",
@@ -52,6 +61,21 @@
 			"returns": "void",
 			"params": [{ "name": "value", "type": "string" }],
 			"csharp": { "member": "Display", "kind": "setter" }
+		},
+		{
+			"id": "GetFiles",
+			"cpp": "self->files",
+			"returns": "list<string>",
+			"params": [],
+			"csharp": { "member": "Files", "kind": "getter" },
+			"doc": "Paths of dragged files."
+		},
+		{
+			"id": "SetFiles",
+			"cpp": "self->files = std::vector<str>(value.begin(), value.end())",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "list<string>" }],
+			"csharp": { "member": "Files", "kind": "setter" }
 		}
 	]
 }

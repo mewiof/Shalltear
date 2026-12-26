@@ -373,6 +373,62 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t WindowEventsSubscribeFilesDragged(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				std::function<void(const ::Shalltear::FilesDraggedEvent&)> handler;
+				if (const auto handlerHold = Slots::HoldCallback(arguments[0])) {
+					handler = [handlerHold](const auto& a0) -> Slots::ResultOf<std::function<void(const ::Shalltear::FilesDraggedEvent&)>> {
+						uint64_t callArguments[1]{};
+						uint64_t callResults[1]{};
+						callArguments[0] = Slots::Pointer<::Shalltear::FilesDraggedEvent>(a0);
+						if (Slots::InvokeCallback(*handlerHold, callArguments, callResults) != SLT_OK) {
+							return;
+						}
+					};
+				}
+				results[0] = static_cast<uint64_t>((static_cast<uint64_t>(EventBridge::Subscribe(::Shalltear::WindowEvents::FilesDragged, handler))));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowEventsPublishFilesDragged(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::FilesDraggedEvent* const payload = reinterpret_cast<::Shalltear::FilesDraggedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				::Shalltear::WindowEvents::FilesDragged.Publish(::Shalltear::EventBus::GetGlobal(), *payload);
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowEventsSubscribeFilesDragLeft(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				std::function<void(const ::Shalltear::FilesDragLeftEvent&)> handler;
+				if (const auto handlerHold = Slots::HoldCallback(arguments[0])) {
+					handler = [handlerHold](const auto& a0) -> Slots::ResultOf<std::function<void(const ::Shalltear::FilesDragLeftEvent&)>> {
+						uint64_t callArguments[1]{};
+						uint64_t callResults[1]{};
+						callArguments[0] = Slots::Pointer<::Shalltear::FilesDragLeftEvent>(a0);
+						if (Slots::InvokeCallback(*handlerHold, callArguments, callResults) != SLT_OK) {
+							return;
+						}
+					};
+				}
+				results[0] = static_cast<uint64_t>((static_cast<uint64_t>(EventBridge::Subscribe(::Shalltear::WindowEvents::FilesDragLeft, handler))));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowEventsPublishFilesDragLeft(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::FilesDragLeftEvent* const payload = reinterpret_cast<::Shalltear::FilesDragLeftEvent*>(static_cast<uintptr_t>(arguments[0]));
+				::Shalltear::WindowEvents::FilesDragLeft.Publish(::Shalltear::EventBus::GetGlobal(), *payload);
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t WindowEventsSubscribeFilesDropped(const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				std::function<void(const ::Shalltear::FilesDroppedEvent&)> handler;
@@ -448,6 +504,10 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.windowEventsPublishDragMoved = &WindowEventsPublishDragMoved;
 		table.windowEventsSubscribeDragEnded = &WindowEventsSubscribeDragEnded;
 		table.windowEventsPublishDragEnded = &WindowEventsPublishDragEnded;
+		table.windowEventsSubscribeFilesDragged = &WindowEventsSubscribeFilesDragged;
+		table.windowEventsPublishFilesDragged = &WindowEventsPublishFilesDragged;
+		table.windowEventsSubscribeFilesDragLeft = &WindowEventsSubscribeFilesDragLeft;
+		table.windowEventsPublishFilesDragLeft = &WindowEventsPublishFilesDragLeft;
 		table.windowEventsSubscribeFilesDropped = &WindowEventsSubscribeFilesDropped;
 		table.windowEventsPublishFilesDropped = &WindowEventsPublishFilesDropped;
 		table.windowEventsSubscribeMonitorsChanged = &WindowEventsSubscribeMonitorsChanged;

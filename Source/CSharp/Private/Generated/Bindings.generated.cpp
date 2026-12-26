@@ -141,6 +141,8 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillFileSinkBindings(SltBindings& table);
 	void FillFileSystemBindings(SltBindings& table);
 	void FillFileWatcherBindings(SltBindings& table);
+	void FillFilesDragLeftEventBindings(SltBindings& table);
+	void FillFilesDraggedEventBindings(SltBindings& table);
 	void FillFilesDroppedEventBindings(SltBindings& table);
 	void FillFixedTimestepBindings(SltBindings& table);
 	void FillFontAssetBindings(SltBindings& table);
@@ -402,6 +404,7 @@ namespace Shalltear::CSharpImpl::Generated {
 	void FillUILengthBindings(SltBindings& table);
 	void FillUIPaintScopeBindings(SltBindings& table);
 	void FillUIPanelRendererBindings(SltBindings& table);
+	void FillUIPanelRendererSlotsBindings(SltBindings& table);
 	void FillUIPanelSettingsBindings(SltBindings& table);
 	void FillUIPanelSettingsSlotsBindings(SltBindings& table);
 	void FillUIRadiiBindings(SltBindings& table);
@@ -551,6 +554,8 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillFileSinkBindings(table);
 		FillFileSystemBindings(table);
 		FillFileWatcherBindings(table);
+		FillFilesDragLeftEventBindings(table);
+		FillFilesDraggedEventBindings(table);
 		FillFilesDroppedEventBindings(table);
 		FillFixedTimestepBindings(table);
 		FillFontAssetBindings(table);
@@ -812,6 +817,7 @@ namespace Shalltear::CSharpImpl::Generated {
 		FillUILengthBindings(table);
 		FillUIPaintScopeBindings(table);
 		FillUIPanelRendererBindings(table);
+		FillUIPanelRendererSlotsBindings(table);
 		FillUIPanelSettingsBindings(table);
 		FillUIPanelSettingsSlotsBindings(table);
 		FillUIRadiiBindings(table);

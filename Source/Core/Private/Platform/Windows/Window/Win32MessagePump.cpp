@@ -69,6 +69,7 @@ namespace Shalltear::WindowBackend {
 	}
 
 	void Terminate() {
+		StopFileDragThread();
 		BackendState& backend = GetBackendState();
 		if (backend.classAtom != 0) {
 			::UnregisterClassW(MAKEINTATOM(backend.classAtom), backend.hinstance);

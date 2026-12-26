@@ -164,6 +164,7 @@ namespace Shalltear {
 		state.finishingActivity = false;
 
 		WindowBackend::Terminate();
+		WindowInternal::ResetFileDrag();
 		InputInternal::ResetState();
 		state.initialized = false;
 
@@ -241,6 +242,7 @@ namespace Shalltear {
 		InputInternal::PollGamepads(state.focused.IsValid());
 		InputInternal::SetApplicationFocused(state.focused.IsValid());
 		InputInternal::EndPump();
+		WindowInternal::PumpFileDrag();
 
 		state.inPump = false;
 	}

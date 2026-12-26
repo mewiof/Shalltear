@@ -232,6 +232,40 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t WindowCreatedEventFilesDraggedEventDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::FilesDraggedEvent* const target = reinterpret_cast<::Shalltear::FilesDraggedEvent*>(static_cast<uintptr_t>(arguments[0]));
+				Slots::ForgetFields(target), delete target;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowCreatedEventFilesDraggedEventNew([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				results[0] = Slots::Pointer<::Shalltear::FilesDraggedEvent>(new ::Shalltear::FilesDraggedEvent());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowCreatedEventFilesDragLeftEventDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::FilesDragLeftEvent* const target = reinterpret_cast<::Shalltear::FilesDragLeftEvent*>(static_cast<uintptr_t>(arguments[0]));
+				Slots::ForgetFields(target), delete target;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t WindowCreatedEventFilesDragLeftEventNew([[maybe_unused]] const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				results[0] = Slots::Pointer<::Shalltear::FilesDragLeftEvent>(new ::Shalltear::FilesDragLeftEvent());
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t WindowCreatedEventFilesDroppedEventDelete(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::FilesDroppedEvent* const target = reinterpret_cast<::Shalltear::FilesDroppedEvent*>(static_cast<uintptr_t>(arguments[0]));
@@ -278,6 +312,10 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.windowCreatedEventWindowDragMovedEventNew = &WindowCreatedEventWindowDragMovedEventNew;
 		table.windowCreatedEventWindowDragEndedEventDelete = &WindowCreatedEventWindowDragEndedEventDelete;
 		table.windowCreatedEventWindowDragEndedEventNew = &WindowCreatedEventWindowDragEndedEventNew;
+		table.windowCreatedEventFilesDraggedEventDelete = &WindowCreatedEventFilesDraggedEventDelete;
+		table.windowCreatedEventFilesDraggedEventNew = &WindowCreatedEventFilesDraggedEventNew;
+		table.windowCreatedEventFilesDragLeftEventDelete = &WindowCreatedEventFilesDragLeftEventDelete;
+		table.windowCreatedEventFilesDragLeftEventNew = &WindowCreatedEventFilesDragLeftEventNew;
 		table.windowCreatedEventFilesDroppedEventDelete = &WindowCreatedEventFilesDroppedEventDelete;
 		table.windowCreatedEventFilesDroppedEventNew = &WindowCreatedEventFilesDroppedEventNew;
 	}

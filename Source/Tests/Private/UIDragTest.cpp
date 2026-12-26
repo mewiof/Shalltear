@@ -4,31 +4,25 @@
 #include "Shalltear/Core/UI.h"
 #include "Shalltear/Core/Window.h"
 
-#include "TestPlatform.h"
-#include "WindowTestSupport.h"
+#include "FileDragTestSupport.h"
 
 using namespace Shalltear;
+using namespace FileDragTestSupport;
 
 namespace {
 
-	using Calls = std::vector<str>;
-
-	class UIDragTest : public ::testing::Test {
+	class UIDragTest : public DragTest {
 	protected:
 		void SetUp() override {
-			WindowSystem::Initialize();
+			DragTest::SetUp();
 			RenderSystem::Initialize();
 			UISystem::Initialize();
-			_window = WindowSystem::Create(WindowTestSupport::HiddenDesc());
-			if (!_window.IsValid() || _window->GetClientSize().x == 0) {
-				GTEST_SKIP() << "no window on this system";
-			}
 		}
 
 		void TearDown() override {
 			UISystem::Terminate();
 			RenderSystem::Terminate();
-			WindowSystem::Terminate();
+			DragTest::TearDown();
 		}
 
 		struct Slot {
@@ -45,13 +39,14 @@ namespace {
 		static void Listen(UI::Context& context, UI::ElementHandle element, Slot& slot) {
 			slot.context = &context;
 			slot.element = element;
-			context.Events(element).onDragOver = [&slot](const UI::DragPayload&) {
+			context.Events(element).onDragOver = [&slot](const UI::DragPayload& payload) {
 				const Vec2 pointer = slot.context->GetPointerPosition();
-				slot.calls.push_back(std::format("over {},{} ", pointer.x, pointer.y));
+				slot.calls.push_back(std::format("over {},{} {}{}", pointer.x, pointer.y, payload.type == UI::FilesPayload ? "files " : "",
+												 Join(payload.files)));
 				return slot.accepts;
 			};
-			context.Events(element).onDrop = [&slot](const UI::DragPayload&, Vec2 point) {
-				slot.calls.push_back(std::format("drop {},{} ", point.x, point.y));
+			context.Events(element).onDrop = [&slot](const UI::DragPayload& payload, Vec2 point) {
+				slot.calls.push_back(std::format("drop {},{} {}", point.x, point.y, Join(payload.files)));
 			};
 		}
 
@@ -67,6 +62,12 @@ namespace {
 			style.background = UI::Brush::SolidColor(Color::Red());
 			context.SetStyle(element, style);
 			return element;
+		}
+
+		UI::Context& MakeWindowContext() {
+			UI::Context* context = UISystem::CreateContext(_window);
+			context->SetContentScale(1.0f);
+			return *context;
 		}
 
 		static UI::Context& MakeSurface(f32 sortOrder = 0.0f) {
@@ -114,8 +115,6 @@ namespace {
 			}
 			return false;
 		}
-
-		Handle<Window> _window;
 	};
 
 } // namespace
@@ -210,4 +209,167 @@ TEST_F(UIDragTest, ScreenInAnElementTakesPayloads) {
 	slot.TakeCalls();
 	EXPECT_TRUE(UISystem::DropOnScreen(Sword(), {25.0f, 35.0f}));
 	EXPECT_EQ(slot.TakeCalls(), (Calls{"over 25,35 ", "drop 25,35 "}));
+}
+
+TEST_F(UIDragTest, ElementTakesFiles) {
+	UI::Context& context = MakeWindowContext();
+	Slot slot;
+	Listen(context, Box(context, 10.0f, 10.0f, 50.0f), slot);
+	context.Update();
+	Listener listener;
+
+	Step(Kind::Entered, _window, {20, 30}, {"a", "b"});
+	EXPECT_TRUE(WindowInternal::IsFileDragAccepted());
+	EXPECT_TRUE(slot.IsLit());
+	ASSERT_NE(UISystem::GetDragPayload(), nullptr);
+	EXPECT_EQ(UISystem::GetDragPayload()->files, (std::vector<str>{"a", "b"}));
+	EXPECT_EQ(slot.TakeCalls(), Calls{"over 20,30 files a|b"});
+
+	Step(Kind::Dropped, _window, {25, 35}, {"a", "b"});
+	EXPECT_EQ(slot.TakeCalls(), (Calls{"over 25,35 files a|b", "drop 25,35 a|b"}));
+	EXPECT_FALSE(slot.IsLit());
+	EXPECT_EQ(UISystem::GetDragPayload(), nullptr);
+	EXPECT_EQ(listener.TakeCalls(), Calls{});
+}
+
+TEST_F(UIDragTest, RefusingElementHidesWindowEvents) {
+	UI::Context& context = MakeWindowContext();
+	Slot slot;
+	slot.accepts = false;
+	Listen(context, Box(context, 10.0f, 10.0f, 50.0f), slot);
+	context.Update();
+	Listener listener;
+
+	Step(Kind::Entered, _window, {20, 30}, {"a"});
+	EXPECT_FALSE(WindowInternal::IsFileDragAccepted());
+	EXPECT_FALSE(slot.IsLit());
+	Step(Kind::Dropped, _window, {20, 30}, {"a"});
+	EXPECT_EQ(slot.TakeCalls(), (Calls{"over 20,30 files a", "over 20,30 files a"}));
+	EXPECT_EQ(listener.TakeCalls(), Calls{});
+}
+
+TEST_F(UIDragTest, HoverMovesBetweenElementAndWindow) {
+	UI::Context& context = MakeWindowContext();
+	Slot slot;
+	Listen(context, Box(context, 10.0f, 10.0f, 50.0f), slot);
+	context.Update();
+	Listener listener;
+
+	Step(Kind::Entered, _window, {100, 100}, {"a"});
+	EXPECT_EQ(listener.TakeCalls(), Calls{"enter 100,100 a"});
+	Step(Kind::Moved, _window, {20, 20});
+	EXPECT_EQ(listener.TakeCalls(), Calls{"left"});
+	EXPECT_TRUE(slot.IsLit());
+	Step(Kind::Moved, _window, {100, 100});
+	EXPECT_EQ(listener.TakeCalls(), Calls{"enter 100,100 a"});
+	EXPECT_FALSE(slot.IsLit());
+	Step(Kind::Moved, _window, {20, 20});
+	listener.TakeCalls();
+	Step(Kind::Left, _window);
+	EXPECT_FALSE(slot.IsLit());
+	EXPECT_EQ(listener.TakeCalls(), Calls{});
+}
+
+TEST_F(UIDragTest, GameUITakesFiles) {
+	UI::Context& surface = MakeSurface();
+	Slot slot;
+	Listen(surface, Box(surface, 10.0f, 10.0f, 50.0f), slot);
+	surface.Update();
+	Listener listener;
+
+	Step(Kind::Entered, _window, {20, 30}, {"a"});
+	EXPECT_TRUE(WindowInternal::IsFileDragAccepted());
+	EXPECT_TRUE(slot.IsLit());
+	Step(Kind::Moved, _window, {100, 100});
+	EXPECT_FALSE(slot.IsLit());
+	EXPECT_EQ(listener.TakeCalls(), Calls{"enter 100,100 a"});
+	Step(Kind::Dropped, _window, {25, 35}, {"a"});
+	EXPECT_EQ(slot.TakeCalls(), (Calls{"over 20,30 files a", "over 25,35 files a", "drop 25,35 a"}));
+	EXPECT_EQ(listener.TakeCalls(), Calls{"left"});
+}
+
+TEST_F(UIDragTest, CoveredElementsAreNotAsked) {
+	UI::Context& below = MakeSurface(0.0f);
+	UI::Context& above = MakeSurface(1.0f);
+	Slot slot;
+	Slot anywhere;
+	Listen(below, Box(below, 10.0f, 10.0f, 50.0f), slot);
+	Listen(below, below.GetRoot(), anywhere);
+	Box(above, 40.0f, 10.0f, 50.0f);
+	below.Update();
+	above.Update();
+
+	Step(Kind::Entered, _window, {50, 20}, {"a"});
+	EXPECT_FALSE(WindowInternal::IsFileDragAccepted());
+	EXPECT_EQ(slot.TakeCalls(), Calls{});
+	EXPECT_EQ(anywhere.TakeCalls(), Calls{});
+	Step(Kind::Moved, _window, {20, 20});
+	EXPECT_EQ(slot.TakeCalls(), Calls{"over 20,20 files a"});
+	Step(Kind::Moved, _window, {200, 200});
+	EXPECT_EQ(anywhere.TakeCalls(), Calls{"over 200,200 files a"});
+	EXPECT_TRUE(anywhere.IsLit());
+	EXPECT_FALSE(slot.IsLit());
+
+	UI::Context& window = MakeWindowContext();
+	Box(window, 0.0f, 0.0f, 100.0f);
+	window.Update();
+	Step(Kind::Moved, _window, {20, 20});
+	EXPECT_EQ(slot.TakeCalls(), Calls{});
+	EXPECT_FALSE(anywhere.IsLit());
+}
+
+TEST_F(UIDragTest, ScreenInAnElementTakesFiles) {
+	UIScreenDesc screen;
+	screen.target = UIScreenDesc::Target::Texture;
+	screen.sizePx = {200, 150};
+	UISystem::SetScreen(screen);
+	UI::Context& surface = MakeSurface();
+	Slot slot;
+	Listen(surface, Box(surface, 10.0f, 10.0f, 50.0f), slot);
+	surface.Update();
+
+	UI::Context& window = MakeWindowContext();
+	UI::ElementHandle view = Box(window, 100.0f, 50.0f, 100.0f);
+	window.Events(view).onDragOver = [&window](const UI::DragPayload& payload) {
+		const Vec2 pointer = window.GetPointerPosition();
+		return UISystem::DragOverScreen(payload, {pointer.x - 100.0f, pointer.y - 50.0f});
+	};
+	window.Events(view).onDrop = [](const UI::DragPayload& payload, Vec2 point) {
+		UISystem::DropOnScreen(payload, {point.x - 100.0f, point.y - 50.0f});
+	};
+	window.Update();
+	Listener listener;
+
+	Step(Kind::Entered, _window, {120, 70}, {"a"});
+	EXPECT_TRUE(WindowInternal::IsFileDragAccepted());
+	EXPECT_TRUE(slot.IsLit());
+	EXPECT_EQ(slot.TakeCalls(), Calls{"over 20,20 files a"});
+	Step(Kind::Moved, _window, {180, 130});
+	EXPECT_FALSE(slot.IsLit());
+	EXPECT_EQ(listener.TakeCalls(), Calls{"enter 80,80 a"});
+	EXPECT_EQ(listener.window, WindowSystem::GetPrimaryWindow());
+	Step(Kind::Dropped, _window, {180, 130}, {"a"});
+	EXPECT_EQ(listener.TakeCalls(), (Calls{"over 80,80 a", "over 80,80 a", "drop 80,80 a"}));
+	EXPECT_EQ(slot.TakeCalls(), Calls{});
+	Step(Kind::Entered, _window, {120, 70}, {"b"});
+	Step(Kind::Dropped, _window, {120, 70}, {"b"});
+	EXPECT_EQ(slot.Last(), "drop 20,20 b");
+	EXPECT_EQ(listener.TakeCalls(), Calls{});
+}
+
+TEST_F(UIDragTest, HandlerMayRebuildItsElement) {
+	UI::Context& context = MakeWindowContext();
+	UI::ElementHandle first = Box(context, 10.0f, 10.0f, 50.0f);
+	str seen = "nothing";
+	const str captured = "a capture long enough for the heap";
+	context.Events(first).onDragOver = [&context, &seen, first, captured](const UI::DragPayload&) {
+		context.DestroyElement(first);
+		seen = captured;
+		return true;
+	};
+	context.Update();
+	Step(Kind::Entered, _window, {20, 20}, {"a"});
+	EXPECT_EQ(seen, captured);
+	EXPECT_FALSE(WindowInternal::IsFileDragAccepted());
+	Step(Kind::Left, _window);
 }

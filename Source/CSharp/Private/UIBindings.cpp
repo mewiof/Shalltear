@@ -220,8 +220,12 @@ namespace Shalltear::CSharpImpl::UIBindings {
 	}
 
 	bool IsAlive(UIPanelRenderer& panel, u64 element) noexcept {
+		return GetHandle(panel, element).IsValid();
+	}
+
+	UI::ElementHandle GetHandle(UIPanelRenderer& panel, u64 element) noexcept {
 		const Context* context = panel.GetContext();
-		return context && HandleOf(*context, element).IsValid();
+		return context ? HandleOf(*context, element) : ElementHandle{};
 	}
 
 	u64 GetParent(UIPanelRenderer& panel, u64 element) {

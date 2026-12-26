@@ -8,6 +8,7 @@
 #include "Shalltear/Core/Types.h"
 #include "Shalltear/Core/Window/Window.h"
 
+#include <span>
 #include <vector>
 
 namespace Shalltear {
@@ -97,6 +98,32 @@ namespace Shalltear {
 		Vec2I screenCursorPx;
 	};
 
+	// per frame while files from other apps are over window
+	struct FilesDraggedEvent {
+		Handle<Window> window;
+		// content pxs like Input::GetMousePosition
+		Vec2I clientPosPx;
+		// valid during callback
+		std::span<const str> paths;
+		bool entered = false;
+
+		FilesDraggedEvent() = default;
+		FilesDraggedEvent(Handle<Window> window, Vec2I clientPosPx, std::span<const str> paths, bool entered)
+			: window(window), clientPosPx(clientPosPx), paths(paths), entered(entered) {}
+		// Refuse on a copy would be lost
+		FilesDraggedEvent(const FilesDraggedEvent&) = delete;
+		FilesDraggedEvent& operator=(const FilesDraggedEvent&) = delete;
+
+		void Refuse() const { _refused = true; }
+		bool IsRefused() const { return _refused; }
+	private:
+		mutable bool _refused = false;
+	};
+
+	struct FilesDragLeftEvent {
+		Handle<Window> window;
+	};
+
 	struct FilesDroppedEvent {
 		Handle<Window> window;
 		Vec2I clientPosPx;
@@ -120,6 +147,9 @@ namespace Shalltear {
 		inline constexpr Event<WindowDragBeganEvent> DragBegan{"Window.DragBegan"_hash};
 		inline constexpr Event<WindowDragMovedEvent> DragMoved{"Window.DragMoved"_hash};
 		inline constexpr Event<WindowDragEndedEvent> DragEnded{"Window.DragEnded"_hash};
+		// refused without FilesDropped subscriber
+		inline constexpr Event<FilesDraggedEvent> FilesDragged{"Window.FilesDragged"_hash};
+		inline constexpr Event<FilesDragLeftEvent> FilesDragLeft{"Window.FilesDragLeft"_hash};
 		inline constexpr Event<FilesDroppedEvent> FilesDropped{"Window.FilesDropped"_hash};
 		inline constexpr Event<MonitorsChangedEvent> MonitorsChanged{"Window.MonitorsChanged"_hash};
 	} // namespace WindowEvents

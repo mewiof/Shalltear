@@ -461,7 +461,7 @@ namespace Shalltear {
 			if (!monitors.empty()) {
 				desc.position = work.position;
 			}
-			desc.flags = WindowFlags::Hidden | extraFlags;
+			desc.flags = WindowFlags::Hidden | WindowFlags::AcceptFileDrops | extraFlags;
 			if (project.resizableWindow) {
 				desc.flags = desc.flags | WindowFlags::Resizable;
 			}

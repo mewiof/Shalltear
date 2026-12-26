@@ -71,6 +71,29 @@ static unsafe class ApplicationTests {
 	}
 
 	[ConformanceTest]
+	internal static void DraggedFilesCanBeRefused() {
+		string seen = "";
+		ulong dragged = WindowEvents.SubscribeFilesDragged(files => {
+			seen += (files.Entered ? "entered " : "at ") + files.ClientPosPx.x + " " + string.Join("|", files.Paths) + ";";
+			if (files.ClientPosPx.x > 100) {
+				files.Refuse();
+			}
+		});
+		ulong left = WindowEvents.SubscribeFilesDragLeft(gone => seen += "left");
+		using FilesDraggedEvent taken = new() { Entered = true, ClientPosPx = new Vec2I(20, 30), Paths = ["C:/Art/a.png", "C:/Art/b.png"] };
+		WindowEvents.PublishFilesDragged(taken);
+		Check.True(!taken.IsRefused, "open to a drop");
+		using FilesDraggedEvent refused = new() { ClientPosPx = new Vec2I(200, 30) };
+		WindowEvents.PublishFilesDragged(refused);
+		Check.True(refused.IsRefused, "refused by its handler");
+		using FilesDragLeftEvent gone = new();
+		WindowEvents.PublishFilesDragLeft(gone);
+		EngineEvents.Unsubscribe(dragged);
+		EngineEvents.Unsubscribe(left);
+		Check.Equal("entered 20 C:/Art/a.png|C:/Art/b.png;at 200 ;left", seen);
+	}
+
+	[ConformanceTest]
 	internal static void NativeHandleCrossesAsPointers() {
 		NativeApplicationHandle handle = Application.NativeHandle;
 		Check.Equal(handle.javaVM == 0, handle.activity == 0);

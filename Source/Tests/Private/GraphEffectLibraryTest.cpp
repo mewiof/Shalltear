@@ -3361,7 +3361,8 @@ TEST(GraphEffectLibraryTest, LitOutputUsesEngineIntegrator) {
 	ASSERT_TRUE(CompileSorted(SortedBy(GraphEffectOutputLit, R"({"Use Normal Map":true,"Use Emissive Map":true})"), effect, error)) << error;
 	const str& shader = effect.systems[0].outputs[0].shader;
 	EXPECT_NE(shader.find("#include \"VisualEffects/ParticleLit.hlsli\""), str::npos);
-	EXPECT_NE(shader.find("ShalltearShadeSurface(sltInput, sltSurface, sltNormal, SltParticleReceivesShadows(true, true))"), str::npos);
+	EXPECT_NE(shader.find("ShalltearShadeSurfaceRWS(sltInput, sltIn.positionRWS, sltSurface, sltNormal, SltParticleReceivesShadows(true, true), 0xFFu)"),
+			  str::npos);
 	EXPECT_NE(shader.find("[[vk::binding(2, 1)]] Texture2D normalMap;"), str::npos);
 	EXPECT_NE(shader.find("[[vk::binding(4, 1)]] Texture2D emissiveMap;"), str::npos);
 	EXPECT_NE(shader.find("#pragma shalltear_default normalMap normal"), str::npos);

@@ -37,12 +37,12 @@ namespace Shalltear {
 		str AttributeLocal(std::string_view name) { return "sltAttr_" + str(name); }
 		str SourceLocal(std::string_view name) { return "sltSource_" + str(name); }
 
-		str FoggedPixel(std::string_view pixel, RHI::BlendMode blend) {
+		str FoggedPixel(std::string_view pixel, RHI::BlendMode blend, std::string_view positionWS) {
 			str name(RHI::BlendModeName(blend));
 			for (char& c : name) {
 				c = static_cast<char>(c - 'a' + 'A');
 			}
-			return std::format("\treturn ShalltearExpose(ShalltearApplyFog({}, sltIn.positionWS, SHALLTEAR_BLEND_{}), SHALLTEAR_BLEND_{});", pixel,
+			return std::format("\treturn ShalltearExpose(ShalltearApplyFog({}, {}, SHALLTEAR_BLEND_{}), SHALLTEAR_BLEND_{});", pixel, positionWS,
 							   name, name);
 		}
 
@@ -3454,7 +3454,6 @@ namespace Shalltear {
 						file.Line("\tnointerpolation float softDistance : TEXCOORD4;");
 					}
 					if (form.lit) {
-						file.Line("\tfloat3 positionWS : TEXCOORD5;");
 						file.Line("\tfloat3 normalWS : TEXCOORD6;");
 						file.Line("\tfloat4 tangentWS : TEXCOORD7;");
 						if (form.bending) {
@@ -3464,16 +3463,14 @@ namespace Shalltear {
 						if (emission) {
 							file.Line("\tnointerpolation float3 emission : TEXCOORD10;");
 						}
-					} else {
-						if (depth) {
-							file.Line("#ifdef SHALLTEAR_DEPTH_PROGRAM");
-							file.Line("\tfloat3 normalWS : TEXCOORD6;");
-							file.Line("#endif");
-						}
-						file.Line("#ifndef SHALLTEAR_DEPTH_PROGRAM");
-						file.Line("\tfloat3 positionWS : TEXCOORD5;");
+					} else if (depth) {
+						file.Line("#ifdef SHALLTEAR_DEPTH_PROGRAM");
+						file.Line("\tfloat3 normalWS : TEXCOORD6;");
 						file.Line("#endif");
 					}
+					file.Line("#ifndef SHALLTEAR_DEPTH_PROGRAM");
+					file.Line(form.lit ? "\tfloat3 positionRWS : TEXCOORD5;" : "\tfloat3 positionWS : TEXCOORD5;");
+					file.Line("#endif");
 				};
 				file.Line("struct SltParticlePixel {");
 				members();
@@ -3618,7 +3615,9 @@ namespace Shalltear {
 					file.Line("#endif");
 				}
 				if (form.lit) {
-					file.Line("\tsltOut.positionWS = sltWorld;");
+					file.Line("#ifndef SHALLTEAR_DEPTH_PROGRAM");
+					file.Line("\tsltOut.positionRWS = sltWorld - sltCameraPosition;");
+					file.Line("#endif");
 					if (form.bending) {
 						file.Line(std::format("\tsltOut.bent = sltOffset.xy * ({}) * 1.41421353816986083984375;", root(Bending)));
 					}
@@ -3783,19 +3782,20 @@ namespace Shalltear {
 						file.Line("\tsltSurface.emissive = sltEmission;");
 					}
 					normal();
-					file.Line("\tShalltearSurfaceInput sltInput = SltParticleSurfaceInput(sltIn.positionCS, sltIn.positionWS, sltNormal, "
+					file.Line("\tShalltearSurfaceInput sltInput = SltParticleSurfaceInput(sltIn.positionCS, sltIn.positionRWS, sltNormal, "
 							  "float4(sltTangent, sltIn.tangentWS.w), sltFront);");
-					file.Line(std::format("\tfloat3 sltLit = ShalltearShadeSurface(sltInput, sltSurface, sltNormal, SltParticleReceivesShadows({}, {})) + "
+					file.Line(std::format("\tfloat3 sltLit = ShalltearShadeSurfaceRWS(sltInput, sltIn.positionRWS, sltSurface, sltNormal, SltParticleReceivesShadows({}, {}), 0xFFu) + "
 										  "sltSurface.emissive;",
 										  form.receiveShadows ? "true" : "false", opaque ? "false" : "true"));
 					file.Line("\tsltColor = float4(sltLit, sltSurface.alpha);");
 				}
+				const std::string_view fogPosition = form.lit ? "sltInput.positionWS" : "sltIn.positionWS";
 				if (output.blend == RHI::BlendMode::Premultiplied) {
-					file.Line(FoggedPixel("float4(sltColor.rgb * sltColor.a, sltColor.a)", output.blend));
+					file.Line(FoggedPixel("float4(sltColor.rgb * sltColor.a, sltColor.a)", output.blend, fogPosition));
 				} else if (opaque) {
-					file.Line(FoggedPixel("float4(sltColor.rgb, 1.0)", output.blend));
+					file.Line(FoggedPixel("float4(sltColor.rgb, 1.0)", output.blend, fogPosition));
 				} else {
-					file.Line(FoggedPixel("sltColor", output.blend));
+					file.Line(FoggedPixel("sltColor", output.blend, fogPosition));
 				}
 				file.Line("}");
 				if (depth) {
@@ -4020,7 +4020,7 @@ namespace Shalltear {
 
 				const auto members = [&] {
 					file.Line("\tfloat4 positionCS : SV_Position;");
-					file.Line("\tfloat3 positionWS : TEXCOORD0;");
+					file.Line("\tfloat3 positionRWS : TEXCOORD0;");
 					file.Line("\tfloat3 normalWS : TEXCOORD1;");
 					file.Line("\tfloat4 tangentWS : TEXCOORD2;");
 					file.Line("\tcentroid float2 uv : TEXCOORD3;");
@@ -4134,7 +4134,7 @@ namespace Shalltear {
 					}
 				}
 				file.Line("\tsltOut.positionCS = mul(sltProjection, mul(sltView, float4(sltVertex.positionWS, 1.0)));");
-				file.Line("\tsltOut.positionWS = sltVertex.positionWS;");
+				file.Line("\tsltOut.positionRWS = sltVertex.positionRWS;");
 				file.Line("\tsltOut.normalWS = sltVertex.normalWS;");
 				file.Line("\tsltOut.tangentWS = sltVertex.tangentWS;");
 				file.Line("\tsltOut.uv = sltVertex.uv;");
@@ -4168,7 +4168,7 @@ namespace Shalltear {
 				file.Line(graph.fragmentReadsObject
 							  ? "\tfloat4x4 sltObjectToWorld = float4x4(sltIn.objectToWorld[0], sltIn.objectToWorld[1], sltIn.objectToWorld[2], float4(0.0, 0.0, 0.0, 1.0));"
 							  : "\tfloat4x4 sltObjectToWorld = float4x4(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0);");
-				file.Line("\tsltInput = SltParticleGraphSurfaceInput(sltIn.positionCS, sltIn.positionWS, sltIn.normalWS, sltIn.tangentWS, sltIn.uv, sltIn.color, "
+				file.Line("\tsltInput = SltParticleGraphSurfaceInput(sltIn.positionCS, sltIn.positionRWS, sltIn.normalWS, sltIn.tangentWS, sltIn.uv, sltIn.color, "
 						  "sltFront, sltObjectToWorld);");
 				{
 					constexpr std::string_view Arrays[] = {"interpolatorsLinear", "interpolatorsNoPerspective", "interpolatorsFlat"};
@@ -4228,18 +4228,18 @@ namespace Shalltear {
 				}
 				if (lights) {
 					file.Line("\tfloat3 sltNormal = ShalltearTransformSurfaceNormal(sltInput, sltSurface.normal);");
-					file.Line(std::format("\tfloat3 sltColor = ShalltearShadeSurface(sltInput, sltSurface, sltNormal, SltParticleReceivesShadows({}, {})) + "
+					file.Line(std::format("\tfloat3 sltColor = ShalltearShadeSurfaceRWS(sltInput, sltIn.positionRWS, sltSurface, sltNormal, SltParticleReceivesShadows({}, {}), 0xFFu) + "
 										  "sltSurface.emissive;",
 										  form.receiveShadows ? "true" : "false", opaque ? "false" : "true"));
 				} else {
 					file.Line("\tfloat3 sltColor = sltSurface.baseColor + sltSurface.emissive;");
 				}
 				if (output.blend == RHI::BlendMode::Premultiplied) {
-					file.Line(FoggedPixel("float4(sltColor * sltSurface.alpha, sltSurface.alpha)", output.blend));
+					file.Line(FoggedPixel("float4(sltColor * sltSurface.alpha, sltSurface.alpha)", output.blend, "sltInput.positionWS"));
 				} else if (opaque) {
-					file.Line(FoggedPixel("float4(sltColor, 1.0)", output.blend));
+					file.Line(FoggedPixel("float4(sltColor, 1.0)", output.blend, "sltInput.positionWS"));
 				} else {
-					file.Line(FoggedPixel("float4(sltColor, sltSurface.alpha)", output.blend));
+					file.Line(FoggedPixel("float4(sltColor, sltSurface.alpha)", output.blend, "sltInput.positionWS"));
 				}
 				file.Line("}");
 				if (depth) {

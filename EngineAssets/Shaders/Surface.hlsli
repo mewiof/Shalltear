@@ -165,6 +165,15 @@ ShalltearVertexOutput ShalltearDefaultVertexOutput(ShalltearVertexInput input) {
 	return output;
 }
 
+float3 ShalltearObjectOriginRWS(float4x4 objectToWorld) {
+	precise float3 origin = objectToWorld._m03_m13_m23 - sltCameraPosition;
+	return origin;
+}
+
+float3 ShalltearTransformPositionRWS(float4x4 objectToWorld, float3 position) {
+	return mul((float3x3)objectToWorld, position) + ShalltearObjectOriginRWS(objectToWorld);
+}
+
 float3 ShalltearUnpackNormalMap(float4 sampled, float scale) {
 	float3 normal;
 	normal.xy = (sampled.xy * 2.0 - 1.0) * scale;

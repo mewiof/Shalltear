@@ -24,10 +24,11 @@ float4x4 SltParticleAffineInverse(float4x4 m) {
 
 void SltParticleGraphPlace(inout ShalltearVertexInput input) {
 	input.positionWS = mul(input.objectToWorld, float4(input.positionOS, 1.0)).xyz;
+	input.positionRWS = ShalltearTransformPositionRWS(input.objectToWorld, input.positionOS);
 	input.normalWS = normalize(mul(input.normalOS, (float3x3)input.worldToObject));
 	input.tangentWS = float4(normalize(mul((float3x3)input.objectToWorld, input.tangentOS.xyz)),
 							 input.tangentOS.w * (determinant((float3x3)input.objectToWorld) < 0.0 ? -1.0 : 1.0));
-	input.viewDirectionWS = ShalltearViewDirection(input.positionWS);
+	input.viewDirectionWS = ShalltearViewDirectionRWS(input.positionRWS);
 }
 
 ShalltearVertexInput SltParticleGraphVertexInput(float3 positionOS, float3 normalOS, float4 tangentOS, float2 uv, float4 color, uint vertexId,
@@ -45,15 +46,16 @@ ShalltearVertexInput SltParticleGraphVertexInput(float3 positionOS, float3 norma
 	return input;
 }
 
-ShalltearSurfaceInput SltParticleGraphSurfaceInput(float4 positionCS, float3 positionWS, float3 normalWS, float4 tangentWS, float2 uv, float4 color,
+ShalltearSurfaceInput SltParticleGraphSurfaceInput(float4 positionCS, float3 positionRWS, float3 normalWS, float4 tangentWS, float2 uv, float4 color,
 													bool isFrontFace, float4x4 objectToWorld) {
 	ShalltearSurfaceInput input;
-	input.positionWS = positionWS;
+	input.positionWS = positionRWS + sltCameraPosition;
+	input.positionRWS = positionRWS;
 	input.normalWS = normalize(normalWS);
 	input.tangentWS = tangentWS;
 	input.uv = uv;
 	input.color = color;
-	input.viewDirectionWS = ShalltearViewDirection(positionWS);
+	input.viewDirectionWS = ShalltearViewDirectionRWS(positionRWS);
 	input.positionSS = positionCS.xy;
 	input.isFrontFace = isFrontFace;
 	input.objectToWorld = objectToWorld;

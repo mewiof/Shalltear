@@ -31,7 +31,7 @@ namespace Shalltear::VisualEffectsEditor {
 			// bump when graph output changes
 			u32 GetImporterVersion() const override {
 				const u64 targets = GraphShadingTargets::Fingerprint();
-				return 32u ^ static_cast<u32>(targets ^ (targets >> 32));
+				return 33u ^ static_cast<u32>(targets ^ (targets >> 32));
 			}
 
 			Asset* ImportWithSettings(const Path& sourcePath, const Path& virtualPath, const JSONValue&) override {

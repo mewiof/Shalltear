@@ -28,6 +28,7 @@
 #include "Shalltear/VisualEffects/VisualEffectListener.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <filesystem>
 #include <functional>
@@ -3638,6 +3639,41 @@ TEST_F(VisualEffectLitFixture, LitParticleShadesLikeQuad) {
 	AssetDatabase::UnloadAsset(unlit);
 }
 
+TEST_F(VisualEffectLitFixture, LitParticleFogsLikeQuad) {
+	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	Asset* lit = ImportDrawn("FoggedLit.sleffect", 1, 1.0f, "",
+							 Output(9, "Context/OutputParticleLitPrimitive", R"({"Use Base Color Map":"None"})", "{}", R"({"id":30,"def":"Block/Orient"})"));
+	if (!lit) {
+		GTEST_SKIP() << "import failed (dxcompiler.dll unavailable?)";
+	}
+	MaterialAsset green;
+	green.shader = Handle<ShaderAsset>(static_cast<ShaderAsset*>(AssetDatabase::LoadAsset(Path("engine://Shaders/Lit.hlsl"))));
+	green.SetColor("baseColor", Color(0.0f, 1.0f, 0.0f, 1.0f));
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(&green, stage));
+	stage.quad->SetLocalPosition(Vec3(0.0f, 0.0f, 0.5f));
+	SceneSystem::EndFrame();
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	const Vec3 clear = CenterTexel(pixels, size);
+	InFog(stage);
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	TearDownStage(stage);
+	const Vec3 quad = CenterTexel(pixels, size);
+	EXPECT_GT(quad.z, clear.z + 50.0f);
+
+	ASSERT_TRUE(Render(lit, pixels, size, InFog));
+	const Vec3 particle = CenterTexel(pixels, size);
+	EXPECT_NEAR(particle.x, quad.x, 4.0f);
+	EXPECT_NEAR(particle.y, quad.y, 4.0f);
+	EXPECT_NEAR(particle.z, quad.z, 4.0f);
+	AssetDatabase::UnloadAsset(lit);
+}
+
 TEST_F(VisualEffectLitFixture, DoubleSidedShadesFront) {
 	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
 	if (!RenderSystem::IsRenderingAvailable()) {
@@ -3929,6 +3965,90 @@ TEST_F(VisualEffectNodeShaderFixture, LitGraphShadesLikeQuad) {
 	EXPECT_GT(std::abs(CenterTexel(pixels, size).y - quad.y), 10.0f);
 	AssetDatabase::UnloadAsset(litParticle);
 	AssetDatabase::UnloadAsset(unlitParticle);
+}
+
+TEST_F(VisualEffectNodeShaderFixture, LitOutputsHaveNoSpecklesFarAway) {
+	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	Handle<MeshAsset> sphere(static_cast<MeshAsset*>(AssetDatabase::LoadAsset(Path(GetPrimitiveMeshPath(PrimitiveShape::Sphere)))));
+	Handle<MeshAsset> cube(static_cast<MeshAsset*>(AssetDatabase::LoadAsset(Path(GetPrimitiveMeshPath(PrimitiveShape::Cube)))));
+	ASSERT_TRUE(sphere.Get() && cube.Get());
+	const str mesh = std::format(R"({{"Mesh":{{"value":"{}"}}}})", sphere->assetId.ToString());
+	const str stack = R"({"id":5,"def":"Context/Fragment","blocks":[
+		{"id":6,"def":"Block/BaseColor","in":{"Value":{"value":[0,1,0]}}},
+		{"id":7,"def":"Block/Roughness","in":{"Value":{"value":[1]}}},
+		{"id":8,"def":"Block/Metallic"},{"id":9,"def":"Block/Alpha"}]})";
+	const Guid graph = AddGraph("Lit.slshader", NodeShaderText(R"("target":"lit","blend":"opaque","cull":"back")", "", "", stack));
+	Asset* litMesh =
+		ImportDrawn("LitMesh.sleffect", 1, 1.0f, "", Output(9, "Context/OutputParticleLitMesh", R"({"Use Base Color Map":"None","Blend Mode":"Opaque"})", mesh));
+	if (!litMesh) {
+		GTEST_SKIP() << "import failed (dxcompiler.dll unavailable?)";
+	}
+	Asset* graphMesh = ImportDrawn("GraphMesh.sleffect", 1, 1.0f, "", Shaded(GraphEffectOutputNodeShaderMesh, graph, "", mesh));
+	ASSERT_NE(graphMesh, nullptr);
+	MaterialAsset green;
+	green.shader = Handle<ShaderAsset>(static_cast<ShaderAsset*>(AssetDatabase::LoadAsset(Path("engine://Shaders/Lit.hlsl"))));
+
+	const auto speckles = [&](Asset* effect, const Vec3& offset) {
+		ShadingStage stage;
+		EXPECT_TRUE(BuildStage(&green, stage));
+		stage.sun->SetEnabled(false);
+		const Vec3 center = offset + Vec3(0.5f / UNIT, -0.5f / UNIT, 0.5f);
+		stage.quad->SetLocalPosition(center + Vec3(0.625f, -0.25f, 0.5f));
+		stage.quad->SetLocalScale(Vec3(0.03125f, 0.5f, 0.5f));
+		stage.quad->GetComponent<MeshRenderer>()->SetMesh(cube);
+		Handle<SceneObject> object = SceneSystem::CreateObject("Effect", stage.scene);
+		object->SetLocalPosition(offset);
+		Handle<Component> component = object->AddComponent(TypeRegistry::FindType(StringHash("VisualEffect")));
+		static_cast<VisualEffect*>(component.Get())->asset = Handle<VisualEffectAsset>(static_cast<VisualEffectAsset*>(effect));
+		Handle<SceneObject> lamp = SceneSystem::CreateObject("Lamp", stage.scene);
+		lamp->SetLocalPosition(center + Vec3(1.25f, 0.0f, 0.5f));
+		Handle<Light> light = lamp->AddComponent<Light>();
+		light->SetLightType(LightType::Point);
+		light->SetIntensity(16.0f);
+		light->SetRange(10.0f);
+		light->SetCastShadows(true);
+		SceneSystem::EndFrame();
+		FrameStages::Run(FrameStage::LateUpdate, {});
+		const ViewTargetId target = RenderSystem::CreateViewTarget({480, 270});
+		ViewDesc desc;
+		desc.cameraPosition = center + Vec3(0.0f, 0.0f, 0.5625f);
+		desc.view = Mat4::LookAt(desc.cameraPosition, center);
+		desc.projection = Mat4::PerspectiveReverseZ(60.0f, 16.0f / 9.0f, 1.0f / 256.0f, 64.0f);
+		desc.clearColor = Color::Black();
+		RenderSystem::SubmitView(target, desc);
+		RenderSystem::RenderAll();
+		Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		EXPECT_TRUE(RenderSystem::ReadbackViewTarget(target, pixels, size));
+		EXPECT_GT(Lit(pixels, 1), 1000u);
+		RenderSystem::DestroyViewTarget(target);
+		TearDownStage(stage);
+		u32 count = 0;
+		for (i32 y = 1; y + 1 < size.y; ++y) {
+			for (i32 x = 1; x + 1 < size.x; ++x) {
+				std::array<i32, 9> window{};
+				size_t slot = 0;
+				for (i32 dy = -1; dy <= 1; ++dy) {
+					for (i32 dx = -1; dx <= 1; ++dx) {
+						window[slot++] = static_cast<i32>(Texel(pixels, size, x + dx, y + dy).y);
+					}
+				}
+				std::nth_element(window.begin(), window.begin() + 4, window.end());
+				count += std::abs(static_cast<i32>(Texel(pixels, size, x, y).y) - window[4]) > 8 ? 1u : 0u;
+			}
+		}
+		return count;
+	};
+	for (Asset* effect : {litMesh, graphMesh}) {
+		SCOPED_TRACE(effect->virtualPath);
+		const u32 atOrigin = speckles(effect, Vec3::Zero());
+		const u32 farAway = speckles(effect, Vec3(-1024.0f, 0.0f, -256.0f));
+		EXPECT_LE(farAway, atOrigin * 2 + 32) << atOrigin << " at origin";
+		AssetDatabase::UnloadAsset(effect);
+	}
 }
 
 TEST_F(VisualEffectNodeShaderFixture, NodeShaderOutputFogged) {

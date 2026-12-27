@@ -7,7 +7,7 @@ A C++ game engine.
 
 It's in active development. No releases yet, things may (!) change and break.
 
-[Download](https://shalltear.dev/download) · [Discord](https://discord.gg/tYFstqd7jE)
+[Download](https://shalltear.dev/download) · [feedback.shalltear.dev](https://feedback.shalltear.dev)
 
 ![Shalltear editor](.github/screenshot.png)
 

@@ -488,7 +488,7 @@ namespace Shalltear {
 			case Web::RecordKind::Focus:
 				_pageFocused = record.values[0] != 0;
 				SLT_LOG_INFO("Application", "page focus {}", _pageFocused ? "gained" : "lost");
-				if (!_pageFocused && _window && !_window->focused) {
+				if (!_pageFocused) {
 					ReleaseInput();
 				}
 				break;

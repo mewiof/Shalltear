@@ -150,6 +150,17 @@ TEST_F(WebInputTest, FocusLossReleasesHeldKeys) {
 	EXPECT_NE(Find([](const InputEvent& event) { return event.type == InputEventType::KeyUp && event.key == Key::W; }), nullptr);
 }
 
+TEST_F(WebInputTest, ShortFocusLossReleasesKeys) {
+	TestPlatform::PostKey(_window, Key::W, true);
+	WindowSystem::PumpEvents();
+	ASSERT_TRUE(Input::IsKeyDown(Key::W));
+	TestPlatform::PostFocus(_window, false);
+	TestPlatform::PostFocus(_window, true);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(Input::IsKeyDown(Key::W));
+	EXPECT_TRUE(_window->IsFocused());
+}
+
 TEST_F(WebInputTest, EachMouseButtonReachesInput) {
 	EXPECT_EQ(MouseEventsOf("pointerdown", 2, 2), "+Right");
 	EXPECT_EQ(MouseEventsOf("pointermove", 0, 3), "+Left");

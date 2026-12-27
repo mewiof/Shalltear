@@ -196,7 +196,9 @@ float ShalltearGetExposure() {
 
 // writers clamp to finite 1/2 range after fog
 float3 ShalltearExpose(float3 radiance) {
-	return min(radiance * ShalltearGetExposure(), SHALLTEAR_HALF_MAX);
+	radiance *= ShalltearGetExposure();
+	bool3 isNaN = (asuint(radiance) & 0x7FFFFFFF) > 0x7F800000; // drivers may optimize isnan away
+	return clamp(select(isNaN, 0.0, radiance), -SHALLTEAR_HALF_MAX, SHALLTEAR_HALF_MAX);
 }
 
 float4 ShalltearExpose(float4 color, uint blend) {

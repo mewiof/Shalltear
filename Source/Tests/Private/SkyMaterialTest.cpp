@@ -56,6 +56,10 @@ namespace {
 		"\t\tsky.color = (0.5 + 0.4 * input.directionWS) * tint.rgb;\n"
 		"\t} else if (mode == 7) {\n"
 		"\t\tsky.color = input.capturing ? float3(0, 0, 1) : float3(1, 0, 0);\n"
+		"\t} else if (mode == 8) {\n"
+		"\t\tsky.color = sqrt(input.directionWS.y);\n"
+		"\t} else if (mode == 9) {\n"
+		"\t\tsky.color = sqrt(max(input.directionWS.y, 0.0));\n"
 		"\t} else {\n"
 		"\t\tsky.color = tint.rgb;\n"
 		"\t}\n"
@@ -70,6 +74,8 @@ namespace {
 		ModeTint = 5,
 		ModeLinear = 6,
 		ModeCapturing = 7,
+		ModeRoot = 8,
+		ModeClampedRoot = 9,
 	};
 
 	Vec3 Texel(const Vector<u8>& pixels, Vec2I size, i32 x, i32 y) {
@@ -395,6 +401,37 @@ TEST_F(SkyMaterialFixture, RoughSurfaceLitBySky) {
 	EXPECT_LT(first.z + 20.0f, settled.z);
 
 	TearDownStage(stage);
+}
+
+TEST_F(SkyMaterialFixture, NaNSkyColorsAddNoLight) {
+	if (!RenderSystem::IsRenderingAvailable() || !CompilerAvailable()) {
+		GTEST_SKIP() << "no Vulkan device or no shader compiler";
+	}
+	MaterialAsset* rough = LoadMaterial("Rough.mat", ShaderGuid("engine://Shaders/Lit.hlsl"),
+										"\t\"floats\": { \"metallic\": 0, \"roughness\": 1 },\n"
+										"\t\"colors\": { \"baseColor\": [1, 1, 1, 1] }");
+	ASSERT_NE(rough, nullptr);
+	Vec2I size{};
+	const auto draw = [&](const char* fileName, int mode, Vector<u8>& pixels) {
+		ShadingStage stage;
+		Handle<Environment> environment;
+		bool drawn = BuildSkyStage(LoadSky(fileName, mode), stage, environment) && AddQuad(stage, rough, 0.0f);
+		if (drawn) {
+			stage.sun->SetEnabled(false);
+		}
+		for (u32 frame = 0; drawn && frame < RHI::FRAMES_IN_FLIGHT + 2; ++frame) {
+			drawn = Render(stage, QuadView(), pixels, size);
+		}
+		TearDownStage(stage);
+		return drawn;
+	};
+	Vector<u8> undefined{GetMemoryResource(MemTag::Graphics)};
+	Vector<u8> clamped{GetMemoryResource(MemTag::Graphics)};
+	ASSERT_TRUE(draw("Root.mat", ModeRoot, undefined));
+	ASSERT_TRUE(draw("ClampedRoot.mat", ModeClampedRoot, clamped));
+	EXPECT_EQ(undefined, clamped);
+	EXPECT_GT(CenterTexel(clamped, size).x, 20.0f);
+	EXPECT_LT(CenterTexel(clamped, size).x, 235.0f);
 }
 
 TEST_F(SkyMaterialFixture, CaptureIsSkyDrawnWithCapturingSet) {

@@ -11,6 +11,7 @@
 #include "Shalltear/Core/Window/WindowSystem.h"
 
 #include <cmath>
+#include <limits>
 
 using namespace Shalltear;
 using ShadingTest::CapturedIrradiance;
@@ -323,6 +324,46 @@ TEST_F(ExposureReadbackFixture, ValueViewsNotExposed) {
 	EXPECT_NEAR(captured.x, Surface.x, 1e-3f);
 	EXPECT_NEAR(captured.y, Surface.y, 1e-3f);
 	EXPECT_NEAR(captured.z, Surface.z, 1e-3f);
+
+	TearDownStage(stage);
+}
+
+TEST_F(ExposureReadbackFixture, SurfacesStoreFiniteRadiance) {
+	if (!RenderSystem::IsRenderingAvailable() || !EngineShaders::Import()) {
+		GTEST_SKIP() << "no Vulkan device or no engine shaders";
+	}
+	MaterialAsset* material = LoadUnlit("Surface.mat", Surface);
+	ASSERT_NE(material, nullptr);
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(material, stage));
+	ViewDesc capture = QuadView();
+	capture.radianceCapture = true;
+
+	constexpr f32 HALF_MAX = 65504.0f;
+	struct RadianceCase {
+		f32 drawn;
+		f32 stored;
+	};
+	const RadianceCase cases[] = {
+		{std::numeric_limits<f32>::quiet_NaN(), 0.0f},
+		{std::numeric_limits<f32>::infinity(), HALF_MAX},
+		{-std::numeric_limits<f32>::infinity(), -HALF_MAX},
+		{1e6f, HALF_MAX},
+		{-1e6f, -HALF_MAX},
+		{-20.0f, -20.0f},
+		{0.5f, 0.5f},
+	};
+	for (const RadianceCase& radianceCase : cases) {
+		material->SetColor("baseColor", Color(radianceCase.drawn, 0.25f, 0.0f));
+		RenderSystem::SubmitView(stage.target, capture);
+		RenderSystem::RenderAll();
+		Vector<u8> radiance{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		ASSERT_TRUE(RenderSystem::ReadbackViewTargetRadiance(stage.target, radiance, size));
+		const Vec3 texel = RadianceTexel(radiance, size, size.x / 2, size.y / 2);
+		EXPECT_EQ(texel.x, radianceCase.stored) << radianceCase.drawn;
+		EXPECT_EQ(texel.y, 0.25f) << radianceCase.drawn;
+	}
 
 	TearDownStage(stage);
 }

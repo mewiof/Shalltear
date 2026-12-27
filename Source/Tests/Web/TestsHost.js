@@ -371,6 +371,13 @@ addToLibrary({
 		}));
 	},
 
+	ShalltearTestsCancelsDefault__proxy: "sync",
+	ShalltearTestsCancelsDefault__deps: ["$UTF8ToString"],
+	ShalltearTestsCancelsDefault: (type, button) => {
+		const event = new MouseEvent(UTF8ToString(type), { button, bubbles: true, cancelable: true });
+		return document.querySelector("#canvas").dispatchEvent(event) ? 0 : 1;
+	},
+
 	ShalltearTestsPointerCaptures__proxy: "sync",
 	ShalltearTestsPointerCaptures__deps: ["$shalltearTestsStandIn"],
 	ShalltearTestsPointerCaptures: () => shalltearTestsStandIn?.captures ?? 0,

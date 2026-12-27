@@ -18,6 +18,7 @@ extern "C" {
 void ShalltearTestsDispatchKey(const char* type, const char* key, const char* code, i32 shift);
 void ShalltearTestsDispatchPointer(const char* type, const char* pointerType, i32 id, i32 x, i32 y, f32 pressure);
 void ShalltearTestsDispatchMouse(const char* type, i32 button, i32 buttons, i32 outside);
+i32 ShalltearTestsCancelsDefault(const char* type, i32 button);
 void ShalltearTestsDispatchWheel(i32 mode, f64 deltaY);
 void ShalltearTestsInstallStandIns(i32 refusals, i32 missing);
 void ShalltearTestsRemoveStandIns();
@@ -224,6 +225,15 @@ TEST_F(WebInputTest, PenReleasesNoMouseButton) {
 	WindowSystem::PumpEvents();
 	EXPECT_TRUE(Input::IsMouseButtonDown(MouseButton::Left));
 	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "-Left");
+}
+
+TEST_F(WebInputTest, ClicksDoNothingToThePage) {
+	EXPECT_EQ(ShalltearTestsCancelsDefault("mousedown", 0), 0);
+	EXPECT_EQ(ShalltearTestsCancelsDefault("mousedown", 1), 1);
+	EXPECT_EQ(ShalltearTestsCancelsDefault("mouseup", 3), 1);
+	EXPECT_EQ(ShalltearTestsCancelsDefault("mouseup", 4), 1);
+	EXPECT_EQ(ShalltearTestsCancelsDefault("contextmenu", 2), 1);
+	EXPECT_EQ(ShalltearTestsCancelsDefault("dragstart", 0), 1);
 }
 
 TEST_F(WebInputTest, HiddenPageReleasesInput) {

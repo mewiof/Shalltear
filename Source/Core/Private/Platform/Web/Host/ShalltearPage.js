@@ -743,12 +743,17 @@ if (ENVIRONMENT_IS_WEB) {
 				}
 			});
 			canvas.addEventListener("wheel", onWheel, { passive: false });
-			canvas.addEventListener("contextmenu", (event) => event.preventDefault());
+			// mouseup's default on side buttons = back/forward
+			for (const type of ["mouseup", "contextmenu", "dragstart"]) {
+				canvas.addEventListener(type, (event) => event.preventDefault());
+			}
 			for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
 				canvas.addEventListener(type, onFileDrag);
 			}
 			// mousedown's default focus change would blur an open text field
 			canvas.addEventListener("mousedown", (event) => textField && event.preventDefault());
+			// mousedown's default on middle button = page scroll
+			canvas.addEventListener("mousedown", (event) => event.button === 1 && event.preventDefault());
 		}
 
 		function codePointsBefore(text, units) {

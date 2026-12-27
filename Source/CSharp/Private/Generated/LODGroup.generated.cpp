@@ -44,7 +44,7 @@ namespace Shalltear::CSharpImpl::Generated {
 			}
 			const int32_t status = ScriptRuntime::Guard([&] {
 				const uint32_t index = static_cast<uint32_t>(arguments[1]);
-				results[0] = Slots::Pointer<::Shalltear::LODLevel>(self->GetLevel(index));
+				results[0] = Slots::Pointer<::Shalltear::LODLevel>(self->EditLevel(index));
 			});
 			ManagedTypes::FlushDirty();
 			return status;

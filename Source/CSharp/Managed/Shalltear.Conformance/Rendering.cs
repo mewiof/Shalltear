@@ -132,6 +132,14 @@ static class RenderingProbe {
 	}
 
 	[ConformanceTest]
+	internal static void EditsLODLevel() {
+		SceneObject? prop = SceneSystem.FindObjectByName("Prop");
+		if (prop != null) {
+			prop.GetComponent<LODGroup>()!.GetLevel(0).ScreenRelativeHeight = 0.05f;
+		}
+	}
+
+	[ConformanceTest]
 	internal static void AnswersFillModes() {
 		if (!RenderSystem.IsRenderingAvailable) {
 			BindingProbe.Record("no device");

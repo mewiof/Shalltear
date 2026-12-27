@@ -45,6 +45,7 @@ namespace Shalltear {
 		static bool& ActiveSelfOf(SceneObject& o) { return o._activeSelf; }
 		static bool& ActiveInHierarchyOf(SceneObject& o) { return o._activeInHierarchy; }
 		static void MarkWorldDirty(SceneObject& o) { o.MarkWorldDirtyRecursive(); }
+		static bool& MoveWatchedOf(const SceneObject& o) { return o._moveWatched; }
 		static void DeriveScaleKind(SceneObject& o) { o.DeriveScaleKind(); }
 
 		static SceneObject*& OwnerOf(Component& c) { return c._owner; }
@@ -149,6 +150,7 @@ namespace Shalltear {
 
 			HashMap<u64, Scene*> ownerById{GetMemoryResource(MemTag::Scene)};
 			Vector<DetachedAsset> detachedAssets{GetMemoryResource(MemTag::Scene)};
+			Vector<u64> movedObjects{GetMemoryResource(MemTag::Scene)};
 
 			Vector<Handle<SceneLoadOperation>> activeLoads{GetMemoryResource(MemTag::Scene)};
 			Vector<Handle<SceneLoadOperation>> completedLoads{GetMemoryResource(MemTag::Scene)};

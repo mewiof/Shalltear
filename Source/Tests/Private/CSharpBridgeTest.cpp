@@ -3,6 +3,7 @@
 #ifdef SHALLTEAR_SHARED
 
 #include "Graphics/PipelineBuilds.h"
+#include "Graphics/RendererSet.h"
 
 #include "CSharpRuntimeFixture.h"
 #include "FileDialogStandIn.h"
@@ -604,6 +605,31 @@ TEST_F(CSharpRuntimeFixture, CamerasAreListed) {
 	SceneSystem::Terminate();
 	RenderSystem::Terminate();
 	WindowSystem::Terminate();
+}
+
+TEST_F(CSharpRuntimeFixture, ScriptedLODEditShowsNextFrame) {
+	SceneSystem::Initialize();
+	ASSERT_TRUE(Attach()) << _error;
+	ASSERT_TRUE(LoadConformance()) << _log.Delivered().Joined();
+	SceneSystem::CreateScene("World");
+	{
+		GraphicsInternal::RendererSet renderers;
+		for (const char* name : {"Idle", "Prop"}) {
+			Handle<LODGroup> group = SceneSystem::CreateObject(name)->AddComponent<LODGroup>();
+			group->AddLevel(0.5f);
+			renderers.AddGroup(*group);
+		}
+		GraphicsInternal::LODViewpoint from;
+		from.origin = Vec3(10.0f, 0.0f, 0.0f);
+		renderers.UpdateLODs({});
+		EXPECT_EQ(renderers.ChooseLOD(1, from).level, LODChoice::NONE);
+		str message;
+		EXPECT_EQ(Run("RenderingProbe.EditsLODLevel", message), SLT_OK) << message;
+		renderers.UpdateLODs({});
+		EXPECT_EQ(renderers.ChooseLOD(0, from).level, LODChoice::NONE);
+		EXPECT_EQ(renderers.ChooseLOD(1, from).level, 0u);
+	}
+	SceneSystem::Terminate();
 }
 
 TEST_F(CSharpRuntimeFixture, FillModesCross) {

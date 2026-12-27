@@ -1,5 +1,6 @@
 #include "Shalltear/Core/Scene/SceneObject.h"
 
+#include "ObjectMoves.h"
 #include "SceneInternal.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Math/MathUtil.h"
@@ -287,6 +288,10 @@ namespace Shalltear {
 			return;
 		}
 		_worldState.store(WorldState::Dirty, std::memory_order_relaxed);
+		if (_moveWatched) {
+			_moveWatched = false;
+			GetState().movedObjects.push_back(GetInstanceId());
+		}
 		for (const SceneObject* child : _children) {
 			child->MarkWorldDirtyRecursive();
 		}
@@ -360,6 +365,21 @@ namespace Shalltear {
 	}
 
 	namespace SceneInternal {
+
+		void WatchMove(const SceneObject& object) {
+			// dirty object isn't marked again
+			object.GetWorldMatrix();
+			SceneInternalAccess::MoveWatchedOf(object) = true;
+		}
+
+		std::span<const u64> GetMovedObjects() {
+			const Vector<u64>& moved = GetState().movedObjects;
+			return {moved.data(), moved.size()};
+		}
+
+		void ClearMovedObjects() {
+			GetState().movedObjects.clear();
+		}
 
 		Component* CreateComponentInstance(const TypeInfo* type) {
 			if (!type) {

@@ -12,6 +12,7 @@
 #include "Graphics/ShadowCascades.h"
 #include "Graphics/ShadowCasterCulling.h"
 #include "Graphics/ShadowReuse.h"
+#include "Scene/ObjectMoves.h"
 
 #include "Shalltear/Core/Asset.h"
 #include "Shalltear/Core/Graphics.h"
@@ -8158,6 +8159,56 @@ TEST_F(OffscreenViewFixture, LODGroupDrawsLevelForScreenHeight) {
 	EXPECT_GT(left, 0u);
 	EXPECT_EQ(right, 0u);
 	RenderSystem::DestroyViewTarget(target);
+	SceneSystem::UnloadScene(level);
+}
+
+TEST_F(OffscreenViewFixture, LODGroupsFollowMovedParents) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	Handle<Scene> level = SceneSystem::CreateScene("Level");
+	Handle<Scene> preview = SceneSystem::CreateIsolatedScene("Preview");
+	Handle<SceneObject> parents[2];
+	for (u32 i = 0; i < 2; ++i) {
+		parents[i] = SceneSystem::CreateObject("Parent", i == 0 ? level : preview);
+		Handle<SceneObject> cube = AddCube(i == 0 ? level : preview, i == 0 ? -1.6f : 1.6f);
+		if (!cube.IsValid()) {
+			GTEST_SKIP();
+		}
+		cube->SetParent(parents[i], false);
+		cube->AddComponent<LODGroup>()->AddLevel(0.1f).objects.push_back(cube);
+	}
+	SceneSystem::EndFrame();
+
+	ViewTargetId target = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(target, INVALID_VIEW_TARGET);
+	const Handle<Scene> only[] = {preview};
+	const auto expectDrawn = [&](bool world, bool isolated) {
+		for (u32 i = 0; i < 2; ++i) {
+			ViewDesc desc = ViewFrom(-5.0f);
+			desc.scenes = {only, i};
+			Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+			Vec2I size{};
+			ASSERT_TRUE(RenderAndRead(target, desc, pixels, size));
+			u32 left = 0;
+			u32 right = 0;
+			CountHalves(pixels, size, left, right);
+			EXPECT_EQ(left > 0, i == 0 && world);
+			EXPECT_EQ(right > 0, i == 1 && isolated);
+		}
+	};
+	expectDrawn(true, true);
+	parents[0]->SetLocalPosition(Vec3(0.0f, 0.0f, 10.0f));
+	expectDrawn(false, true);
+	parents[0]->SetLocalPosition(Vec3());
+	parents[1]->SetLocalPosition(Vec3(0.0f, 0.0f, 10.0f));
+	expectDrawn(true, false);
+	parents[0]->SetLocalScale(Vec3(0.25f, 0.25f, 0.25f));
+	parents[1]->SetLocalPosition(Vec3());
+	expectDrawn(false, true);
+	EXPECT_TRUE(SceneInternal::GetMovedObjects().empty());
+	RenderSystem::DestroyViewTarget(target);
+	SceneSystem::UnloadScene(preview);
 	SceneSystem::UnloadScene(level);
 }
 

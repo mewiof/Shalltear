@@ -541,4 +541,12 @@ TEST_F(InstancedRendererFixture, LODGroupPicksTheBatchLevel) {
 	const Vec3 farTexel = Texel(distant, Project(farView, Vec3(0.6f, 0.0f, 0.25f), distant.size));
 	EXPECT_LT(farTexel.x, 30.0f);
 	EXPECT_GT(farTexel.y, 200.0f);
+
+	const u32 solid = Lit(Render(at(8.0f)));
+	EXPECT_GT(solid, 60u);
+	group->SetFadeMode(LODFadeMode::CrossFade);
+	group->EditLevel(1).fadeTransitionWidth = 1.0f;
+	const u32 faded = Lit(Render(at(8.0f)));
+	EXPECT_GT(faded, solid / 6);
+	EXPECT_LT(faded, solid * 2 / 3);
 }

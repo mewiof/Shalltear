@@ -439,6 +439,14 @@ TEST_F(OcclusionCullingFixture, WallChangesShowAtOnce) {
 			 SceneSystem::Destroy(_wall->GetOwner());
 			 _wall = {};
 		 }},
+		{"fade",
+		 [&] {
+			 group->SetFadeMode(LODFadeMode::CrossFade);
+			 group->EditLevel(0).screenRelativeHeight = 3.0f;
+			 LODLevel& fading = group->AddLevel(0.0f);
+			 fading.fadeTransitionWidth = 1.0f;
+			 fading.objects.push_back(_wall->GetOwner());
+		 }},
 		{"join a level",
 		 [&] {
 			 group->EditLevel(0).objects.push_back(_wall->GetOwner());

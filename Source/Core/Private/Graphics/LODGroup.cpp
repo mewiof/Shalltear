@@ -1,5 +1,6 @@
 #include "Shalltear/Core/Graphics/LODGroup.h"
 
+#include "Graphics/RendererSet.h"
 #include "Shalltear/Core/Graphics/RenderSystem.h"
 #include "Shalltear/Core/Math/MathUtil.h"
 
@@ -7,36 +8,49 @@
 
 namespace Shalltear {
 
-	LODGroup::~LODGroup() = default;
+	LODGroup::~LODGroup() {
+		if (_renderers) {
+			_renderers->RemoveGroup(*this);
+		}
+	}
+
+	void LODGroup::SyncFields(void* group, FieldSync phase) {
+		if (phase == FieldSync::AfterWrite) {
+			static_cast<const LODGroup*>(group)->LevelsWritten();
+		}
+	}
+
+	void LODGroup::LevelsWritten() const {
+		if (_renderers) {
+			_renderers->LevelsWritten(*this);
+		}
+	}
+
+	LODLevel& LODGroup::EditLevel(u32 index) {
+		LevelsWritten();
+		return _levels[index];
+	}
+
+	void LODGroup::SetLevels(Vector<LODLevel> levels) {
+		LevelsWritten();
+		_levels = std::move(levels);
+	}
 
 	LODLevel& LODGroup::AddLevel(f32 screenRelativeHeight) {
+		LevelsWritten();
 		LODLevel& level = _levels.emplace_back();
 		level.screenRelativeHeight = screenRelativeHeight;
 		return level;
 	}
 
+	void LODGroup::SetFadeMode(LODFadeMode mode) {
+		LevelsWritten();
+		_fadeMode = mode;
+	}
+
 	LODChoice LODGroup::Choose(f32 screenRelativeHeight) const {
-		LODChoice choice;
-		const u32 count = static_cast<u32>(Math::Min<size_t>(_levels.size(), LODChoice::MAX_LEVELS));
-		f32 above = 1.0f;
-		for (u32 i = 0; i < count; ++i) {
-			const LODLevel& level = _levels[i];
-			if (screenRelativeHeight < level.screenRelativeHeight) {
-				above = level.screenRelativeHeight;
-				continue;
-			}
-			choice.level = static_cast<u8>(i);
-			if (_fadeMode == LODFadeMode::CrossFade && level.fadeTransitionWidth > 0.0f) {
-				const f32 band = Math::Clamp01(level.fadeTransitionWidth) * Math::Max(above - level.screenRelativeHeight, 0.0f);
-				if (band > 0.0f && screenRelativeHeight < level.screenRelativeHeight + band) {
-					const f32 through = (screenRelativeHeight - level.screenRelativeHeight) / band;
-					choice.keep = static_cast<u8>(std::lround(Math::Clamp01(through) * 255.0f));
-					choice.next = i + 1 < count ? static_cast<u8>(i + 1) : LODChoice::NONE;
-				}
-			}
-			return choice;
-		}
-		return choice;
+		return GraphicsInternal::ChooseLODStep(screenRelativeHeight, GetLevelCount(),
+											   [&](u32 level) { return GraphicsInternal::LODStepOf(*this, level); });
 	}
 
 	LODChoice LODGroup::Choose(f32 screenRelativeHeight, LODFadeState& state, f64 now) const {

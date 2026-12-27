@@ -55,7 +55,7 @@
 		},
 		{
 			"id": "GetLevel",
-			"cpp": "self->GetLevel(index)",
+			"cpp": "self->EditLevel(index)",
 			"returns": "LODLevel",
 			"params": [{ "name": "index", "type": "u32" }],
 			"csharp": { "member": "GetLevel", "kind": "method" },

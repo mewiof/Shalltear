@@ -67,6 +67,7 @@
 #include "Graphics/ProceduralRendererInternal.h"
 #include "Graphics/RHIBackend.h"
 #include "Graphics/RenderGraph.h"
+#include "Graphics/RendererSet.h"
 #include "Graphics/SceneRequests.h"
 #include "Graphics/ShadowAtlas.h"
 #include "Graphics/ShadowCascades.h"
@@ -77,6 +78,7 @@
 #include "Graphics/TextureSampling.h"
 #include "Graphics/UniformPacking.h"
 #include "Module/EngineStateTable.h"
+#include "Scene/ObjectMoves.h"
 #include "Scene/SceneLoadHold.h"
 #include "ScreenInternal.h"
 #include "Shalltear/Core/Window.h"
@@ -98,7 +100,10 @@ namespace Shalltear {
 	using GraphicsInternal::GraphExecution;
 	using GraphicsInternal::GraphPass;
 	using GraphicsInternal::GraphResourceId;
+	using GraphicsInternal::LODMember;
+	using GraphicsInternal::LODViewpoint;
 	using GraphicsInternal::PassWork;
+	using GraphicsInternal::RendererSet;
 	using GraphicsInternal::SetFinalOps;
 
 	namespace GraphicsInternal {
@@ -139,6 +144,7 @@ namespace Shalltear {
 				u32 firstStep = 0;
 				u32 stepCount = 0;
 				u32 renderingLayerMask = 1;
+				LODMember lod;
 				bool tested = false;
 				bool drawn = false;
 			};
@@ -457,6 +463,7 @@ namespace Shalltear {
 		constexpr size_t EXTRACTION_ARENA_BYTES = 2 * 1024 * 1024;
 		constexpr size_t LANE_ARENA_BYTES = 256 * 1024;
 		constexpr u32 RENDERERS_PER_LANE = 256;
+		constexpr u32 CULLED_PER_RENDERER = 32;
 
 		constexpr RHI::Format SCENE_COLOR_FORMAT = RHI::Format::RGBA16Float;
 		constexpr RHI::Format SCENE_DEPTH_FORMAT = RHI::Format::D32Float;
@@ -601,13 +608,9 @@ namespace Shalltear {
 
 			Vector<Handle<Camera>> cameras{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Light>> lights{GetMemoryResource(MemTag::Graphics)};
-			Vector<Handle<MeshRenderer>> meshRenderers{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Light>> isolatedLights{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Decal>> decals{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Decal>> isolatedDecals{GetMemoryResource(MemTag::Graphics)};
-			Vector<Handle<MeshRenderer>> isolatedMeshRenderers{GetMemoryResource(MemTag::Graphics)};
-			HashMap<u64, u32> meshRendererSlots{GetMemoryResource(MemTag::Graphics)};
-			HashMap<u64, u32> isolatedMeshRendererSlots{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Environment>> environments{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Environment>> isolatedEnvironments{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<Environment>> warnedDuplicateEnvironments{GetMemoryResource(MemTag::Graphics)};
@@ -618,43 +621,14 @@ namespace Shalltear {
 			Vector<WarnedSkySource> warnedSkySources{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<ReflectionProbe>> reflectionProbes{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<ReflectionProbe>> isolatedReflectionProbes{GetMemoryResource(MemTag::Graphics)};
-			Vector<InstanceBatch*> instanceBatches{GetMemoryResource(MemTag::Graphics)};
-			Vector<InstanceBatch*> isolatedInstanceBatches{GetMemoryResource(MemTag::Graphics)};
 			Vector<Handle<InstancedMeshRenderer>> instancedRenderers{GetMemoryResource(MemTag::Graphics)};
 
-			struct LODRecord {
-				Handle<LODGroup> group;
-				u64 signature = 0;
-				bool dirty = true;
-				Vec3 localCenter{};
-				f32 localSize = 0.0f;
-				Vector<u64> renderers{GetMemoryResource(MemTag::Graphics)};
-			};
-			Vector<LODRecord> lodRecords{GetMemoryResource(MemTag::Graphics)};
-			struct LODFrameGroup {
-				const LODGroup* group = nullptr;
-				u64 id = 0;
-				Vec3 center{};
-				f32 size = 1.0f;
-			};
-			Vector<LODFrameGroup> lodFrame{GetMemoryResource(MemTag::Graphics)};
-			struct LODMember {
-				u32 group = 0;
-				u64 levels = 0;
-				bool procedural = false;
-			};
-			HashMap<u64, LODMember> lodMembers{GetMemoryResource(MemTag::Graphics)};
-			u32 lodProceduralMembers = 0;
+			RendererSet worldRenderers;
+			RendererSet isolatedRenderers;
+
 			f32 lodBias = 1.0f;
 			u32 lodFinestLevel = 0;
 			bool lodCrossFade = true;
-			struct LODFadeSlot {
-				LODFadeState fade;
-				LODChoice choice;
-				u64 seen = 0;
-			};
-			HashMap<u64, LODFadeSlot> lodFades{GetMemoryResource(MemTag::Graphics)};
-			u64 lodFrameIndex = 0;
 			u64 lodView = 0;
 			ProceduralLODView viewLOD{};
 			bool hasViewLOD = false;
@@ -663,9 +637,7 @@ namespace Shalltear {
 				u64 vertexAddress = 0;
 				AABB bounds = AABB::Empty();
 			};
-			Vector<Handle<SkinnedMeshRenderer>> skinnedMeshRenderers{GetMemoryResource(MemTag::Graphics)};
 			Vector<SkinnedOutput> skinnedOutputs{GetMemoryResource(MemTag::Graphics)};
-			Vector<Handle<SkinnedMeshRenderer>> isolatedSkinnedMeshRenderers{GetMemoryResource(MemTag::Graphics)};
 			Vector<SkinnedOutput> isolatedSkinnedOutputs{GetMemoryResource(MemTag::Graphics)};
 			GraphicsInternal::SkinDeformer skinDeformer;
 			GraphicsInternal::SkinDeformer isolatedSkinDeformer;
@@ -682,8 +654,6 @@ namespace Shalltear {
 			Vector<SceneReader> sceneReaders{GetMemoryResource(MemTag::Graphics)};
 			HashMap<u64, PassRequests> sceneReadsByMaterial{GetMemoryResource(MemTag::Graphics)};
 
-			Vector<Handle<ProceduralRenderer>> proceduralRenderers{GetMemoryResource(MemTag::Graphics)};
-			Vector<Handle<ProceduralRenderer>> isolatedProceduralRenderers{GetMemoryResource(MemTag::Graphics)};
 			GraphicsInternal::ProceduralFrame procedural;
 			Vector<u32> proceduralVisible{GetMemoryResource(MemTag::Graphics)};
 			struct ProceduralViewStep {
@@ -1455,26 +1425,8 @@ namespace Shalltear {
 			return false;
 		}
 
-		template <typename T>
-		void AddIndexedHandle(Vector<Handle<T>>& list, HashMap<u64, u32>& slots, Handle<T> handle) {
-			if (slots.try_emplace(handle.GetInstanceId(), static_cast<u32>(list.size())).second) {
-				list.push_back(handle);
-			}
-		}
-
-		template <typename T>
-		void SwapRemoveIndexedHandle(Vector<Handle<T>>& list, HashMap<u64, u32>& slots, Handle<T> handle) {
-			auto it = slots.find(handle.GetInstanceId());
-			if (it == slots.end()) {
-				return;
-			}
-			const u32 index = it->second;
-			slots.erase(it);
-			if (index + 1 < list.size()) {
-				list[index] = list.back();
-				slots[list[index].GetInstanceId()] = index;
-			}
-			list.pop_back();
+		RendererSet& RenderersOf(RenderState& state, bool isolated) {
+			return isolated ? state.isolatedRenderers : state.worldRenderers;
 		}
 
 		Handle<ShaderAsset> LoadEngineShader(const Guid& guid, const char* name) {
@@ -3068,12 +3020,9 @@ namespace Shalltear {
 			Vec3 sortOrigin;
 			u32 renderingLayerMask = ~0u;
 			MaterialAsset* overrideMaterial = nullptr;
-			const Vector<Handle<MeshRenderer>>* meshRenderers = nullptr;
-			const Vector<Handle<SkinnedMeshRenderer>>* skinnedRenderers = nullptr;
+			const RendererSet* renderers = nullptr;
 			const Vector<RenderState::SkinnedOutput>* skinnedOutputs = nullptr;
-			const Vector<InstanceBatch*>* batches = nullptr;
 			std::span<const LODChoice> lodChoices;
-			const HashMap<u64, RenderState::LODMember>* lodMembers = nullptr;
 			const CasterSplit* split = nullptr;
 			CasterTracking tracking;
 			// when set, untracked casters skipped
@@ -3104,14 +3053,15 @@ namespace Shalltear {
 			return false;
 		}
 
-		bool LODDraws(const DrawWalk& walk, u64 renderer, u8& outFade, bool& outAbove) {
-			const auto found = walk.lodMembers->find(renderer);
-			if (found == walk.lodMembers->end() || found->second.group >= walk.lodChoices.size()) {
-				outFade = 0;
-				outAbove = false;
+		bool LODDraws(std::span<const LODChoice> choices, const LODMember& member, u8& outFade, bool& outAbove) {
+			outFade = 0;
+			outAbove = false;
+			if (choices.empty() || member.group == LODMember::NO_GROUP) {
 				return true;
 			}
-			return LODDraws(walk.lodChoices[found->second.group], found->second.levels, outFade, outAbove);
+			const LODChoice& choice = choices[member.group];
+			const bool culled = choice.level == LODChoice::NONE && choice.next == LODChoice::NONE;
+			return !culled && LODDraws(choice, member.levels, outFade, outAbove);
 		}
 
 		struct WalkedRenderer {
@@ -3148,13 +3098,23 @@ namespace Shalltear {
 				return std::find(walk.onlyScenes.begin(), walk.onlyScenes.end(), sceneId) != walk.onlyScenes.end();
 			};
 
-			const u32 meshCount = static_cast<u32>(walk.meshRenderers->size());
+			const std::span<const LODChoice> choices = walk.lodChoices;
+			u8 lodFade = 0;
+			bool lodFadeAbove = false;
+			const auto& meshes = walk.renderers->Meshes();
+			const u32 meshCount = meshes.Count();
+			const std::span<const LODMember> meshMembers = meshes.Members();
 			for (u32 index = first; index < Math::Min(end, meshCount); ++index) {
-				MeshRenderer* renderer = accepts(GraphicsInternal::CasterList::Meshes, index) ? (*walk.meshRenderers)[index].Get() : nullptr;
+				if (!LODDraws(choices, meshMembers[index], lodFade, lodFadeAbove) || !accepts(GraphicsInternal::CasterList::Meshes, index)) {
+					continue;
+				}
+				MeshRenderer* renderer = meshes.Entries()[index].Get();
 				if (!renderer) {
 					continue;
 				}
 				WalkedRenderer walked;
+				walked.lodFade = lodFade;
+				walked.lodFadeAbove = lodFadeAbove;
 				walked.mesh = renderer->GetMesh().Get();
 				if (!walked.mesh || walked.mesh->vertexBufferAddress == 0 || !walked.mesh->indexBuffer.IsValid()) {
 					continue;
@@ -3169,9 +3129,6 @@ namespace Shalltear {
 					continue;
 				}
 				walked.id = renderer->GetInstanceId();
-				if (walk.lodMembers && !LODDraws(walk, walked.id, walked.lodFade, walked.lodFadeAbove)) {
-					continue;
-				}
 				walked.vertexAddress = walked.mesh->vertexBufferAddress;
 				walked.bounds = &walked.mesh->bounds;
 				walked.world = &owner->GetWorldMatrix();
@@ -3182,14 +3139,20 @@ namespace Shalltear {
 			}
 
 			const Vector<RenderState::SkinnedOutput>& skinnedOutputs = *walk.skinnedOutputs;
-			const u32 skinnedEnd = Math::Min(end, meshCount + static_cast<u32>(walk.skinnedRenderers->size()));
-			for (u32 index = Math::Max(first, meshCount); index < skinnedEnd; ++index) {
+			const auto& skins = walk.renderers->Skinned();
+			const u32 drawnCount = meshCount + skins.Count();
+			for (u32 index = Math::Max(first, meshCount); index < Math::Min(end, drawnCount); ++index) {
 				const u32 i = index - meshCount;
-				SkinnedMeshRenderer* renderer = accepts(GraphicsInternal::CasterList::Skinned, i) ? (*walk.skinnedRenderers)[i].Get() : nullptr;
+				if (!LODDraws(choices, skins.Member(i), lodFade, lodFadeAbove) || !accepts(GraphicsInternal::CasterList::Skinned, i)) {
+					continue;
+				}
+				SkinnedMeshRenderer* renderer = skins.Entries()[i].Get();
 				if (!renderer) {
 					continue;
 				}
 				WalkedRenderer walked;
+				walked.lodFade = lodFade;
+				walked.lodFadeAbove = lodFadeAbove;
 				walked.mesh = renderer->GetMesh().Get();
 				if (!walked.mesh || walked.mesh->vertexBufferAddress == 0 || !walked.mesh->indexBuffer.IsValid()) {
 					continue;
@@ -3204,9 +3167,6 @@ namespace Shalltear {
 					continue;
 				}
 				walked.id = renderer->GetInstanceId();
-				if (walk.lodMembers && !LODDraws(walk, walked.id, walked.lodFade, walked.lodFadeAbove)) {
-					continue;
-				}
 
 				const RenderState::SkinnedOutput* skinned = i < skinnedOutputs.size() && skinnedOutputs[i].vertexAddress ? &skinnedOutputs[i] : nullptr;
 				walked.vertexAddress = skinned ? skinned->vertexAddress : walked.mesh->vertexBufferAddress;
@@ -3219,13 +3179,13 @@ namespace Shalltear {
 						   [&](u32 slot) { return walk.overrideMaterial ? walk.overrideMaterial : renderer->GetRenderedMaterial(slot).Get(); });
 			}
 
-			const u32 drawnCount = meshCount + static_cast<u32>(walk.skinnedRenderers->size());
-			const Vector<InstanceBatch*>& batches = *walk.batches;
+			const auto& batches = walk.renderers->Batches();
 			for (u32 index = Math::Max(first, drawnCount); index < end; ++index) {
-				if (!accepts(GraphicsInternal::CasterList::Batches, index - drawnCount)) {
+				if (!LODDraws(choices, batches.Member(index - drawnCount), lodFade, lodFadeAbove) ||
+					!accepts(GraphicsInternal::CasterList::Batches, index - drawnCount)) {
 					continue;
 				}
-				const InstanceBatch& batch = *batches[index - drawnCount];
+				const InstanceBatch& batch = *batches.Entries()[index - drawnCount];
 				WalkedBatch walked;
 				walked.batch = &batch;
 				walked.cache = &GraphicsInternal::InstanceBatchAccess::CacheOf(batch);
@@ -3242,10 +3202,9 @@ namespace Shalltear {
 					continue;
 				}
 				walked.renderer = GraphicsInternal::InstanceBatchAccess::RendererOf(batch);
-				walked.lodFade = walked.renderer == 0 ? batch.GetLODFade() : u8{0};
-				walked.lodFadeAbove = walked.renderer == 0 && batch.IsLODFadeAbove();
-				if (walked.lodFade == 255 ||
-					(walk.lodMembers && walked.renderer != 0 && !LODDraws(walk, walked.renderer, walked.lodFade, walked.lodFadeAbove))) {
+				walked.lodFade = walked.renderer == 0 ? batch.GetLODFade() : lodFade;
+				walked.lodFadeAbove = walked.renderer == 0 ? batch.IsLODFadeAbove() : lodFadeAbove;
+				if (walked.lodFade == 255) {
 					continue;
 				}
 				onBatch(index - drawnCount, walked);
@@ -3483,7 +3442,7 @@ namespace Shalltear {
 				const f32 depth = Vec3::DistanceSquared(walk.sortOrigin, worldBounds.Center());
 				const u32 depthBand = walk.use == DrawListUse::View ? DepthBand(depth) : 0u;
 				const bool mirrored = walked.world->ToMat3().Determinant() < 0.0f;
-				const bool hidden = isHidden(list == GraphicsInternal::CasterList::Meshes ? slot : walk.meshRenderers->size() + slot, *walked.bounds, worldBounds);
+				const bool hidden = isHidden(list == GraphicsInternal::CasterList::Meshes ? slot : walk.renderers->Meshes().Count() + slot, *walked.bounds, worldBounds);
 				const size_t before = lane.entries.size();
 				bool hidesOthers = false;
 
@@ -3572,7 +3531,7 @@ namespace Shalltear {
 				const f32 depth = Vec3::DistanceSquared(walk.sortOrigin, center);
 				const u32 depthBand = walk.use == DrawListUse::View ? DepthBand(depth) : 0u;
 				const u32 parts[3] = {0, cache.mirroredFirst, static_cast<u32>(cache.records.size())};
-				const bool hidden = isHidden(walk.meshRenderers->size() + walk.skinnedRenderers->size() + slot, cache.localBounds, worldBounds);
+				const bool hidden = isHidden(walk.renderers->Meshes().Count() + walk.renderers->Skinned().Count() + slot, cache.localBounds, worldBounds);
 				const size_t before = lane.entries.size();
 				for (const SubMesh& submesh : walked.mesh->submeshes) {
 					MaterialAsset* material = walk.overrideMaterial ? walk.overrideMaterial : batch.GetMaterial(submesh.materialSlot).Get();
@@ -3697,148 +3656,6 @@ namespace Shalltear {
 			}
 		}
 
-		u64 LODSignature(const LODGroup& group) {
-			u64 hash = 0xcbf29ce484222325ull;
-			auto mix = [&hash](u64 value) {
-				hash = (hash ^ value) * 0x100000001b3ull;
-				hash ^= hash >> 31;
-			};
-			const u32 levels = group.GetLevelCount();
-			mix(levels);
-			for (u32 level = 0; level < levels; ++level) {
-				const Vector<Handle<SceneObject>>& objects = group.GetLevel(level).objects;
-				mix(objects.size());
-				for (const Handle<SceneObject>& handle : objects) {
-					const SceneObject* object = handle.Get();
-					mix(handle.GetInstanceId());
-					mix(object ? object->GetComponentCount() : ~0ull);
-				}
-			}
-			return hash;
-		}
-
-		void ForgetLODRecord(RenderState& state, u32 index) {
-			RenderState::LODRecord& record = state.lodRecords[index];
-			for (u64 id : record.renderers) {
-				const auto found = state.lodMembers.find(id);
-				if (found != state.lodMembers.end() && found->second.group == index) {
-					state.lodProceduralMembers -= found->second.procedural ? 1u : 0u;
-					state.lodMembers.erase(found);
-				}
-			}
-			record.renderers.clear();
-		}
-
-		void MeasureLODRecord(RenderState& state, u32 index) {
-			ForgetLODRecord(state, index);
-			RenderState::LODRecord& record = state.lodRecords[index];
-			record.dirty = false;
-			record.localSize = 0.0f;
-			const LODGroup* group = record.group.Get();
-			const SceneObject* owner = group ? group->GetOwner().Get() : nullptr;
-			record.signature = group ? LODSignature(*group) : 0;
-			if (!owner) {
-				return;
-			}
-			const Mat4 toLocal = owner->GetWorldMatrix().Inverse();
-			AABB bounds = AABB::Empty();
-			Vector<Handle<ProceduralRenderer>> procedural{GetMemoryResource(MemTag::Graphics)};
-			const u32 levels = Math::Min(group->GetLevelCount(), LODChoice::MAX_LEVELS);
-			for (u32 level = 0; level < levels; ++level) {
-				for (const Handle<SceneObject>& objectHandle : group->GetLevel(level).objects) {
-					const SceneObject* object = objectHandle.Get();
-					if (!object) {
-						continue;
-					}
-					auto join = [&](const Component* renderer, bool isProcedural = false) {
-						if (!renderer) {
-							return false;
-						}
-						RenderState::LODMember& member = state.lodMembers[renderer->GetInstanceId()];
-						if (member.group != index || member.levels == 0) {
-							state.lodProceduralMembers += isProcedural && member.levels == 0 ? 1u : 0u;
-							member = {index, 0, isProcedural};
-							record.renderers.push_back(renderer->GetInstanceId());
-						}
-						member.levels |= 1ull << level;
-						return renderer->IsEffectivelyEnabled();
-					};
-					auto include = [&](const AABB& local, const SceneObject& space) __attribute__((noinline)) {
-						if (local.IsValid()) {
-							bounds.Encapsulate(local.Transformed(toLocal * space.GetWorldMatrix()));
-						}
-					};
-					const MeshRenderer* renderer = object->GetComponent<MeshRenderer>().Get();
-					if (const MeshAsset* mesh = join(renderer) ? renderer->GetMesh().Get() : nullptr) {
-						include(mesh->bounds, *object);
-					}
-					const SkinnedMeshRenderer* skinned = object->GetComponent<SkinnedMeshRenderer>().Get();
-					if (join(skinned)) {
-						include(GraphicsInternal::RestBounds(*skinned), *GraphicsInternal::PlacementOf(*skinned));
-					}
-					const InstancedMeshRenderer* instanced = object->GetComponent<InstancedMeshRenderer>().Get();
-					if (join(instanced)) {
-						include(instanced->GetBounds(), *object);
-					}
-					procedural.clear();
-					object->GetComponents(procedural);
-					for (const Handle<ProceduralRenderer>& item : procedural) {
-						join(item.Get(), true);
-					}
-				}
-			}
-			if (bounds.IsValid()) {
-				const Vec3 extent = bounds.max - bounds.min;
-				record.localCenter = bounds.Center();
-				record.localSize = Math::Max(extent.x, Math::Max(extent.y, extent.z));
-			}
-		}
-
-		void MarkLODRecordDirty(RenderState& state, u64 renderer) {
-			const auto member = state.lodMembers.find(renderer);
-			if (member != state.lodMembers.end() && member->second.group < state.lodRecords.size()) {
-				state.lodRecords[member->second.group].dirty = true;
-			}
-		}
-
-		void BuildLODFrame(RenderState& state) {
-			++state.lodFrameIndex;
-			if ((state.lodFrameIndex & 63) == 0) {
-				std::erase_if(state.lodFades, [&](const auto& entry) { return entry.second.seen + 120 < state.lodFrameIndex; });
-			}
-			const u32 count = static_cast<u32>(state.lodRecords.size());
-			state.lodFrame.resize(count);
-			for (u32 i = 0; i < count; ++i) {
-				RenderState::LODRecord& record = state.lodRecords[i];
-				RenderState::LODFrameGroup& frame = state.lodFrame[i];
-				frame = {};
-				const LODGroup* group = record.group.Get();
-				if (!group && record.group.GetInstanceId() != 0) {
-					ForgetLODRecord(state, i);
-					record.group = {};
-				}
-				if (group && (record.dirty || LODSignature(*group) != record.signature)) {
-					MeasureLODRecord(state, i);
-				}
-				const SceneObject* owner = group ? group->GetOwner().Get() : nullptr;
-				if (!owner || group->GetLevelCount() == 0) {
-					continue;
-				}
-				frame.group = group;
-				frame.id = group->GetInstanceId();
-				const Mat4& world = owner->GetWorldMatrix();
-				if (record.localSize > 0.0f) {
-					const f32 scale = Math::Max(Vec3(world(0, 0), world(1, 0), world(2, 0)).Length(),
-												Math::Max(Vec3(world(0, 1), world(1, 1), world(2, 1)).Length(),
-														  Vec3(world(0, 2), world(1, 2), world(2, 2)).Length()));
-					frame.center = world.TransformPoint(record.localCenter);
-					frame.size = record.localSize * scale;
-				} else {
-					frame.center = owner->GetWorldPosition();
-				}
-			}
-		}
-
 		void PrepareInstanceBatches(RenderState& state) {
 			SLT_PROFILE_ZONE("Render.InstanceBatches");
 			for (const Handle<InstancedMeshRenderer>& handle : state.instancedRenderers) {
@@ -3846,36 +3663,12 @@ namespace Shalltear {
 					GraphicsInternal::InstanceBatchAccess::Sync(*renderer);
 				}
 			}
-			for (InstanceBatch* batch : state.instanceBatches) {
-				GraphicsInternal::InstanceBatchAccess::Prepare(*batch);
-			}
-			for (InstanceBatch* batch : state.isolatedInstanceBatches) {
-				GraphicsInternal::InstanceBatchAccess::Prepare(*batch);
+			for (const RendererSet* renderers : {&state.worldRenderers, &state.isolatedRenderers}) {
+				for (InstanceBatch* batch : renderers->Batches().Entries()) {
+					GraphicsInternal::InstanceBatchAccess::Prepare(*batch);
+				}
 			}
 		}
-
-		LODChoice FloorLOD(LODChoice choice, u32 levels, u32 finest) {
-			if (finest == 0 || levels == 0) {
-				return choice;
-			}
-			const u8 floor = static_cast<u8>(Math::Min(finest, levels - 1));
-			auto lift = [floor](u8 level) { return level != LODChoice::NONE && level < floor ? floor : level; };
-			choice.level = lift(choice.level);
-			choice.next = lift(choice.next);
-			if (choice.level == choice.next) {
-				choice.next = LODChoice::NONE;
-				choice.keep = 255;
-			}
-			return choice;
-		}
-
-		struct LODViewpoint {
-			Vec3 origin{};
-			bool perspective = true;
-			f32 scale = 1.0f;
-			u64 view = 0;
-			f64 now = 0.0;
-		};
 
 		LODViewpoint LODViewpointOf(const RenderState& state, const Vec3& origin, const Mat4& projection, u64 view, bool hasTime, f64 time) {
 			LODViewpoint from;
@@ -3884,6 +3677,8 @@ namespace Shalltear {
 			from.scale = std::abs(projection(1, 1)) * 0.5f * state.lodBias;
 			from.view = view;
 			from.now = hasTime ? time : Time::GetUnscaledTime();
+			from.finestLevel = state.lodFinestLevel;
+			from.crossFade = state.lodCrossFade;
 			return from;
 		}
 
@@ -3902,54 +3697,8 @@ namespace Shalltear {
 			return ProceduralLODViewOf(LODViewpointOf(state, eye, projection, 0, false, 0.0), extent);
 		}
 
-		LODChoice ChooseLOD(RenderState& state, u32 index, const LODViewpoint& from) {
-			const RenderState::LODFrameGroup& frame = state.lodFrame[index];
-			if (!frame.group) {
-				return {};
-			}
-			const f32 reach = from.perspective ? Math::Max(Vec3::Distance(from.origin, frame.center), 1e-4f) : 1.0f;
-			const f32 height = frame.size * from.scale / reach;
-			LODChoice choice;
-			if (from.view != 0 && state.lodCrossFade && frame.group->GetFadeMode() == LODFadeMode::AnimatedCrossFade) {
-				u64 key = (from.view ^ (frame.id * 0x9E3779B97F4A7C15ull)) * 0xBF58476D1CE4E5B9ull;
-				key ^= key >> 31;
-				RenderState::LODFadeSlot& slot = state.lodFades[key];
-				if (slot.seen != state.lodFrameIndex) {
-					slot.seen = state.lodFrameIndex;
-					slot.choice = frame.group->Choose(height, slot.fade, from.now);
-				}
-				choice = slot.choice;
-			} else {
-				choice = frame.group->Choose(height);
-				if (!state.lodCrossFade) {
-					choice.next = LODChoice::NONE;
-					choice.keep = 255;
-				}
-			}
-			return FloorLOD(choice, frame.group->GetLevelCount(), state.lodFinestLevel);
-		}
-
-		std::span<const LODChoice> ChooseLODs(RenderState& state, LinearAllocator& arena, const Vec3& origin, const Mat4& projection) {
-			const u32 count = static_cast<u32>(state.lodFrame.size());
-			if (count == 0) {
-				return {};
-			}
-			LODChoice* choices = arena.AllocateAs<LODChoice>(count);
-			const LODViewpoint from = LODViewpointOf(state, origin, projection, state.lodView, state.hasViewTime, state.viewTime);
-			for (u32 i = 0; i < count; ++i) {
-				choices[i] = ChooseLOD(state, i, from);
-			}
-			return {choices, count};
-		}
-
-		bool ProceduralLODDraws(RenderState& state, const LODViewpoint& from, u64 renderer) {
-			const auto found = state.lodMembers.find(renderer);
-			if (found == state.lodMembers.end() || found->second.group >= state.lodFrame.size()) {
-				return true;
-			}
-			u8 fade = 0;
-			bool above = false;
-			return LODDraws(ChooseLOD(state, found->second.group, from), found->second.levels, fade, above);
+		bool LODDraws(RendererSet& renderers, const LODMember& member, const LODViewpoint& from, u8& outFade, bool& outAbove) {
+			return member.group == LODMember::NO_GROUP || LODDraws(renderers.ChooseLOD(member.group, from), member.levels, outFade, outAbove);
 		}
 
 		struct ProceduralMaps {
@@ -4082,27 +3831,29 @@ namespace Shalltear {
 			walk.tracked = tracked;
 			walk.device = &device;
 			walk.frame = state.renderedFrames;
-			walk.meshRenderers = isolated ? &state.isolatedMeshRenderers : &state.meshRenderers;
-			walk.skinnedRenderers = isolated ? &state.isolatedSkinnedMeshRenderers : &state.skinnedMeshRenderers;
+			RendererSet& renderers = RenderersOf(state, isolated);
+			walk.renderers = &renderers;
 			walk.skinnedOutputs = isolated ? &state.isolatedSkinnedOutputs : &state.skinnedOutputs;
-			walk.batches = isolated ? &state.isolatedInstanceBatches : &state.instanceBatches;
 			walk.errorShader = state.standardShader.Get();
 			walk.errorMaterial = state.errorMaterial;
 			if (tracking.tracker) {
-				tracking.tracker->Begin(GraphicsInternal::CasterList::Meshes, static_cast<u32>(walk.meshRenderers->size()));
-				tracking.tracker->Begin(GraphicsInternal::CasterList::Skinned, static_cast<u32>(walk.skinnedRenderers->size()));
-				tracking.tracker->Begin(GraphicsInternal::CasterList::Batches, static_cast<u32>(walk.batches->size()));
+				tracking.tracker->Begin(GraphicsInternal::CasterList::Meshes, renderers.Meshes().Count());
+				tracking.tracker->Begin(GraphicsInternal::CasterList::Skinned, renderers.Skinned().Count());
+				tracking.tracker->Begin(GraphicsInternal::CasterList::Batches, renderers.Batches().Count());
 			}
 
 			arena.Reset();
 			u32 rendererCount = static_cast<u32>(occlusion.picks.size());
+			u32 culled = 0;
 			// picks already at their LOD
 			if (rendererCount == 0) {
-				walk.lodChoices = ChooseLODs(state, arena, sortOrigin, lodProjection);
-				walk.lodMembers = walk.lodChoices.empty() || state.lodMembers.empty() ? nullptr : &state.lodMembers;
-				rendererCount = static_cast<u32>(walk.meshRenderers->size() + walk.skinnedRenderers->size() + walk.batches->size());
+				const GraphicsInternal::LODChoices lods =
+					renderers.ChooseLODs(LODViewpointOf(state, sortOrigin, lodProjection, state.lodView, state.hasViewTime, state.viewTime));
+				walk.lodChoices = lods.choices;
+				rendererCount = renderers.Meshes().Count() + renderers.Skinned().Count() + renderers.Batches().Count();
+				culled = Math::Min(lods.culled, rendererCount);
 			}
-			const u32 lanes = JobSystem::LaneCount(rendererCount, RENDERERS_PER_LANE);
+			const u32 lanes = JobSystem::LaneCount(rendererCount - culled + culled / CULLED_PER_RENDERER, RENDERERS_PER_LANE);
 			Vector<ExtractionLane*>& laneStates = state.extractionLanes;
 			while (laneStates.size() < lanes) {
 				ExtractionLane* lane = New<ExtractionLane>(MemTag::Graphics);
@@ -5522,8 +5273,7 @@ namespace Shalltear {
 						(renderer->GetRenderingLayerMask() & layerMask) == 0) {
 						continue;
 					}
-					const size_t index = static_cast<size_t>(
-						std::find(state.skinnedMeshRenderers.begin(), state.skinnedMeshRenderers.end(), handle) - state.skinnedMeshRenderers.begin());
+					const u32 index = state.worldRenderers.Skinned().Find(handle.GetInstanceId());
 					const bool skinned = index < state.skinnedOutputs.size() && state.skinnedOutputs[index].vertexAddress != 0;
 					const AABB& local = skinned ? state.skinnedOutputs[index].bounds : mesh->bounds;
 					if (!local.IsValid()) {
@@ -7641,9 +7391,9 @@ namespace Shalltear {
 		void PassRecordSkinning(GraphExecution& exec, const GraphPass& pass) {
 			RenderState& state = *_state;
 			if (pass.work.flag) {
-				RecordSkinning(*exec.device, *exec.cmd, state.isolatedSkinDeformer, state.isolatedSkinnedMeshRenderers, state.isolatedSkinnedOutputs);
+				RecordSkinning(*exec.device, *exec.cmd, state.isolatedSkinDeformer, state.isolatedRenderers.Skinned().Entries(), state.isolatedSkinnedOutputs);
 			} else {
-				RecordSkinning(*exec.device, *exec.cmd, state.skinDeformer, state.skinnedMeshRenderers, state.skinnedOutputs);
+				RecordSkinning(*exec.device, *exec.cmd, state.skinDeformer, state.worldRenderers.Skinned().Entries(), state.skinnedOutputs);
 			}
 		}
 
@@ -8913,15 +8663,16 @@ namespace Shalltear {
 			frame.stepAccesses.clear();
 			state.proceduralVisible.clear();
 			state.proceduralViewSteps.clear();
-			auto declareAll = [&](const Vector<Handle<ProceduralRenderer>>& list, bool isolated) {
-				for (size_t i = 0; i < list.size(); ++i) {
-					ProceduralRenderer* renderer = list[i].Get();
+			auto declareAll = [&](const auto& list, bool isolated) {
+				for (u32 i = 0; i < list.Count(); ++i) {
+					ProceduralRenderer* renderer = list.Entries()[i].Get();
 					const SceneObject* owner = renderer ? renderer->GetOwner().Get() : nullptr;
 					if (!owner) {
 						continue;
 					}
 					GraphicsInternal::ProceduralFrame::Renderer& entry = frame.renderers.emplace_back();
-					entry.renderer = list[i];
+					entry.renderer = list.Entries()[i];
+					entry.lod = list.Member(i);
 					entry.isolated = isolated;
 					entry.sceneId = owner->GetScene().GetInstanceId();
 					entry.type = renderer->GetType();
@@ -8937,8 +8688,8 @@ namespace Shalltear {
 					}
 				}
 			};
-			declareAll(state.proceduralRenderers, false);
-			declareAll(state.isolatedProceduralRenderers, true);
+			declareAll(state.worldRenderers.Procedural(), false);
+			declareAll(state.isolatedRenderers.Procedural(), true);
 		}
 
 		bool IsSkippedType(const TypeInfo* type, std::span<const u64> skipped) {
@@ -8977,6 +8728,8 @@ namespace Shalltear {
 			if (frame.renderers.empty()) {
 				return slice;
 			}
+			u8 fade = 0;
+			bool fadeAbove = false;
 			const Frustum frustum = Frustum::FromMatrix(viewProjection);
 			for (u32 index = 0; index < static_cast<u32>(frame.renderers.size()); ++index) {
 				GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[index];
@@ -8991,7 +8744,7 @@ namespace Shalltear {
 				}
 				renderer.tested = true;
 				if ((renderer.renderingLayerMask & cullingMask) == 0 || (renderer.bounded && !frustum.Intersects(renderer.bounds)) ||
-					(state.lodProceduralMembers != 0 && !ProceduralLODDraws(state, from, renderer.renderer.GetInstanceId()))) {
+					!LODDraws(RenderersOf(state, isolated), renderer.lod, from, fade, fadeAbove)) {
 					++state.frameProceduralCulled;
 					continue;
 				}
@@ -9021,6 +8774,8 @@ namespace Shalltear {
 			const GraphicsInternal::ProceduralFrame& frame = state.procedural;
 			ProceduralSlice slice;
 			slice.first = static_cast<u32>(state.proceduralVisible.size());
+			u8 fade = 0;
+			bool fadeAbove = false;
 			for (u32 index = 0; index < static_cast<u32>(frame.renderers.size()); ++index) {
 				const GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[index];
 				if (renderer.isolated != isolated || (renderer.renderingLayerMask & cullingMask) == 0) {
@@ -9034,7 +8789,7 @@ namespace Shalltear {
 				}
 				for (u32 item = renderer.firstItem; item < renderer.firstItem + renderer.itemCount; ++item) {
 					if (frame.items[item].castShadows != ShadowCasting::Off) {
-						if (state.lodProceduralMembers == 0 || ProceduralLODDraws(state, from, renderer.renderer.GetInstanceId())) {
+						if (LODDraws(RenderersOf(state, isolated), renderer.lod, from, fade, fadeAbove)) {
 							state.proceduralVisible.push_back(index);
 						}
 						break;
@@ -9092,10 +8847,10 @@ namespace Shalltear {
 					state.sceneReaders.push_back(reader);
 				}
 			};
-			gather(state.meshRenderers, false, false);
-			gather(state.skinnedMeshRenderers, false, true);
-			gather(state.isolatedMeshRenderers, true, false);
-			gather(state.isolatedSkinnedMeshRenderers, true, true);
+			gather(state.worldRenderers.Meshes().Entries(), false, false);
+			gather(state.worldRenderers.Skinned().Entries(), false, true);
+			gather(state.isolatedRenderers.Meshes().Entries(), true, false);
+			gather(state.isolatedRenderers.Skinned().Entries(), true, true);
 		}
 
 		PassRequests SceneReadsInView(const RenderState& state, bool isolated, std::span<const u64> onlyScenes, const Mat4& viewProjection,
@@ -9720,10 +9475,10 @@ namespace Shalltear {
 
 		bool FindMeshOccluder(RenderState& state, const RenderState::OcclusionView& view, const LODViewpoint& lod, u64 id,
 							  GraphicsInternal::OccluderState& out) {
-			const bool isolated = view.kind != SceneKind::World;
-			const HashMap<u64, u32>& slots = isolated ? state.isolatedMeshRendererSlots : state.meshRendererSlots;
-			const auto slot = slots.find(id);
-			const MeshRenderer* renderer = slot != slots.end() ? (isolated ? state.isolatedMeshRenderers : state.meshRenderers)[slot->second].Get() : nullptr;
+			RendererSet& renderers = RenderersOf(state, view.kind != SceneKind::World);
+			const auto& meshes = renderers.Meshes();
+			const u32 slot = meshes.Find(id);
+			const MeshRenderer* renderer = slot < meshes.Count() ? meshes.Entries()[slot].Get() : nullptr;
 			const MeshAsset* mesh = renderer ? renderer->GetMesh().Get() : nullptr;
 			const SceneObject* owner = renderer ? renderer->GetOwner().Get() : nullptr;
 			if (!mesh || !owner || mesh->vertexBufferAddress == 0 || !mesh->indexBuffer.IsValid() || mesh->bounds.min == mesh->bounds.max ||
@@ -9731,12 +9486,10 @@ namespace Shalltear {
 				(!view.scenes.empty() && std::find(view.scenes.begin(), view.scenes.end(), owner->GetScene().GetInstanceId()) == view.scenes.end())) {
 				return false;
 			}
-			if (const auto member = state.lodMembers.find(id); member != state.lodMembers.end() && member->second.group < state.lodFrame.size()) {
-				u8 fade = 0;
-				bool above = false;
-				if (!LODDraws(ChooseLOD(state, member->second.group, lod), member->second.levels, fade, above) || fade != 0) {
-					return false;
-				}
+			u8 fade = 0;
+			bool fadeAbove = false;
+			if (!LODDraws(renderers, meshes.Member(slot), lod, fade, fadeAbove) || fade != 0) {
+				return false;
 			}
 			GraphicsInternal::KeyMixer key;
 			out.work = 0;
@@ -9763,7 +9516,7 @@ namespace Shalltear {
 			key.AddValue(world);
 			out.key = key.Get();
 			out.bounds = mesh->bounds.Transformed(world);
-			out.index = slot->second;
+			out.index = slot;
 			return true;
 		}
 
@@ -9886,9 +9639,8 @@ namespace Shalltear {
 			}
 			view.map = history.PrepareMap();
 			if (view.map) {
-				const bool isolated = kind != SceneKind::World;
-				view.answers.assign(isolated ? state.isolatedMeshRenderers.size() + state.isolatedSkinnedMeshRenderers.size() + state.isolatedInstanceBatches.size()
-											 : state.meshRenderers.size() + state.skinnedMeshRenderers.size() + state.instanceBatches.size(),
+				const RendererSet& renderers = RenderersOf(state, kind != SceneKind::World);
+				view.answers.assign(renderers.Meshes().Count() + renderers.Skinned().Count() + renderers.Batches().Count(),
 									GraphicsInternal::OcclusionAnswer::None);
 			}
 			return &view;
@@ -10684,10 +10436,12 @@ namespace Shalltear {
 			DeclareProceduralRenderers(state);
 			GatherSceneReaders(state);
 
-			state.skinnedOutputs.assign(state.skinnedMeshRenderers.size(), {});
-			state.isolatedSkinnedOutputs.assign(state.isolatedSkinnedMeshRenderers.size(), {});
-			GraphResourceId worldSkin = DeclareSkinOutput(device, graph, state.skinDeformer, state.skinnedMeshRenderers);
-			GraphResourceId isolatedSkin = DeclareSkinOutput(device, graph, state.isolatedSkinDeformer, state.isolatedSkinnedMeshRenderers);
+			const Vector<Handle<SkinnedMeshRenderer>>& worldSkins = state.worldRenderers.Skinned().Entries();
+			const Vector<Handle<SkinnedMeshRenderer>>& isolatedSkins = state.isolatedRenderers.Skinned().Entries();
+			state.skinnedOutputs.assign(worldSkins.size(), {});
+			state.isolatedSkinnedOutputs.assign(isolatedSkins.size(), {});
+			GraphResourceId worldSkin = DeclareSkinOutput(device, graph, state.skinDeformer, worldSkins);
+			GraphResourceId isolatedSkin = DeclareSkinOutput(device, graph, state.isolatedSkinDeformer, isolatedSkins);
 			const GraphResourceId worldSkinBuffer = state.skinDeformer.GetOutput().IsValid() ? worldSkin : GraphicsInternal::INVALID_GRAPH_RESOURCE;
 			const GraphResourceId isolatedSkinBuffer =
 				state.isolatedSkinDeformer.GetOutput().IsValid() ? isolatedSkin : GraphicsInternal::INVALID_GRAPH_RESOURCE;
@@ -12825,18 +12579,12 @@ namespace Shalltear {
 		if (!_state || !target) {
 			return;
 		}
-		if (KindOfOwningScene(*target) == SceneKind::World) {
-			AddIndexedHandle(_state->meshRenderers, _state->meshRendererSlots, renderer);
-		} else {
-			AddIndexedHandle(_state->isolatedMeshRenderers, _state->isolatedMeshRendererSlots, renderer);
-		}
-		MarkLODRecordDirty(*_state, renderer.GetInstanceId());
+		RenderersOf(*_state, KindOfOwningScene(*target) != SceneKind::World).Add(renderer);
 	}
 	void RenderSystem::UnregisterMeshRenderer(Handle<MeshRenderer> renderer) {
 		if (_state) {
-			SwapRemoveIndexedHandle(_state->meshRenderers, _state->meshRendererSlots, renderer);
-			SwapRemoveIndexedHandle(_state->isolatedMeshRenderers, _state->isolatedMeshRendererSlots, renderer);
-			MarkLODRecordDirty(*_state, renderer.GetInstanceId());
+			_state->worldRenderers.Remove(renderer);
+			_state->isolatedRenderers.Remove(renderer);
 		}
 	}
 	bool GraphicsInternal::RegisterInstanceBatch(InstanceBatch& batch) {
@@ -12845,18 +12593,13 @@ namespace Shalltear {
 		}
 		const SceneObject* owner = batch.GetOwner().Get();
 		const Scene* scene = owner ? owner->GetScene().Get() : nullptr;
-		Vector<InstanceBatch*>& list = scene && scene->GetKind() != SceneKind::World ? _state->isolatedInstanceBatches : _state->instanceBatches;
-		if (std::find(list.begin(), list.end(), &batch) == list.end()) {
-			list.push_back(&batch);
-		}
-		MarkLODRecordDirty(*_state, InstanceBatchAccess::RendererOf(batch));
+		RenderersOf(*_state, scene && scene->GetKind() != SceneKind::World).Add(batch);
 		return true;
 	}
 	void GraphicsInternal::UnregisterInstanceBatch(InstanceBatch& batch) {
 		if (_state) {
-			std::erase(_state->instanceBatches, &batch);
-			std::erase(_state->isolatedInstanceBatches, &batch);
-			MarkLODRecordDirty(*_state, InstanceBatchAccess::RendererOf(batch));
+			_state->worldRenderers.Remove(batch);
+			_state->isolatedRenderers.Remove(batch);
 		}
 	}
 	void GraphicsInternal::RegisterInstancedRenderer(Handle<InstancedMeshRenderer> renderer) {
@@ -12878,35 +12621,16 @@ namespace Shalltear {
 	}
 
 	void RenderSystem::RegisterLODGroup(Handle<LODGroup> group) {
-		if (!_state || !group.Get()) {
-			return;
+		LODGroup* target = group.Get();
+		if (_state && target) {
+			RenderersOf(*_state, KindOfOwningScene(*target) != SceneKind::World).AddGroup(*target);
 		}
-		RenderState& state = *_state;
-		u32 free = ~0u;
-		for (u32 i = 0; i < state.lodRecords.size(); ++i) {
-			if (state.lodRecords[i].group == group) {
-				return;
-			}
-			free = free == ~0u && state.lodRecords[i].group.GetInstanceId() == 0 ? i : free;
-		}
-		if (free == ~0u) {
-			free = static_cast<u32>(state.lodRecords.size());
-			state.lodRecords.emplace_back();
-		}
-		ForgetLODRecord(state, free);
-		state.lodRecords[free].group = group;
-		state.lodRecords[free].dirty = true;
 	}
 	void RenderSystem::UnregisterLODGroup(Handle<LODGroup> group) {
-		if (!_state) {
-			return;
-		}
-		for (u32 i = 0; i < _state->lodRecords.size(); ++i) {
-			if (_state->lodRecords[i].group == group) {
-				ForgetLODRecord(*_state, i);
-				_state->lodRecords[i].group = {};
-				return;
-			}
+		LODGroup* target = group.Get();
+		if (_state && target) {
+			_state->worldRenderers.RemoveGroup(*target);
+			_state->isolatedRenderers.RemoveGroup(*target);
 		}
 	}
 	void RenderSystem::SetValidationDefault(bool enabled) {
@@ -12944,42 +12668,27 @@ namespace Shalltear {
 	}
 	void RenderSystem::RegisterSkinnedMeshRenderer(Handle<SkinnedMeshRenderer> renderer) {
 		SkinnedMeshRenderer* target = renderer.Get();
-		if (!_state || !target) {
-			return;
+		if (_state && target) {
+			RenderersOf(*_state, KindOfOwningScene(*target) != SceneKind::World).Add(renderer);
 		}
-		Vector<Handle<SkinnedMeshRenderer>>& list = KindOfOwningScene(*target) == SceneKind::World
-														? _state->skinnedMeshRenderers
-														: _state->isolatedSkinnedMeshRenderers;
-		if (!ContainsHandle(list, renderer)) {
-			list.push_back(renderer);
-		}
-		MarkLODRecordDirty(*_state, renderer.GetInstanceId());
 	}
 	void GraphicsInternal::RegisterProceduralRenderer(Handle<ProceduralRenderer> renderer) {
 		ProceduralRenderer* target = renderer.Get();
-		if (!_state || !target) {
-			return;
-		}
-		Vector<Handle<ProceduralRenderer>>& list = KindOfOwningScene(*target) == SceneKind::World
-													   ? _state->proceduralRenderers
-													   : _state->isolatedProceduralRenderers;
-		if (!ContainsHandle(list, renderer)) {
-			list.push_back(renderer);
+		if (_state && target) {
+			RenderersOf(*_state, KindOfOwningScene(*target) != SceneKind::World).Add(renderer);
 		}
 	}
 	void GraphicsInternal::UnregisterProceduralRenderer(Handle<ProceduralRenderer> renderer) {
 		if (_state) {
-			SwapRemoveHandle(_state->proceduralRenderers, renderer);
-			SwapRemoveHandle(_state->isolatedProceduralRenderers, renderer);
-			MarkLODRecordDirty(*_state, renderer.GetInstanceId());
+			_state->worldRenderers.Remove(renderer);
+			_state->isolatedRenderers.Remove(renderer);
 		}
 	}
 
 	void RenderSystem::UnregisterSkinnedMeshRenderer(Handle<SkinnedMeshRenderer> renderer) {
 		if (_state) {
-			SwapRemoveHandle(_state->skinnedMeshRenderers, renderer);
-			SwapRemoveHandle(_state->isolatedSkinnedMeshRenderers, renderer);
-			MarkLODRecordDirty(*_state, renderer.GetInstanceId());
+			_state->worldRenderers.Remove(renderer);
+			_state->isolatedRenderers.Remove(renderer);
 		}
 	}
 
@@ -13057,7 +12766,9 @@ namespace Shalltear {
 
 		ReconcileReflectionProbeArray(state);
 
-		BuildLODFrame(state);
+		state.worldRenderers.UpdateLODs(SceneInternal::GetMovedObjects());
+		state.isolatedRenderers.UpdateLODs(SceneInternal::GetMovedObjects());
+		SceneInternal::ClearMovedObjects();
 
 		PrepareInstanceBatches(state);
 

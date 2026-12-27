@@ -113,6 +113,7 @@ namespace Shalltear {
 			}
 		}
 		state.detachedAssets = Vector<DetachedAsset>{GetMemoryResource(MemTag::Scene)};
+		state.movedObjects = Vector<u64>{GetMemoryResource(MemTag::Scene)};
 
 		UnregisterSceneImporters();
 		FrameStages::UnregisterOwnedBy(&_FRAME_STAGE_OWNER);

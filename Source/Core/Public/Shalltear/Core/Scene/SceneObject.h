@@ -180,6 +180,7 @@ namespace Shalltear {
 		bool _activeSelf = true;
 		bool _activeInHierarchy = false;
 		bool _pendingDestroy = false;
+		mutable bool _moveWatched = false;
 	};
 
 } // namespace Shalltear

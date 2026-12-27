@@ -26,6 +26,10 @@ SLT_END_ENUM()
 
 namespace Shalltear {
 
+	namespace GraphicsInternal {
+		class RendererSet;
+	} // namespace GraphicsInternal
+
 	struct LODLevel {
 		// share of view height from which level is drawn
 		f32 screenRelativeHeight = 0.5f;
@@ -63,6 +67,7 @@ namespace Shalltear {
 		SLT_REFLECT_FIELD(_fadeMode)
 		SLT_REFLECT_FIELD(_crossFadeDuration, SLT_RANGE(0.01f, 10.0f))
 		SLT_REFLECT_ARRAY(_levels)
+		builder.SetFieldSyncFn(&LODGroup::SyncFields);
 		SLT_END_REFLECT()
 
 		LODGroup() = default;
@@ -70,12 +75,13 @@ namespace Shalltear {
 
 		u32 GetLevelCount() const { return static_cast<u32>(_levels.size()); }
 		const LODLevel& GetLevel(u32 index) const { return _levels[index]; }
-		LODLevel& EditLevel(u32 index) { return _levels[index]; }
-		void SetLevels(Vector<LODLevel> levels) { _levels = std::move(levels); }
+		// write before next frame
+		LODLevel& EditLevel(u32 index);
+		void SetLevels(Vector<LODLevel> levels);
 		LODLevel& AddLevel(f32 screenRelativeHeight);
 
 		LODFadeMode GetFadeMode() const { return _fadeMode; }
-		void SetFadeMode(LODFadeMode mode) { _fadeMode = mode; }
+		void SetFadeMode(LODFadeMode mode);
 		f32 GetCrossFadeDuration() const { return _crossFadeDuration; }
 		void SetCrossFadeDuration(f32 seconds) { _crossFadeDuration = seconds; }
 
@@ -87,9 +93,17 @@ namespace Shalltear {
 		void OnEnable() override;
 		void OnDisable() override;
 	private:
+		friend class GraphicsInternal::RendererSet;
+
+		static void SyncFields(void* group, FieldSync phase);
+		void LevelsWritten() const;
+
 		Vector<LODLevel> _levels{GetMemoryResource(MemTag::Scene)};
 		LODFadeMode _fadeMode = LODFadeMode::None;
 		f32 _crossFadeDuration = 0.5f;
+
+		GraphicsInternal::RendererSet* _renderers = nullptr;
+		u32 _record = 0;
 	};
 
 } // namespace Shalltear

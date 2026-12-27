@@ -7,7 +7,7 @@ A C++ game engine.
 
 It's in active development. No releases yet, things may (!) change and break.
 
-[Download](https://shalltear.dev/download) · [feedback.shalltear.dev](https://feedback.shalltear.dev)
+[Download](https://shalltear.dev/download) · [Feedback](https://feedback.shalltear.dev) · [Discord](https://discord.gg/tYFstqd7jE)
 
 ![Shalltear editor](.github/screenshot.png)
 
@@ -101,7 +101,7 @@ Add-MpPreference -ExclusionProcess clang++.exe,clang.exe,ninja.exe,lld.exe,ld.ll
 
 ## Contributing
 
-Pull requests aren't open yet. Bug reports and ideas are very welcome on [Discord](https://discord.gg/tYFstqd7jE)! ;)
+Pull requests aren't open yet. Bug reports and ideas are very welcome on [feedback.shalltear.dev](https://feedback.shalltear.dev)! ;)
 
 ## License
 

@@ -37,6 +37,10 @@ if (ENVIRONMENT_IS_WEB) {
 		const POINTER_MOUSE = 0;
 		const POINTER_TOUCH = 1;
 		const POINTER_PEN = 2;
+		// MouseEvent.button -> bit in MouseEvent.buttons
+		const BUTTON_BITS = [1, 4, 2, 8, 16];
+		// Firefox on Linux: no side buttons in MouseEvent.buttons
+		const MAIN_BUTTONS = 7;
 		const ACTION_DOWN = 1;
 		const ACTION_UP = 2;
 		const ACTION_CANCEL = 3;
@@ -121,6 +125,8 @@ if (ENVIRONMENT_IS_WEB) {
 		let textCount = 0;
 		let composingFrom = -1;
 		const keysDown = new Set();
+		let buttonsDown = 0;
+		let mousePointer = 0;
 		let leaveRequests = 0;
 		let dragNumber = 1;
 		let dragAt = null;
@@ -534,23 +540,70 @@ if (ENVIRONMENT_IS_WEB) {
 					axes: [sample.pressure, (sample.movementX ?? 0) * ratio, (sample.movementY ?? 0) * ratio], time: now(sample),
 				});
 			}
+			onMouseButtons(event);
+		}
+
+		function capture(pointer) {
+			try {
+				canvas.setPointerCapture(pointer);
+			} catch {
+				// inactive pointer (a synthetic event's) can't be captured
+			}
+		}
+
+		function postButton(event, button, action) {
+			if (action === ACTION_DOWN) {
+				(textField ?? canvas).focus({ preventScroll: true });
+				capture(event.pointerId);
+			}
+			const [x, y] = position(event);
+			post({
+				kind: KIND_POINTER_BUTTON, values: [x, y, event.pointerId, pointerType(event), button, action],
+				axes: [event.pressure], time: now(event),
+			});
+		}
+
+		function pressMouse(event, bit) {
+			if (bit & ~buttonsDown) {
+				buttonsDown |= bit;
+				mousePointer = event.pointerId ?? mousePointer;
+				postButton(event, event.button, ACTION_DOWN);
+			}
+		}
+
+		function releaseMouse(event, buttons) {
+			const up = buttonsDown & buttons;
+			buttonsDown &= ~up;
+			BUTTON_BITS.forEach((bit, button) => up & bit && postButton(event, button, ACTION_UP));
+		}
+
+		// pointerdown/pointerup = 1st button down/last button up, all between = pointermove
+		function onMouseButtons(event) {
+			if (pointerType(event) !== POINTER_MOUSE) {
+				return;
+			}
+			const first = event.type === "pointerdown";
+			const changed = BUTTON_BITS[event.button] ?? 0;
+			const down = first ? changed : changed & event.buttons;
+			// Firefox on macOS: Ctrl+click = button 2, buttons 1
+			if (first || !(event.buttons & MAIN_BUTTONS)) {
+				releaseMouse(event, MAIN_BUTTONS);
+			}
+			if (first || !down) {
+				releaseMouse(event, changed);
+			}
+			pressMouse(event, down);
 		}
 
 		function onPointerButton(event) {
 			const action = event.type === "pointerdown" ? ACTION_DOWN : event.type === "pointerup" ? ACTION_UP : ACTION_CANCEL;
-			if (action === ACTION_DOWN) {
-				(textField ?? canvas).focus({ preventScroll: true });
-				try {
-					canvas.setPointerCapture(event.pointerId);
-				} catch {
-					// inactive pointer (a synthetic event's) can't be captured
-				}
+			if (pointerType(event) !== POINTER_MOUSE) {
+				postButton(event, event.button, action);
+			} else if (action === ACTION_CANCEL) {
+				releaseMouse(event, buttonsDown);
+			} else {
+				onMouseButtons(event);
 			}
-			const [x, y] = position(event);
-			post({
-				kind: KIND_POINTER_BUTTON, values: [x, y, event.pointerId, pointerType(event), event.button, action],
-				axes: [event.pressure], time: now(event),
-			});
 		}
 
 		function onWheel(event) {
@@ -679,6 +732,11 @@ if (ENVIRONMENT_IS_WEB) {
 			canvas.addEventListener("pointerup", onPointerButton);
 			canvas.addEventListener("pointercancel", onPointerButton);
 			canvas.addEventListener("pointermove", onPointerMove);
+			canvas.addEventListener("lostpointercapture", onMouseButtons);
+			// Firefox on Linux: side button press + release alike in pointermove
+			canvas.addEventListener("mousedown", (event) => event.button > 2 && pressMouse(event, BUTTON_BITS[event.button]));
+			// release outside canvas (no capture)
+			window.addEventListener("pointerup", onMouseButtons, true);
 			canvas.addEventListener("pointerleave", (event) => {
 				if (pointerType(event) === POINTER_MOUSE) {
 					post({ kind: KIND_POINTER_LEAVE, values: [0, 0, event.pointerId], time: now(event) });
@@ -925,6 +983,10 @@ if (ENVIRONMENT_IS_WEB) {
 				// lock released by browser asked again at next key press/click
 				if (!locked && lockWanted) {
 					pending.set("lock", { kind: LOCK_POINTER, text: "" });
+				}
+				// capture dropped by lock
+				if (!locked && buttonsDown) {
+					capture(mousePointer);
 				}
 			});
 			document.addEventListener("pointerlockerror", () => lockWanted && refuse({ kind: LOCK_POINTER, text: "" }));

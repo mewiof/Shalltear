@@ -17,12 +17,14 @@ using namespace Shalltear;
 extern "C" {
 void ShalltearTestsDispatchKey(const char* type, const char* key, const char* code, i32 shift);
 void ShalltearTestsDispatchPointer(const char* type, const char* pointerType, i32 id, i32 x, i32 y, f32 pressure);
+void ShalltearTestsDispatchMouse(const char* type, i32 button, i32 buttons, i32 outside);
 void ShalltearTestsDispatchWheel(i32 mode, f64 deltaY);
 void ShalltearTestsInstallStandIns(i32 refusals, i32 missing);
 void ShalltearTestsRemoveStandIns();
 void ShalltearTestsFakePad(i32 standard);
 void ShalltearTestsChurnPads(i32 milliseconds);
 void ShalltearTestsRepostFocus();
+void ShalltearTestsPostRecord(u32 kind, i32 first, i32 second);
 }
 
 namespace {
@@ -72,6 +74,19 @@ namespace {
 				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 			}
 			return false;
+		}
+
+		static str MouseEventsOf(const char* type, i32 button, i32 buttons, bool outside = false) {
+			ShalltearTestsDispatchMouse(type, button, buttons, outside ? 1 : 0);
+			WindowSystem::PumpEvents();
+			str events;
+			for (const InputEvent& event : Input::GetFrameEvents()) {
+				if (event.type == InputEventType::MouseDown || event.type == InputEventType::MouseUp) {
+					events += event.type == InputEventType::MouseDown ? '+' : '-';
+					events += ToString(event.button);
+				}
+			}
+			return events;
 		}
 
 		static Web::PadSnapshot FirstPad() {
@@ -132,6 +147,101 @@ TEST_F(WebInputTest, FocusLossReleasesHeldKeys) {
 	EXPECT_FALSE(Input::IsKeyDown(Key::W));
 	EXPECT_FALSE(Input::IsMouseButtonDown(MouseButton::Left));
 	EXPECT_NE(Find([](const InputEvent& event) { return event.type == InputEventType::KeyUp && event.key == Key::W; }), nullptr);
+}
+
+TEST_F(WebInputTest, EachMouseButtonReachesInput) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 2, 2), "+Right");
+	EXPECT_EQ(MouseEventsOf("pointermove", 0, 3), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 3), "");
+	EXPECT_EQ(MouseEventsOf("pointermove", 0, 3), "");
+	EXPECT_TRUE(Input::IsMouseButtonDown(MouseButton::Left));
+	EXPECT_TRUE(Input::IsMouseButtonDown(MouseButton::Right));
+	EXPECT_EQ(MouseEventsOf("pointermove", 0, 2), "-Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", 0, 3), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", 1, 7), "+Middle");
+	EXPECT_EQ(MouseEventsOf("pointermove", 3, 15), "+X1");
+	EXPECT_EQ(MouseEventsOf("pointermove", 4, 31), "+X2");
+	EXPECT_EQ(MouseEventsOf("pointermove", 2, 29), "-Right");
+	EXPECT_EQ(MouseEventsOf("pointermove", 0, 28), "-Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", 4, 12), "-X2");
+	EXPECT_EQ(MouseEventsOf("pointermove", 1, 8), "-Middle");
+	EXPECT_EQ(MouseEventsOf("pointerup", 3, 0), "-X1");
+}
+
+TEST_F(WebInputTest, MissedMouseReleaseIsNoticed) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 0), "-Left");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "-Left+Left");
+	EXPECT_EQ(MouseEventsOf("lostpointercapture", -1, 1), "");
+	EXPECT_EQ(MouseEventsOf("lostpointercapture", -1, 0), "-Left");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 2, 2), "+Right");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "-Right+Left");
+	EXPECT_EQ(MouseEventsOf("pointercancel", -1, 1), "-Left");
+}
+
+TEST_F(WebInputTest, ReleaseOutsideTheCanvasCounts) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1, true), "");
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 1), "");
+	EXPECT_EQ(MouseEventsOf("pointermove", 2, 3), "+Right");
+	EXPECT_EQ(MouseEventsOf("pointermove", 2, 1), "-Right");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "");
+
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0, true), "-Left");
+}
+
+TEST_F(WebInputTest, MacCtrlClickStaysDown) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 2, 1), "+Right");
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 1), "");
+	EXPECT_EQ(MouseEventsOf("pointerup", 2, 0), "-Right");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 2, 1), "+Right");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "-Right");
+}
+
+TEST_F(WebInputTest, LinuxSideButtonsReachInput) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 3, 0), "+X1");
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 0), "");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointermove", 4, 1), "");
+	EXPECT_EQ(MouseEventsOf("mousedown", 4, 1), "+X2");
+	EXPECT_EQ(MouseEventsOf("pointermove", 4, 1), "-X2");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "-Left");
+	EXPECT_EQ(MouseEventsOf("pointerup", 3, 0), "-X1");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 3, 0), "+X1");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 3, 0), "-X1+X1");
+	EXPECT_EQ(MouseEventsOf("pointercancel", -1, 0), "-X1");
+}
+
+TEST_F(WebInputTest, TapPressesNoMouseButton) {
+	EXPECT_EQ(MouseEventsOf("mousedown", 0, 1), "");
+	EXPECT_EQ(MouseEventsOf("mousedown", 2, 2), "");
+}
+
+TEST_F(WebInputTest, PenReleasesNoMouseButton) {
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	ShalltearTestsDispatchPointer("pointermove", "pen", 7, 10, 20, 0.0f);
+	WindowSystem::PumpEvents();
+	EXPECT_TRUE(Input::IsMouseButtonDown(MouseButton::Left));
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "-Left");
+}
+
+TEST_F(WebInputTest, HiddenPageReleasesInput) {
+	TestPlatform::PostKey(_window, Key::W, true);
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	ASSERT_TRUE(Input::IsKeyDown(Key::W));
+
+	const u32 visibility = static_cast<u32>(Web::RecordKind::Visibility);
+	ShalltearTestsPostRecord(visibility, 0, 0);
+	WindowSystem::PumpEvents();
+	EXPECT_FALSE(Input::IsKeyDown(Key::W));
+	EXPECT_FALSE(Input::IsMouseButtonDown(MouseButton::Left));
+	ShalltearTestsPostRecord(visibility, 1, 0);
+	WindowSystem::PumpEvents();
+	EXPECT_EQ(MouseEventsOf("pointermove", -1, 1), "");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "");
+	EXPECT_EQ(MouseEventsOf("pointerdown", 0, 1), "+Left");
+	EXPECT_EQ(MouseEventsOf("pointerup", 0, 0), "-Left");
 }
 
 TEST_F(WebInputTest, PenIsATouch) {

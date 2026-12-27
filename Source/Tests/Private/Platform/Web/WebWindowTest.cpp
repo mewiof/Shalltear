@@ -39,6 +39,8 @@ void ShalltearTestsRemoveStandIns();
 void ShalltearTestsSetClipboard(const char* text);
 void ShalltearTestsPressKey();
 void ShalltearTestsClick();
+void ShalltearTestsDispatchMouse(const char* type, i32 button, i32 buttons, i32 outside);
+i32 ShalltearTestsPointerCaptures();
 void ShalltearTestsPaste(const char* text);
 void ShalltearTestsReleaseLock();
 void ShalltearTestsCloseDialog();
@@ -522,6 +524,26 @@ TEST_F(WebWindowTest, LockLostRestoresTheCursorMode) {
 	PumpUntil([] { return false; });
 	EXPECT_EQ(StandInCalls(), "requestPointerLock,requestPointerLock,exitPointerLock");
 	EXPECT_TRUE(_window->IsFocused());
+}
+
+TEST_F(WebWindowTest, UnlockCapturesAPressedMouseAgain) {
+	ASSERT_TRUE(_window.IsValid());
+	ShalltearTestsInstallStandIns(0, 0);
+	_window->SetCursorMode(CursorMode::Locked);
+	ASSERT_TRUE(PumpUntil([] { return StandInCalls() == "requestPointerLock"; })) << StandInCalls();
+	ShalltearTestsDispatchMouse("pointerdown", 0, 1, 0);
+	const i32 pressed = ShalltearTestsPointerCaptures();
+	EXPECT_EQ(pressed, 1);
+	_window->SetCursorMode(CursorMode::Normal);
+	ASSERT_TRUE(PumpUntil([] { return StandInCalls() == "requestPointerLock,exitPointerLock"; })) << StandInCalls();
+	EXPECT_EQ(ShalltearTestsPointerCaptures(), pressed + 1);
+	ShalltearTestsDispatchMouse("pointerup", 0, 0, 0);
+
+	_window->SetCursorMode(CursorMode::Locked);
+	ASSERT_TRUE(PumpUntil([] { return StandInCalls() == "requestPointerLock,exitPointerLock,requestPointerLock"; })) << StandInCalls();
+	_window->SetCursorMode(CursorMode::Normal);
+	ASSERT_TRUE(PumpUntil([] { return StandInCalls() == "requestPointerLock,exitPointerLock,requestPointerLock,exitPointerLock"; })) << StandInCalls();
+	EXPECT_EQ(ShalltearTestsPointerCaptures(), pressed + 1);
 }
 
 TEST_F(WebWindowTest, PasteWithinTwoSecondsAnswersTheClipboard) {

@@ -167,6 +167,12 @@ namespace Shalltear {
 			SLT_LOG_INFO("Platform", "display refresh rate {} Hz (measured by the page)", record.values[0]);
 		}
 
+		void ReleaseInput() {
+			if (_window) {
+				InputInternal::ReleaseHeldInput(_window->self, InputInternal::GetState().mouseScreenPos);
+			}
+		}
+
 		void SetFocus(bool focused) {
 			if (!_window || _window->focused == focused) {
 				return;
@@ -179,7 +185,7 @@ namespace Shalltear {
 				if (state.focused == _window->self) {
 					state.focused = nullptr;
 				}
-				InputInternal::ReleaseHeldInput(_window->self, InputInternal::GetState().mouseScreenPos);
+				ReleaseInput();
 			}
 			WindowEvents::Focus.Publish(EventBus::GetGlobal(), WindowFocusEvent{_window->self, focused});
 		}
@@ -199,6 +205,8 @@ namespace Shalltear {
 				ApplicationEvents::Resumed.Publish(bus, ApplicationResumedEvent{});
 			} else {
 				SLT_LOG_INFO("Application", "{}", transition ? "page hidden by a navigation" : "page hidden");
+				// no damn blur event before back/forward cache
+				ReleaseInput();
 				ApplicationEvents::Suspending.Publish(bus, ApplicationSuspendingEvent{});
 			}
 			PublishState(before);
@@ -390,11 +398,15 @@ namespace Shalltear {
 			if (!ButtonOf(record.values[4], event.button)) {
 				return;
 			}
+			const bool down = action == Web::PointerAction::Down;
+			if (!down && !InputInternal::GetState().mouseDown[static_cast<size_t>(event.button)]) {
+				return;
+			}
 			const bool locked = InputInternal::GetState().rawDeltaActive;
 			if (!locked) {
 				EnterMouse(Vec2I{record.values[0], record.values[1]});
 			}
-			event.type = action == Web::PointerAction::Down ? InputEventType::MouseDown : InputEventType::MouseUp;
+			event.type = down ? InputEventType::MouseDown : InputEventType::MouseUp;
 			event.window = _window->self;
 			event.mods = InputInternal::CurrentMods();
 			event.mousePosPx = locked ? InputInternal::GetState().mouseScreenPos : Vec2I{record.values[0], record.values[1]};
@@ -477,7 +489,7 @@ namespace Shalltear {
 				_pageFocused = record.values[0] != 0;
 				SLT_LOG_INFO("Application", "page focus {}", _pageFocused ? "gained" : "lost");
 				if (!_pageFocused && _window && !_window->focused) {
-					InputInternal::ReleaseHeldInput(_window->self, InputInternal::GetState().mouseScreenPos);
+					ReleaseInput();
 				}
 				break;
 			case Web::RecordKind::Leave:

@@ -185,7 +185,7 @@ addToLibrary({
 	ShalltearTestsInstallStandIns__proxy: "sync",
 	ShalltearTestsInstallStandIns__deps: ["$shalltearTestsStandIn"],
 	ShalltearTestsInstallStandIns: (refusals, missing) => {
-		const state = { calls: [], refusals, fullscreen: null, lock: null, clipboard: "", saved: [] };
+		const state = { calls: [], refusals, fullscreen: null, lock: null, captures: 0, clipboard: "", saved: [] };
 		const replace = (target, name, descriptor) => {
 			state.saved.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
 			Object.defineProperty(target, name, { configurable: true, writable: true, ...descriptor });
@@ -232,6 +232,11 @@ addToLibrary({
 				state.calls.push("exitPointerLock");
 				state.lock = null;
 				document.dispatchEvent(new Event("pointerlockchange"));
+			},
+		});
+		replace(Element.prototype, "setPointerCapture", {
+			value: () => {
+				state.captures++;
 			},
 		});
 		Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => state.fullscreen });
@@ -353,6 +358,22 @@ addToLibrary({
 			pressure, button: 0, bubbles: true,
 		}));
 	},
+
+	ShalltearTestsDispatchMouse__proxy: "sync",
+	ShalltearTestsDispatchMouse__deps: ["$UTF8ToString"],
+	ShalltearTestsDispatchMouse: (type, button, buttons, outside) => {
+		const canvas = document.querySelector("#canvas");
+		const rect = canvas.getBoundingClientRect();
+		const name = UTF8ToString(type);
+		const Kind = name.startsWith("mouse") ? MouseEvent : PointerEvent;
+		(outside ? document.body : canvas).dispatchEvent(new Kind(name, {
+			pointerType: "mouse", pointerId: 1, clientX: rect.left + 10, clientY: rect.top + 10, button, buttons, bubbles: true,
+		}));
+	},
+
+	ShalltearTestsPointerCaptures__proxy: "sync",
+	ShalltearTestsPointerCaptures__deps: ["$shalltearTestsStandIn"],
+	ShalltearTestsPointerCaptures: () => shalltearTestsStandIn?.captures ?? 0,
 
 	ShalltearTestsReadDialog__proxy: "sync",
 	ShalltearTestsReadDialog__deps: ["$stringToUTF8"],

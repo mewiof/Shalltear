@@ -29,8 +29,10 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 
 using namespace Shalltear;
 
@@ -169,20 +171,20 @@ namespace {
 			return volume;
 		}
 
-		bool AddBrightQuad(f32 intensity, const Vec3& position = Vec3(), const char* name = "Bright", f32 scale = 0.6f) {
+		MaterialAsset* AddQuad(const Color& color, const Vec3& position, const char* name, f32 scale) {
 			Asset* unlitShader = AssetDatabase::LoadAsset(Path("engine://Shaders/Unlit.hlsl"));
 			Asset* quadMesh = AssetDatabase::LoadAsset(Path(GetPrimitiveMeshPath(PrimitiveShape::Quad)));
 			if (!unlitShader || !quadMesh) {
-				return false;
+				return nullptr;
 			}
 			const str fileName = str(name) + ".mat";
 			FileSystem::WriteTextFile(Path((_root / fileName.c_str()).generic_string()),
 									  str("{\n\t\"shader\": \"") + unlitShader->assetId.ToString() + "\"\n}\n");
 			auto* material = static_cast<MaterialAsset*>(AssetDatabase::LoadAsset(Path(str("project://") + fileName)));
 			if (!material) {
-				return false;
+				return nullptr;
 			}
-			material->SetColor("baseColor", Color(intensity, intensity, intensity, 1.0f));
+			material->SetColor("baseColor", color);
 			Handle<SceneObject> object = SceneSystem::CreateObject(name, _scene);
 			object->SetLocalPosition(position);
 			object->SetLocalScale(Vec3(scale, scale, scale));
@@ -190,7 +192,57 @@ namespace {
 			renderer->SetMesh(Handle<MeshAsset>(static_cast<MeshAsset*>(quadMesh)));
 			renderer->SetMaterial(0, Handle<MaterialAsset>(material));
 			SceneSystem::EndFrame();
-			return true;
+			return material;
+		}
+
+		bool AddBrightQuad(f32 intensity, const Vec3& position = Vec3(), const char* name = "Bright", f32 scale = 0.6f) {
+			return AddQuad(Color(intensity, intensity, intensity), position, name, scale) != nullptr;
+		}
+
+		void ExpectBrokenPixelsBloomAsBlack() {
+			const Color black(0.0f, 0.0f, 0.0f);
+			ASSERT_TRUE(AddBrightQuad(12.0f));
+			MaterialAsset* glint = AddQuad(black, Vec3(0.8f, 0.0f, 0.0f), "Glint", 0.12f);
+			ASSERT_NE(glint, nullptr);
+			PostProcessProfile* profile = MakeProfile("Broken.slpp");
+			ASSERT_NE(profile, nullptr);
+			profile->bloom = true;
+			profile->bloomIntensity = 1.0f;
+			profile->bloomThreshold = 0.9f;
+			AddVolume(profile);
+			PostProcessPass row;
+			const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+			Vec2I size{};
+
+			const f32 undefined = std::numeric_limits<f32>::quiet_NaN();
+			struct BrokenCase {
+				const char* name;
+				RHI::BlendMode blend;
+				Color clear;
+				Color broken;
+				Color expected;
+			};
+			const BrokenCase cases[] = {
+				{"negative", RHI::BlendMode::Opaque, black, Color(-20.0f, -9.0f, 5.0f), Color(0.0f, 0.0f, 5.0f)},
+				{"NaN", RHI::BlendMode::Multiply, Color(0.1f, 0.1f, 0.1f), Color(undefined, undefined, undefined), black},
+			};
+			for (const BloomFilter filter : {BloomFilter::Tent, BloomFilter::Gaussian}) {
+				profile->bloomFilter = filter;
+				for (const BrokenCase& brokenCase : cases) {
+					SCOPED_TRACE(::testing::Message() << brokenCase.name << ' ' << static_cast<i32>(filter));
+					Vector<u8> plain{GetMemoryResource(MemTag::Graphics)};
+					Vector<u8> expected{GetMemoryResource(MemTag::Graphics)};
+					Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+					glint->blend = brokenCase.blend;
+					glint->SetColor("baseColor", brokenCase.expected);
+					ASSERT_TRUE(Render({}, plain, size, brokenCase.clear));
+					ASSERT_TRUE(Render(rows, expected, size, brokenCase.clear));
+					glint->SetColor("baseColor", brokenCase.broken);
+					ASSERT_TRUE(Render(rows, pixels, size, brokenCase.clear));
+					EXPECT_GT(ChangedTexels(plain, expected), 1000u);
+					EXPECT_LE(ChangedTexels(expected, pixels), 64u);
+				}
+			}
 		}
 
 		f32 BloomShare(f32 scale) {
@@ -250,6 +302,14 @@ namespace {
 
 		static const u8* Texel(const Vector<u8>& pixels, Vec2I size, i32 x, i32 y) {
 			return pixels.data() + (static_cast<size_t>(y) * size.x + x) * 4;
+		}
+
+		static u32 ChangedTexels(const Vector<u8>& before, const Vector<u8>& after) {
+			u32 changed = 0;
+			for (size_t index = 0; index < before.size(); index += 4) {
+				changed += std::memcmp(&before[index], &after[index], 4) != 0 ? 1u : 0u;
+			}
+			return changed;
 		}
 
 		static bool IsColor(const u8* texel, const Vec3& bytes) {
@@ -1079,6 +1139,16 @@ TEST_F(PostProcessRenderFixture, BloomSpreadsFromSkinnedMesh) {
 	EXPECT_GE(Texel(pixels, size, size.x / 2, edgeY)[0], Texel(reference, referenceSize, size.x / 2, edgeY)[0]);
 }
 
+TEST_F(PostProcessRenderFixture, BrokenPixelsBloomAsBlack) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	ExpectBrokenPixelsBloomAsBlack();
+}
+
 TEST_F(PostProcessRenderFixture, ZeroBloomLeavesFrame) {
 	if (!Ready()) {
 		GTEST_SKIP() << "no device";
@@ -1355,6 +1425,16 @@ TEST_F(GammaPostProcessFixture, GammaFlatFrameGainsThresholdedLight) {
 		}
 		EXPECT_LE(worst, 1) << static_cast<i32>(filter) << ' ' << static_cast<i32>(expected[0]) << " -> " << static_cast<i32>(pixels[0]);
 	}
+}
+
+TEST_F(GammaPostProcessFixture, GammaBrokenPixelsBloomAsBlack) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	ExpectBrokenPixelsBloomAsBlack();
 }
 
 TEST_F(GammaPostProcessFixture, GammaVignetteAndGradeUseLinearLight) {

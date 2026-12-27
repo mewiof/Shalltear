@@ -190,7 +190,7 @@ float3 ShalltearBloomThreshold(float3 color) {
 	float threshold = gPost.bloomParams.x;
 	float knee = gPost.bloomParams.y;
 	// knee should not amplify a firefly
-	color = min(color, gPost.bloomParams.w);
+	color = min(max(color, 0.0), gPost.bloomParams.w); // damn DXC writes clamp as FClamp (undefined for NaN)
 	float brightness = max(color.r, max(color.g, color.b));
 	float soft = brightness - threshold + knee;
 	soft = clamp(soft, 0.0, 2.0 * knee);

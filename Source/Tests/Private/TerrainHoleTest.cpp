@@ -5,8 +5,36 @@
 #include "TerrainRenderFixture.h"
 #include "TestPlatform.h"
 
+#include "Encode/Encode.h"
+#include "Pages/CookedPages.h"
+
 using namespace Shalltear;
 using namespace TerrainTest;
+
+namespace {
+
+	class PackedSource final : public FunctionSource {
+	public:
+		PackedSource(TextureFamily family, const LayerWeights& weights, u32 layers)
+			: FunctionSource(ModelGrid(1), 1, Shape::Level, NodeForm::Model), _formats(TerrainImpl::PageFormatsFor(family)) {
+			SetLayers(weights, layers);
+		}
+
+		TerrainImpl::PageFormats GetTextureFormats() const override { return _formats; }
+
+		bool Read(TerrainImpl::PageKey key, TerrainImpl::PageData& out) override {
+			TerrainImpl::PageData page;
+			Vector<u8> bytes{GetMemoryResource(MemTag::Scene)};
+			u32 headSize = 0;
+			str error;
+			return FunctionSource::Read(key, page) && TerrainTools::EncodePage(page, _formats, bytes, headSize, error) &&
+				   TerrainImpl::ParseCookedPage(bytes, key, _formats, false, out);
+		}
+	private:
+		TerrainImpl::PageFormats _formats;
+	};
+
+} // anonymous namespace
 
 class TerrainHoleTest : public TerrainRenderFixture {
 protected:
@@ -17,6 +45,13 @@ protected:
 		}
 		return RenderSystem::ReadbackViewTarget(target, pixels, size);
 	}
+
+	static TerrainImpl::IPageSource* MakePacked(const TerrainAsset&, void* user) {
+		auto* self = static_cast<TerrainHoleTest*>(user);
+		return New<PackedSource>(MemTag::Scene, self->_family, self->_weights, self->_weightCount);
+	}
+
+	TextureFamily _family = TextureFamily::Desktop;
 };
 
 TEST_F(TerrainHoleTest, HoleFreeTerrainSkipsTheTest) {
@@ -171,6 +206,50 @@ TEST_F(TerrainHoleTest, OutlineIsTheHalfLine) {
 	EXPECT_NEAR(static_cast<i32>(edge.r), static_cast<i32>(inside.r), 4);
 	EXPECT_NEAR(static_cast<i32>(edge.g), static_cast<i32>(inside.g), 4);
 	EXPECT_NEAR(static_cast<i32>(edge.b), static_cast<i32>(inside.b), 4);
+}
+
+TEST_F(TerrainHoleTest, PackedLayersShowNoHoles) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no Vulkan device or engine shaders didn't import";
+	}
+	const RHI::Device* device = RenderSystem::GetDevice();
+	if (!device->SupportsFormat(RHI::Format::BC7Unorm, RHI::TextureUsage::Sampled)) {
+		_family = TextureFamily::Mobile;
+	}
+	if (!device->SupportsFormat(TerrainImpl::PageFormatsFor(_family).weights, RHI::TextureUsage::Sampled)) {
+		GTEST_SKIP() << "this device samples no BC7 or ASTC";
+	}
+	for (u32 layer = 0; layer < 5; ++layer) {
+		AddLayer(Color32(static_cast<u8>(120 + 15 * layer), 200, static_cast<u8>(230 - 15 * layer)));
+	}
+	_weightCount = 5;
+	_weights = [patches = Patches(5, 3)](f64 x, f64 z, std::span<f64> weights) {
+		const f64 covered = patches(x, z, weights);
+		return x > 245.0 && z > 245.0 ? 0.0 : covered;
+	};
+	TerrainImpl::UnregisterSourceFactoriesOwnedBy(this);
+	TerrainImpl::RegisterSourceFactory(&MakePacked, this, this);
+	Handle<Scene> scene = SceneSystem::CreateScene("Ground");
+	AddSun(scene, Vec3(50.0f, 30.0f, 0.0f), false);
+	MakeTerrain(scene, Shape::Level, 1);
+	const Vec3 eye(0.0f, 30.0f, 0.0f);
+	ASSERT_TRUE(Settle(eye));
+	const ViewDesc desc = LookingDown(eye, 480.0f);
+	for (const i32 side : {480, 240, 120}) {
+		const ViewTargetId target = RenderSystem::CreateViewTarget({side, side});
+		ASSERT_NE(target, INVALID_VIEW_TARGET);
+		ASSERT_TRUE(SettleLayers(target, desc));
+		Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		ASSERT_TRUE(Draw(target, desc, pixels, size));
+		EXPECT_FALSE(Runtime()->GetPools()->DrawsWithoutHoles());
+		u32 seenThrough = 0;
+		for (size_t at = 0; at < pixels.size(); at += 4) {
+			seenThrough += pixels[at + 1] < 8 ? 1 : 0;
+		}
+		EXPECT_EQ(seenThrough, 0u) << side;
+		RenderSystem::DestroyViewTarget(target);
+	}
 }
 
 #endif

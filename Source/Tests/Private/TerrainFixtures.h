@@ -374,6 +374,19 @@ namespace TerrainTest {
 
 	using LayerWeights = std::function<f64(f64 x, f64 z, std::span<f64> weights)>;
 
+	inline LayerWeights Patches(u32 layers, i32 cells, bool holes = false) {
+		return [layers, cells, holes](f64 x, f64 z, std::span<f64> weights) {
+			const i32 patchX = static_cast<i32>(std::floor(x / cells));
+			const i32 patchZ = static_cast<i32>(std::floor(z / cells));
+			u32 hash = static_cast<u32>(patchX) * 0x9E3779B1u ^ static_cast<u32>(patchZ) * 0x85EBCA77u;
+			hash = (hash ^ (hash >> 15)) * 0x2C1B3C6Du;
+			hash = (hash ^ (hash >> 12)) * 0x297A2D39u;
+			hash ^= hash >> 15;
+			weights[hash % layers] = 1.0;
+			return holes && (hash >> 16) % 16 == 0 ? 0.0 : 1.0;
+		};
+	}
+
 	inline void FillModelWeights(const TerrainImpl::TerrainGrid& grid, TerrainImpl::PageKey key, const LayerWeights& layers, u32 layerCount,
 								 TerrainImpl::PageData& out) {
 		using namespace TerrainImpl;

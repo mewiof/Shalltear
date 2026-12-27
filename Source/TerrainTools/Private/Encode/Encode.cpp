@@ -1,11 +1,11 @@
 #include "Encode/Encode.h"
 
-#include "Shalltear/Core/Graphics/TextureCodecs.h"
 #include "Shalltear/Core/Log.h"
 
 #include "Derive/PageDetails.h"
 #include "Derive/PageTextures.h"
 #include "Details/DetailPlanes.h"
+#include "Encode/EncodeTextures.h"
 #include "FarCache/FarCache.h"
 #include "Sources/EditorSource.h"
 #include "Sources/TileReader.h"
@@ -304,36 +304,6 @@ namespace Shalltear::TerrainTools {
 			}
 		}
 
-		bool EncodeTexture(const Vector<u8>& chain, RHI::Format format, Vector<u8>& out, str& outError) {
-			if (chain.size() != PAGE_TEXTURE_BYTES) {
-				outError = "a page has no texture chain to encode";
-				return false;
-			}
-			if (format == RHI::Format::RGBA8Unorm) {
-				out.insert(out.end(), chain.begin(), chain.end());
-				return true;
-			}
-			const TextureCodec* codec = TextureCodecs::Find(format);
-			if (!codec || !codec->encode) {
-				outError = std::format("no encoder for texture format {} is registered", static_cast<u32>(format));
-				return false;
-			}
-			TextureEncodeInput input;
-			input.texels = chain;
-			input.texelFormat = RHI::Format::RGBA8Unorm;
-			input.size = Vec2I(static_cast<i32>(PAGE_TEXELS), static_cast<i32>(PAGE_TEXELS));
-			input.mipLevels = PAGE_MIPS;
-			input.suppliedLevels = PAGE_MIPS;
-			input.meaning = TexelMeaning::Linear;
-			Vector<u8> encoded{GetMemoryResource(MemTag::Editor)};
-			if (!codec->encode(format, input, encoded) || encoded.size() != PageTextureBytes(format)) {
-				outError = std::format("couldn't encode a page's mips as texture format {}", static_cast<u32>(format));
-				return false;
-			}
-			out.insert(out.end(), encoded.begin(), encoded.end());
-			return true;
-		}
-
 	} // anonymous namespace
 
 	bool EncodePage(const PageData& page, const PageFormats& formats, Vector<u8>& out, u32& outHeadSize, str& outError) {
@@ -375,8 +345,7 @@ namespace Shalltear::TerrainTools {
 		if (!runs.empty()) {
 			std::memcpy(nodes + COOKED_NODES_BYTES + COOKED_HEIGHTS_BYTES, runs.data(), runs.size());
 		}
-		if (!EncodeTexture(page.normals, formats.normals, out, outError) || !EncodeTexture(page.weights, formats.weights, out, outError) ||
-			(wide && !EncodeTexture(page.wide, formats.weights, out, outError))) {
+		if (!EncodeTextures(page, formats, out, outError)) {
 			out.resize(start);
 			return false;
 		}

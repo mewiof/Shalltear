@@ -149,6 +149,37 @@ TEST_F(TonemapFixture, SelectedCurveIsWhatFrameApplied) {
 	TearDownStage(stage);
 }
 
+TEST_F(TonemapFixture, NegativeLightDrawsBlack) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	ASSERT_TRUE(BuildProfiles());
+	Asset* unlitShader = AssetDatabase::LoadAsset(Path("engine://Shaders/Unlit.hlsl"));
+	ASSERT_NE(unlitShader, nullptr);
+	MaterialAsset* material = LoadMaterial("Hdr.mat", unlitShader->assetId, HDR_MATERIAL_ROW);
+	ASSERT_NE(material, nullptr);
+
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(material, stage));
+
+	for (u32 index = 0; index < static_cast<u32>(std::size(CURVES)); ++index) {
+		SCOPED_TRACE(CURVE_NAMES[index]);
+		const auto drawn = [&](const Color& color) {
+			material->SetColor("baseColor", color);
+			return RenderAtLevel(stage, static_cast<i32>(index));
+		};
+		const Vec3 lit = drawn(Color(0.0f, 0.5f, 1.5f));
+		EXPECT_GT(lit.z, 100.0f);
+		EXPECT_EQ(drawn(Color(-0.3f, 0.5f, 1.5f)), lit);
+		EXPECT_EQ(drawn(Color(-0.5f, -0.5f, -0.5f)), Vec3(0.0f, 0.0f, 0.0f));
+	}
+
+	TearDownStage(stage);
+}
+
 TEST_F(TonemapFixture, ValueViewSkipsCurve) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no Vulkan device available";

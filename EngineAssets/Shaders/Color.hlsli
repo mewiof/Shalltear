@@ -94,7 +94,7 @@ float3 ShalltearTonemapAgx(float3 color) {
 	const float minEv = -12.47393;
 	const float maxEv = 4.026069;
 
-	color = mul(SHALLTEAR_AGX_INSET, max(color, 0.0));
+	color = mul(SHALLTEAR_AGX_INSET, color);
 	color = clamp(log2(max(color, 1e-10)), minEv, maxEv);
 	color = (color - minEv) / (maxEv - minEv);
 
@@ -107,6 +107,7 @@ float3 ShalltearTonemapAgx(float3 color) {
 }
 
 float3 ShalltearTonemap(uint curve, float3 color) {
+	color = max(color, 0.0);
 	if (curve == SHALLTEAR_TONEMAP_NEUTRAL) {
 		return ShalltearTonemapNeutral(color);
 	}

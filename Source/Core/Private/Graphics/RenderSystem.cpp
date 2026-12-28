@@ -838,6 +838,8 @@ namespace Shalltear {
 				u32 firstTarget = 0;
 				u16 stepCount = 0;
 				u16 targetCount = 0;
+				PassRequests requests = PassRequests::None;
+				bool skipped = false;
 				RHI::TextureHandle volume;
 			};
 			struct RowTarget {
@@ -7710,6 +7712,11 @@ namespace Shalltear {
 				}
 				PassPlan plan(extent, cameraPosition);
 				row->DeclarePlan(plan);
+				slot.skipped = plan.IsSkipped();
+				if (slot.skipped) {
+					continue;
+				}
+				slot.requests = row->GetRequests();
 				if (plan.HasVolume()) {
 					slot.volume = ResolveRowVolume(state, state.viewPassRows[index], plan.GetVolume());
 				}
@@ -7772,7 +7779,7 @@ namespace Shalltear {
 				return;
 			}
 			const RenderState::RowPlan& plan = state.rowPlans[flatRow];
-			const PassRequests requests = row->GetRequests();
+			const PassRequests requests = plan.requests;
 			const u32 stepCount = plan.stepCount > 0 ? plan.stepCount : 1;
 			for (u32 step = 0; step < stepCount; ++step) {
 				const PassStep declared = ResolveRowStep(state, flatRow, step);
@@ -7807,14 +7814,13 @@ namespace Shalltear {
 			work.step = 0;
 		}
 
-		void BindRowStep(GraphicsInternal::PassContextInit& init, const RenderState& state,
-						 const RenderPass& row, const GraphPass& pass, u32 flatRow) {
+		void BindRowStep(GraphicsInternal::PassContextInit& init, const RenderState& state, const GraphPass& pass, u32 flatRow) {
 			const RenderState::RowPlan& plan = state.rowPlans[flatRow];
 			const PassStep step = ResolveRowStep(state, flatRow, pass.work.step);
 			const bool writesSceneTarget = step.target == PASS_SCENE_TARGET;
 			init.step = pass.work.step;
 			init.stepCount = plan.stepCount > 0 ? plan.stepCount : 1;
-			init.requests = row.GetRequests();
+			init.requests = plan.requests;
 			const RowTextureSlots slots = ResolveRowTextureSlots(init.requests, writesSceneTarget, step);
 			init.color = pass.textures[0];
 			init.depth = writesSceneTarget ? pass.textures[1] : RHI::TextureHandle{};
@@ -7954,7 +7960,7 @@ namespace Shalltear {
 			if (targetIt != state.viewTargets.end()) {
 				init.extent = state.ViewRenderSize(pending, targetIt->second.size);
 			}
-			BindRowStep(init, state, *row, pass, flatRow);
+			BindRowStep(init, state, pass, flatRow);
 			PassContext context(init);
 			row->Record(context);
 		}
@@ -7987,7 +7993,7 @@ namespace Shalltear {
 			init.cameraPosition = cameraOwner->GetWorldPosition();
 			init.extent = renderSize;
 			init.scopeIndex = cameraWork.scopeIndex;
-			BindRowStep(init, state, *row, pass, flatRow);
+			BindRowStep(init, state, pass, flatRow);
 			const ViewRecordScope viewScope(cameraWork);
 			PassContext context(init);
 			row->Record(context);
@@ -9862,6 +9868,8 @@ namespace Shalltear {
 
 			const u32 firstRow = pending.firstRow;
 			const u32 lastRow = pending.firstRow + pending.rowCount;
+			const RowProductions productions =
+				BuildRowPlans(state, graph, firstRow, lastRow, viewRenderSize, pending.cameraPosition);
 
 			u32 prepassKey = ROW_KEY_AFTER_LAST;
 			PassRequests viewRequests = PassRequests::None;
@@ -9870,7 +9878,7 @@ namespace Shalltear {
 				if (!row) {
 					continue;
 				}
-				const PassRequests requests = row->GetRequests();
+				const PassRequests requests = state.rowPlans[index].requests;
 				viewRequests |= requests;
 				const u32 key = RowSortKey(row->point, row->position);
 				if (HasAnyFlag(requests, PassRequests::SceneDepth | PassRequests::SceneNormals)) {
@@ -9933,9 +9941,6 @@ namespace Shalltear {
 			state.pendingViews[viewIndex].firstCaster = casters.first;
 			state.pendingViews[viewIndex].casterCount = casters.count;
 
-			const RowProductions productions =
-				BuildRowPlans(state, graph, firstRow, lastRow, viewRenderSize, pending.cameraPosition);
-
 			const GraphResourceId opaqueColor = DeclareOpaqueColor(graph, hdrDesc, sceneReads);
 
 			const bool wantsPrepass = prepassKey < ROW_KEY_AFTER_LAST;
@@ -9985,12 +9990,13 @@ namespace Shalltear {
 					}
 					for (u32 index = firstRow; index < lastRow; ++index) {
 						const RenderPass* row = state.viewPassRows[index].Get();
-						if (!row || RowSortKey(row->point, row->position) != key) {
+						const RenderState::RowPlan& plan = state.rowPlans[index];
+						if (!row || plan.skipped || RowSortKey(row->point, row->position) != key) {
 							continue;
 						}
 						viewWork.subIndex = index - firstRow;
 						const GraphResourceId sceneColor =
-							HasFlag(row->GetRequests(), PassRequests::SceneColor)
+							HasFlag(plan.requests, PassRequests::SceneColor)
 								? DeclareSceneColorCopy(graph, "Render.View.ColorCopy", viewCopySite, viewWork, sceneTarget, hdrDesc)
 								: GraphicsInternal::INVALID_GRAPH_RESOURCE;
 						DeclareRowPasses(state, graph, "Render.View.Row", viewRowSite, &PassRecordViewRow,
@@ -10214,6 +10220,12 @@ namespace Shalltear {
 				const bool clearsTarget = cameraRows.composited || !chainWritten;
 				work.flag = clearsTarget;
 
+				RowProductions productions;
+				{
+					const SceneObject* planOwner = cameraRows.camera ? cameraRows.camera->GetOwner().Get() : nullptr;
+					productions = BuildRowPlans(state, graph, cameraRows.firstRow, cameraRows.firstRow + cameraRows.rowCount,
+												extent, planOwner ? planOwner->GetWorldPosition() : Vec3{});
+				}
 				u32 prepassKey = ROW_KEY_AFTER_LAST;
 				PassRequests cameraRequests = PassRequests::None;
 				for (u32 slot = 0; slot < cameraRows.rowCount; ++slot) {
@@ -10221,18 +10233,12 @@ namespace Shalltear {
 					if (!row) {
 						continue;
 					}
-					const PassRequests requests = row->GetRequests();
+					const PassRequests requests = state.rowPlans[cameraRows.firstRow + slot].requests;
 					cameraRequests |= requests;
 					const u32 key = RowSortKey(row->point, row->position);
 					if (HasAnyFlag(requests, PassRequests::SceneDepth | PassRequests::SceneNormals)) {
 						prepassKey = Math::Min(prepassKey, key);
 					}
-				}
-				RowProductions productions;
-				{
-					const SceneObject* planOwner = cameraRows.camera ? cameraRows.camera->GetOwner().Get() : nullptr;
-					productions = BuildRowPlans(state, graph, cameraRows.firstRow, cameraRows.firstRow + cameraRows.rowCount,
-												extent, planOwner ? planOwner->GetWorldPosition() : Vec3{});
 				}
 				ProceduralSlice procedural;
 				PassRequests sceneReads = PassRequests::None;
@@ -10321,12 +10327,13 @@ namespace Shalltear {
 						}
 						for (u32 slot = 0; slot < cameraRows.rowCount; ++slot) {
 							const RenderPass* row = state.viewPassRows[cameraRows.firstRow + slot].Get();
-							if (!row || RowSortKey(row->point, row->position) != key) {
+							const RenderState::RowPlan& plan = state.rowPlans[cameraRows.firstRow + slot];
+							if (!row || plan.skipped || RowSortKey(row->point, row->position) != key) {
 								continue;
 							}
 							work.element = slot;
 							const GraphResourceId sceneColor =
-								HasFlag(row->GetRequests(), PassRequests::SceneColor)
+								HasFlag(plan.requests, PassRequests::SceneColor)
 									? DeclareSceneColorCopy(graph, "Render.Window.ColorCopy", windowCopySite, work, cameraTarget, cameraHDRDesc)
 									: GraphicsInternal::INVALID_GRAPH_RESOURCE;
 							DeclareRowPasses(state, graph, "Render.Window.Row", windowRowSite, &PassRecordWindowRow,

@@ -71,6 +71,21 @@
 			"csharp": { "member": "DeclareVolume", "kind": "method" }
 		},
 		{
+			"id": "Skip",
+			"cpp": "self->Skip()",
+			"returns": "void",
+			"params": [],
+			"csharp": { "member": "Skip", "kind": "method" },
+			"doc": "Leaves the pass and its Requests out of this view (this frame only)."
+		},
+		{
+			"id": "IsSkipped",
+			"cpp": "self->IsSkipped()",
+			"returns": "bool",
+			"params": [],
+			"csharp": { "member": "IsSkipped", "kind": "getter" }
+		},
+		{
 			"id": "GetProduced",
 			"cpp": "self->GetProduced()",
 			"returns": "PassProduces",

@@ -130,6 +130,10 @@ namespace Shalltear {
 
 		bool DeclareVolume(RHI::Format format, Vec3I size, std::span<const u8> contents, u64 revision);
 
+		void Skip() { _skipped = true; }
+
+		bool IsSkipped() const { return _skipped; }
+
 		PassProduces GetProduced() const { return _produced; }
 		u8 GetProducedTarget(PassProduces kind) const;
 
@@ -150,6 +154,7 @@ namespace Shalltear {
 		u8 _producedTargets[8]{PASS_NO_READ, PASS_NO_READ, PASS_NO_READ, PASS_NO_READ,
 							   PASS_NO_READ, PASS_NO_READ, PASS_NO_READ, PASS_NO_READ};
 		bool _hasVolume = false;
+		bool _skipped = false;
 		PassVolume _volume{};
 		PassTarget _targets[MAX_TARGETS]{};
 		PassStep _steps[MAX_STEPS]{};

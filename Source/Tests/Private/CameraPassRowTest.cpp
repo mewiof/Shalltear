@@ -217,6 +217,47 @@ TEST_F(CameraPassRowFixture, FrameLevelPointOnCameraRefused) {
 	AssetDatabase::UnloadAsset(shaderAsset);
 }
 
+TEST_F(CameraPassRowFixture, SkippedRowCostsNothing) {
+	if (!TestPlatform::HasDisplay()) {
+		GTEST_SKIP() << "no display in this process";
+	}
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	WindowDesc windowDesc;
+	windowDesc.title = "CameraPassRowTestSkip";
+	windowDesc.clientSize = {64, 64};
+	windowDesc.flags = WindowFlags::Hidden;
+	Handle<Window> window = WindowSystem::Create(windowDesc);
+	ASSERT_TRUE(window.IsValid());
+
+	Handle<Scene> scene = SceneSystem::CreateScene("CameraRowSkip");
+	Handle<SceneObject> cameraObject = SceneSystem::CreateObject("Camera", scene);
+	cameraObject->SetLocalPosition(Vec3(0.0f, 5.0f, 0.0f));
+	Handle<Camera> camera = cameraObject->AddComponent<Camera>();
+	camera->SetTargetWindow(window);
+	DriveFrames(3);
+	const u32 passesWithoutRow = PassesInFrame();
+	ASSERT_EQ(PassesNamed("Render.Window.Scene"), 1u);
+
+	SkippingProbePass row;
+	camera->SetPass(0, Handle<RenderPass>(&row));
+	DriveFrames(1);
+	EXPECT_EQ(row.recordedAt.size(), 1u);
+	EXPECT_EQ(PassesNamed("Render.Window.Row"), 1u);
+	EXPECT_EQ(PassesNamed("Render.Window.ColorCopy"), 1u);
+	EXPECT_EQ(PassesNamed("Render.Window.Prepass"), 1u);
+
+	row.skipsAbove = 0.0f;
+	DriveFrames(1);
+	EXPECT_EQ(row.recordedAt.size(), 1u);
+	EXPECT_EQ(PassesInFrame(), passesWithoutRow);
+
+	camera->SetPass(0, {});
+	SceneSystem::UnloadScene(scene);
+	SceneSystem::EndFrame();
+}
+
 TEST_F(CameraPassRowFixture, CullingMaskDropsUnnamedLayers) {
 	if (!TestPlatform::HasDisplay()) {
 		GTEST_SKIP() << "no display in this process";

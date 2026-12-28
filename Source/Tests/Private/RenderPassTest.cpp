@@ -178,6 +178,16 @@ namespace {
 			RenderSystem::RenderAll();
 		}
 
+		void SubmitAt(ViewTargetId target, const Vec3& eye, std::span<const Handle<RenderPass>> rows) const {
+			ViewDesc desc;
+			desc.view = Mat4::LookAt(eye, Vec3(0.0f, 0.0f, 0.0f));
+			desc.projection = Ops::BuildProjection(static_cast<f32>(_size.x) / static_cast<f32>(_size.y));
+			desc.cameraPosition = eye;
+			desc.clearColor = Color::Black();
+			desc.passes = rows;
+			RenderSystem::SubmitView(target, desc);
+		}
+
 		str Recorded() const { return str(_recorded.begin(), _recorded.end()); }
 
 		u32 LitBelowHorizon() {
@@ -326,11 +336,68 @@ TEST_F(RenderPassFixture, DestroyedRowSkipped) {
 	EXPECT_EQ(Recorded(), "s");
 }
 
+TEST_F(RenderPassFixture, SkippedRowCostsNothing) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	RenderRows({});
+	RenderRows({});
+	const u32 passesWithoutRow = PassProbes::PassesInFrame();
+	ASSERT_GT(passesWithoutRow, 0u);
+
+	PassProbes::SkippingProbePass row;
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+	RenderRows(rows);
+	EXPECT_EQ(row.recordedAt.size(), 1u);
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.ColorCopy"), 1u);
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Prepass"), 1u);
+
+	row.skipsAbove = 0.0f;
+	RenderRows(rows);
+	EXPECT_EQ(row.recordedAt.size(), 1u);
+	EXPECT_EQ(PassProbes::PassesInFrame(), passesWithoutRow);
+}
+
+TEST_F(RenderPassFixture, RowSkipsPerView) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	const ViewTargetId second = RenderSystem::CreateViewTarget(_size);
+	ASSERT_NE(second, INVALID_VIEW_TARGET);
+	PassProbes::SkippingProbePass row;
+	row.skipsAbove = 10.0f;
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+	const Vec3 low(0.0f, 3.0f, 6.0f);
+	const Vec3 high(0.0f, 30.0f, 60.0f);
+	for (const bool lowFirst : {true, false}) {
+		SCOPED_TRACE(lowFirst ? "low view first" : "high view first");
+		row.recordedAt.clear();
+		SubmitAt(_target, lowFirst ? low : high, rows);
+		SubmitAt(second, lowFirst ? high : low, rows);
+		RenderSystem::RenderAll();
+		ASSERT_EQ(row.recordedAt.size(), 1u);
+		EXPECT_EQ(row.recordedAt[0].y, low.y);
+		EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+		EXPECT_EQ(PassProbes::PassesNamed("Render.View.ColorCopy"), 1u);
+		EXPECT_EQ(PassProbes::PassesNamed("Render.View.Prepass"), 1u);
+		EXPECT_EQ(PassProbes::PassesNamed("Render.View.Scene"), 2u);
+	}
+	RenderSystem::DestroyViewTarget(second);
+}
+
 namespace {
 
 	PassPlan MakePlan() { return PassPlan(Vec2I{256, 256}, Vec3{}); }
 
 } // namespace
+
+TEST(PassPlanTest, SkipMarksPlan) {
+	PassPlan plan = MakePlan();
+	EXPECT_FALSE(plan.IsSkipped());
+	plan.Skip();
+	EXPECT_TRUE(plan.IsSkipped());
+}
 
 TEST(PassPlanTest, ChainKeepsDeclarationOrder) {
 	PassPlan plan = MakePlan();

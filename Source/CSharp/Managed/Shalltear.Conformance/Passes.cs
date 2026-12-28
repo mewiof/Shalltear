@@ -88,6 +88,27 @@ static class PassTests {
 	}
 
 	[ConformanceTest]
+	internal static void ScriptPassSkipsView() {
+		TypeInfo type = RenderPassProxy.Register(
+			"Conformance.SkippingPass",
+			static pass => pass.SetDeclarePlan(static plan => {
+				if (plan.CameraPosition.y > 10.0f) {
+					plan.Skip();
+				}
+			}),
+			null)!;
+		EngineObject? made = TypeRegistry.CreateObjectInstance(type, MemTag.Scripting);
+		RenderPass pass = (RenderPass)made!;
+		using PassPlan low = PassPlan.Create(new Vec2I(64, 64), new Vec3(0.0f, 1.0f, 0.0f));
+		using PassPlan high = PassPlan.Create(new Vec2I(64, 64), new Vec3(0.0f, 20.0f, 0.0f));
+		pass.DeclarePlan(low);
+		pass.DeclarePlan(high);
+		Check.True(!low.IsSkipped, "drawn from below");
+		Check.True(high.IsSkipped, "skipped from above");
+		TypeRegistry.DestroyObjectInstance(made);
+	}
+
+	[ConformanceTest]
 	internal static void PassFieldTakesEnginePass() {
 		RenderPass grade = AssetDatabase.Load<RenderPass>("project://Assets/Grade.slpass")!;
 		Check.True(grade is PostProcessPass, "loaded by the base class");

@@ -15,8 +15,11 @@
 
 #include "Shalltear/Editor/EditorViewportOps.h"
 
+#include "Graphics/RenderGraph.h"
+
 #include <filesystem>
 #include <span>
+#include <string_view>
 
 namespace PassProbes {
 
@@ -64,6 +67,38 @@ namespace PassProbes {
 		void Record(PassContext& context) override {
 			drew = context.DrawProcedural(shader, bytes);
 		}
+	};
+
+	inline u32 PassesNamed(std::string_view name) {
+		const GraphicsInternal::RenderGraph* graph = GraphicsInternal::GetFrameGraph();
+		u32 found = 0;
+		for (u32 index = 0; graph && index < graph->GetPassCount(); ++index) {
+			found += name == graph->GetPass(index).name ? 1u : 0u;
+		}
+		return found;
+	}
+
+	inline u32 PassesInFrame() {
+		const GraphicsInternal::RenderGraph* graph = GraphicsInternal::GetFrameGraph();
+		return graph ? graph->GetPassCount() : 0;
+	}
+
+	class SkippingProbePass : public RenderPass {
+	public:
+		f32 skipsAbove = 1.0e9f;
+		Vector<Vec3> recordedAt{GetMemoryResource(MemTag::Graphics)};
+
+		PassRequests GetRequests() const override {
+			return PassRequests::SceneColor | PassRequests::SceneDepth | PassRequests::SceneNormals;
+		}
+
+		void DeclarePlan(PassPlan& plan) override {
+			if (plan.GetCameraPosition().y > skipsAbove) {
+				plan.Skip();
+			}
+		}
+
+		void Record(PassContext& context) override { recordedAt.push_back(context.GetCameraPosition()); }
 	};
 
 	inline constexpr const char* CHANNEL_ROTATE_SHADER =

@@ -1566,6 +1566,8 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanAddStep;
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanProduce;
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanDeclareVolume;
+	public delegate* unmanaged<ulong*, ulong*, int> passPlanSkip;
+	public delegate* unmanaged<ulong*, ulong*, int> passPlanIsSkipped;
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanGetProduced;
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanGetProducedTarget;
 	public delegate* unmanaged<ulong*, ulong*, int> passPlanHasVolume;
@@ -4622,7 +4624,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xa7d5ede16a429149;
+	internal const ulong LAYOUT_HASH = 0x3ea86cae273b584e;
 
 	internal static SltBindings table;
 

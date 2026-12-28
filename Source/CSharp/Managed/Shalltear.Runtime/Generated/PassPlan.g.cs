@@ -110,6 +110,34 @@ public unsafe partial class PassPlan {
 		}
 	}
 
+	/// <summary>Leaves the pass and its Requests out of this view (this frame only).</summary>
+	public void Skip() {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("PassPlan.Skip");
+		}
+		ulong* slots = stackalloc ulong[1];
+		slots[0] = Pointer;
+		int status = Bindings.table.passPlanSkip(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "PassPlan.Skip");
+		}
+	}
+
+	public bool IsSkipped {
+		get {
+			if (Bridge.OffMainThread) {
+				Bridge.ThrowOffMainThread("PassPlan.IsSkipped");
+			}
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			int status = Bindings.table.passPlanIsSkipped(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "PassPlan.IsSkipped");
+			}
+			return slots[1] != 0;
+		}
+	}
+
 	public PassProduces Produced {
 		get {
 			if (Bridge.OffMainThread) {

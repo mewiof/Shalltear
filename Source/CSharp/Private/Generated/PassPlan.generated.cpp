@@ -82,6 +82,24 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t PassPlanSkip(const uint64_t* arguments, [[maybe_unused]] uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::PassPlan* const self = reinterpret_cast<::Shalltear::PassPlan*>(static_cast<uintptr_t>(arguments[0]));
+				self->Skip();
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t PassPlanIsSkipped(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::PassPlan* const self = reinterpret_cast<::Shalltear::PassPlan*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = (self->IsSkipped()) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t PassPlanGetProduced(const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				::Shalltear::PassPlan* const self = reinterpret_cast<::Shalltear::PassPlan*>(static_cast<uintptr_t>(arguments[0]));
@@ -176,6 +194,8 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.passPlanAddStep = &PassPlanAddStep;
 		table.passPlanProduce = &PassPlanProduce;
 		table.passPlanDeclareVolume = &PassPlanDeclareVolume;
+		table.passPlanSkip = &PassPlanSkip;
+		table.passPlanIsSkipped = &PassPlanIsSkipped;
 		table.passPlanGetProduced = &PassPlanGetProduced;
 		table.passPlanGetProducedTarget = &PassPlanGetProducedTarget;
 		table.passPlanHasVolume = &PassPlanHasVolume;

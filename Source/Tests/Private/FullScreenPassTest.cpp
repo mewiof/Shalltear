@@ -896,7 +896,61 @@ namespace {
 		void Record(PassContext& context) override { context.DrawFullScreen(material); }
 	};
 
+	class LowViewReaderPass : public RenderPass {
+	public:
+		Handle<MaterialAsset> material;
+
+		PassRequests GetRequests() const override { return _reads ? PassRequests::SceneColor : PassRequests::None; }
+
+		void DeclarePlan(PassPlan& plan) override { _reads = plan.GetCameraPosition().y < 10.0f; }
+
+		void Record(PassContext& context) override { context.DrawFullScreen(material); }
+	private:
+		bool _reads = false;
+	};
+
 } // anonymous namespace
+
+TEST_F(FullScreenPassFixture, RequestsFollowEachViewsPlan) {
+	InitializeAt(1);
+	if (!Ready()) {
+		GTEST_SKIP() << "no device or no grid shader";
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	WriteProjectFile("Rotate.hlsl", CHANNEL_ROTATE_SHADER);
+	MaterialAsset* rotate = LoadMaterial("Rotate.mat", "Rotate.hlsl", "\t\"colors\": { \"tint\": [1, 1, 1, 1] }");
+	ASSERT_NE(rotate, nullptr);
+	LowViewReaderPass row;
+	row.point = PassPoint::Post;
+	row.material = Handle<MaterialAsset>(rotate);
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+
+	const ViewTargetId high = RenderSystem::CreateViewTarget(_size);
+	ASSERT_NE(high, INVALID_VIEW_TARGET);
+	const auto submit = [&](ViewTargetId target, const Vec3& eye) {
+		ViewDesc desc;
+		desc.cameraPosition = eye;
+		desc.view = Mat4::LookAt(eye, Vec3(0.0f, 0.0f, 0.0f));
+		desc.projection = Ops::BuildProjection(1.0f);
+		desc.clearColor = Color(1.0f, 0.0f, 0.0f);
+		desc.passes = rows;
+		RenderSystem::SubmitView(target, desc);
+	};
+	submit(_target, Vec3(0.0f, 3.0f, 6.0f));
+	submit(high, Vec3(0.0f, 30.0f, 60.0f));
+	RenderSystem::RenderAll();
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.ColorCopy"), 1u);
+	Vector<u8> lowPixels{GetMemoryResource(MemTag::Graphics)};
+	Vector<u8> highPixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(RenderSystem::ReadbackViewTarget(_target, lowPixels, size));
+	ASSERT_TRUE(RenderSystem::ReadbackViewTarget(high, highPixels, size));
+	EXPECT_EQ(TexelsOtherThan(lowPixels, size, Color32(0, 0, 255, 255)), 0u);
+	EXPECT_EQ(NonBlackTexels(highPixels, size), 0u);
+	RenderSystem::DestroyViewTarget(high);
+}
 
 TEST_F(FullScreenPassFixture, UnaskedColorReadsBlack) {
 	InitializeAt(1);

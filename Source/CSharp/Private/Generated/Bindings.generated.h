@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xa7d5ede16a429149ull
-#define SLT_BINDINGS_INPUT_DIGEST 0x2a24c70ef21f0d54ull
+#define SLT_BRIDGE_LAYOUT_HASH 0x3ea86cae273b584eull
+#define SLT_BINDINGS_INPUT_DIGEST 0xe64e4ed142c482d1ull
 
 typedef struct SltString SltString;
 
@@ -1618,6 +1618,8 @@ typedef struct SltBindings {
 	int32_t (*passPlanAddStep)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*passPlanProduce)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*passPlanDeclareVolume)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*passPlanSkip)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*passPlanIsSkipped)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*passPlanGetProduced)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*passPlanGetProducedTarget)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*passPlanHasVolume)(const uint64_t* arguments, uint64_t* results);

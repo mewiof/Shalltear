@@ -4,6 +4,7 @@
 #include "Graphics/GraphicsSettings.h"
 #include "Graphics/RenderGraph.h"
 
+#include "PassProbes.h"
 #include "ShadingHarness.h"
 #include "TestPlatform.h"
 
@@ -16,6 +17,7 @@
 #include <string_view>
 
 using namespace Shalltear;
+using PassProbes::PassesNamed;
 using ShadingTest::MaterialReadbackFixture;
 
 namespace {
@@ -53,15 +55,6 @@ namespace {
 			count += std::memcmp(a.pixels.data() + at, b.pixels.data() + at, texelBytes) != 0 ? 1u : 0u;
 		}
 		return count;
-	}
-
-	u32 PassesNamed(std::string_view name) {
-		const GraphicsInternal::RenderGraph* graph = GraphicsInternal::GetFrameGraph();
-		u32 found = 0;
-		for (u32 index = 0; graph && index < graph->GetPassCount(); ++index) {
-			found += name == graph->GetPass(index).name ? 1u : 0u;
-		}
-		return found;
 	}
 
 	class ViewCheckItem : public ProceduralRenderer {

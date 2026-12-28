@@ -22,6 +22,8 @@ namespace Shalltear {
 
 		PassRequests GetRequests() const override;
 
+		void DeclarePlan(PassPlan& plan) override;
+
 		void Record(PassContext& context) override;
 
 		bool Cook(CookWriter& descriptor, CookWriter& payload) const override;

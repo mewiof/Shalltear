@@ -30,6 +30,7 @@ namespace Shalltear {
 	private:
 		Handle<ShaderAsset> _shader;
 		bool _shaderResolved = false;
+		u32 _drawnSamples = 0;
 
 		bool _warnedNoShader = false;
 

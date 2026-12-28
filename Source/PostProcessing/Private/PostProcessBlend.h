@@ -52,9 +52,9 @@ namespace Shalltear::PostProcessOps {
 		i32 bloomMaxIterations = 6;
 		i32 bloomSkipIterations = 0;
 
-		bool AnyEnabled() const { return colorGrading || whiteBalance || shadowsMidtonesHighlights || vignette || bloom; }
-
 		bool BloomContributes() const { return bloom && bloomIntensity > 0.0f; }
+
+		bool VignetteContributes() const { return vignette && vignetteIntensity > 0.0f; }
 	};
 
 	struct VolumeSample {

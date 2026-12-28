@@ -60,6 +60,10 @@ namespace Shalltear::PostProcessOps {
 			}
 		}
 
+		bool IsNeutral(const Color& color) {
+			return color.r == 1.0f && color.g == 1.0f && color.b == 1.0f;
+		}
+
 	} // anonymous namespace
 
 	Mat3 WhiteBalanceMatrix(f32 temperature, f32 tint) {
@@ -91,6 +95,17 @@ namespace Shalltear::PostProcessOps {
 		const f32 clamped = Math::Clamp(offset, -1.0f, 1.0f);
 		const f32 lift = clamped < 0.0f ? clamped : clamped * 4.0f;
 		return Vec3(Math::Max(color.r + lift, 0.0f), Math::Max(color.g + lift, 0.0f), Math::Max(color.b + lift, 0.0f));
+	}
+
+	GradeGroups ContributingGroups(const ResolvedPostProcess& resolved) {
+		GradeGroups groups;
+		groups.adjustments = resolved.colorGrading && (resolved.postExposure != 0.0f || resolved.contrast != 0.0f || resolved.hueShift != 0.0f ||
+													   resolved.saturation != 0.0f || !IsNeutral(resolved.colorFilter));
+		groups.whiteBalance = resolved.whiteBalance && (resolved.temperature != 0.0f || resolved.tint != 0.0f);
+		groups.tones = resolved.shadowsMidtonesHighlights &&
+					   (resolved.shadowsOffset != 0.0f || resolved.midtonesOffset != 0.0f || resolved.highlightsOffset != 0.0f ||
+						!IsNeutral(resolved.shadows) || !IsNeutral(resolved.midtones) || !IsNeutral(resolved.highlights));
+		return groups;
 	}
 
 } // namespace Shalltear::PostProcessOps

@@ -628,6 +628,37 @@ TEST_F(LensFlareLifetimeFixture, DepthAskedOnlyForOcclusion) {
 	SceneSystem::EndFrame();
 }
 
+TEST_F(LensFlareLifetimeFixture, RowSkipsWithoutFlares) {
+	LensFlarePass pass;
+	const auto skips = [&pass] {
+		PassPlan plan(Vec2I{256, 256}, Vec3{});
+		pass.DeclarePlan(plan);
+		return plan.IsSkipped();
+	};
+	EXPECT_TRUE(skips());
+
+	Handle<LensFlare> flare = SceneSystem::CreateObject("Flare", _scene)->AddComponent<LensFlare>();
+	EXPECT_TRUE(skips());
+	flare->flare = Handle<LensFlareAsset>(&_asset);
+	EXPECT_FALSE(skips());
+	flare->occlusion = false;
+	EXPECT_FALSE(skips());
+
+	flare->occlusion = true;
+	const f32 intensity = flare->intensity;
+	flare->intensity = 0.0f;
+	EXPECT_TRUE(skips());
+	EXPECT_EQ(pass.GetRequests(), PassRequests::None);
+	flare->intensity = intensity;
+	flare->scale = 0.0f;
+	EXPECT_TRUE(skips());
+	EXPECT_EQ(pass.GetRequests(), PassRequests::None);
+	flare->scale = 1.0f;
+	EXPECT_FALSE(skips());
+	flare->SetEnabled(false);
+	EXPECT_TRUE(skips());
+}
+
 namespace {
 
 	f32 ByteToLinear(u8 value) {

@@ -58,6 +58,7 @@ namespace Shalltear {
 
 	void AmbientOcclusionPass::DeclarePlan(PassPlan& plan) {
 		if (intensity <= 0.0f || radius <= 0.0f || falloffDistance <= 0.0f) {
+			plan.Skip();
 			return;
 		}
 

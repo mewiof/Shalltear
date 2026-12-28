@@ -63,10 +63,6 @@ namespace Shalltear {
 			out[2] = multiplier.z;
 		}
 
-		bool IsNeutral(const Vec3& multiplier) {
-			return multiplier.x == 1.0f && multiplier.y == 1.0f && multiplier.z == 1.0f;
-		}
-
 		void WriteLimits(f32& start, f32& end, f32 authoredStart, f32 authoredEnd) {
 			start = Math::Max(authoredStart, 0.0f);
 			end = Math::Max(authoredEnd, 0.0f);
@@ -77,19 +73,14 @@ namespace Shalltear {
 
 		bool BuildGrade(const PostProcessOps::ResolvedPostProcess& resolved, PostProcessGrade& grade) {
 			grade = PostProcessGrade{};
-			const bool adjustments = resolved.colorGrading;
-			const bool whiteBalance = resolved.whiteBalance && (resolved.temperature != 0.0f || resolved.tint != 0.0f);
-			const Vec3 shadows = PostProcessOps::ToneMultiplier(resolved.shadows, resolved.shadowsOffset);
-			const Vec3 midtones = PostProcessOps::ToneMultiplier(resolved.midtones, resolved.midtonesOffset);
-			const Vec3 highlights = PostProcessOps::ToneMultiplier(resolved.highlights, resolved.highlightsOffset);
-			const bool tones = resolved.shadowsMidtonesHighlights && !(IsNeutral(shadows) && IsNeutral(midtones) && IsNeutral(highlights));
-			if (!adjustments && !whiteBalance && !tones) {
+			const PostProcessOps::GradeGroups groups = PostProcessOps::ContributingGroups(resolved);
+			if (!groups.Any()) {
 				return false;
 			}
 
-			grade.flags[0] = adjustments ? 1u : 0u;
-			grade.flags[1] = whiteBalance ? 1u : 0u;
-			grade.flags[2] = tones ? 1u : 0u;
+			grade.flags[0] = groups.adjustments ? 1u : 0u;
+			grade.flags[1] = groups.whiteBalance ? 1u : 0u;
+			grade.flags[2] = groups.tones ? 1u : 0u;
 
 			grade.colorFilterAndContrast[0] = resolved.colorFilter.r;
 			grade.colorFilterAndContrast[1] = resolved.colorFilter.g;
@@ -99,7 +90,7 @@ namespace Shalltear {
 			grade.hueSaturationExposure[1] = 1.0f + resolved.saturation * 0.01f;
 			grade.hueSaturationExposure[2] = std::exp2(resolved.postExposure);
 
-			if (whiteBalance) {
+			if (groups.whiteBalance) {
 				const Mat3 matrix = PostProcessOps::WhiteBalanceMatrix(resolved.temperature, resolved.tint);
 				for (u32 row = 0; row < 3; ++row) {
 					for (u32 column = 0; column < 3; ++column) {
@@ -108,9 +99,9 @@ namespace Shalltear {
 				}
 			}
 
-			WriteMultiplier(grade.shadows, shadows);
-			WriteMultiplier(grade.midtones, midtones);
-			WriteMultiplier(grade.highlights, highlights);
+			WriteMultiplier(grade.shadows, PostProcessOps::ToneMultiplier(resolved.shadows, resolved.shadowsOffset));
+			WriteMultiplier(grade.midtones, PostProcessOps::ToneMultiplier(resolved.midtones, resolved.midtonesOffset));
+			WriteMultiplier(grade.highlights, PostProcessOps::ToneMultiplier(resolved.highlights, resolved.highlightsOffset));
 			WriteLimits(grade.limits[0], grade.limits[1], resolved.shadowsStart, resolved.shadowsEnd);
 			WriteLimits(grade.limits[2], grade.limits[3], resolved.highlightsStart, resolved.highlightsEnd);
 			return true;
@@ -185,6 +176,13 @@ namespace Shalltear {
 
 	void PostProcessPass::DeclarePlan(PassPlan& plan) {
 		const PostProcessOps::ResolvedPostProcess& resolved = ResolveFor(plan.GetCameraPosition(), true).values;
+		if (!PostProcessOps::ChangesImage(resolved)) {
+			// pipeline should exist before 1st effect
+			if (_drawnSamples == RenderSystem::GetSampleCount()) {
+				plan.Skip();
+			}
+			return;
+		}
 		if (!resolved.BloomContributes()) {
 			return;
 		}
@@ -202,10 +200,7 @@ namespace Shalltear {
 
 	void PostProcessPass::Record(PassContext& context) {
 		const PostProcessOps::ResolvedPostProcess& resolved = ResolveFor(context.GetCameraPosition(), false).values;
-
-		if (!resolved.AnyEnabled()) {
-			return;
-		}
+		_drawnSamples = context.GetSampleCount();
 
 		if (!_shaderResolved) {
 			_shaderResolved = true;
@@ -247,7 +242,7 @@ namespace Shalltear {
 		push.extentAndStep[0] = static_cast<f32>(extent.x);
 		push.extentAndStep[1] = static_cast<f32>(extent.y);
 		push.extentAndStep[2] = static_cast<f32>(static_cast<u32>(kind));
-		push.extentAndStep[3] = resolved.vignette ? 1.0f : 0.0f;
+		push.extentAndStep[3] = resolved.VignetteContributes() ? 1.0f : 0.0f;
 
 		const bool hasPyramid = stepCount >= 2;
 		push.bloomTintAndIntensity[0] = resolved.bloomTint.r;

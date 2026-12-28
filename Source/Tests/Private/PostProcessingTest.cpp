@@ -257,17 +257,61 @@ TEST(PostProcessBlendTest, EmptyStackDrawsNothing) {
 	PostProcessOps::VolumeSample samples[1];
 	samples[0] = {0.0f, 1.0f, &silent};
 
-	EXPECT_FALSE(PostProcessOps::Blend(samples).AnyEnabled());
+	EXPECT_FALSE(PostProcessOps::ChangesImage(PostProcessOps::Blend(samples)));
 
 	PostProcessOps::VolumeSample none[1];
 	none[0] = {0.0f, 1.0f, nullptr};
-	EXPECT_FALSE(PostProcessOps::Blend(none).AnyEnabled());
+	EXPECT_FALSE(PostProcessOps::ChangesImage(PostProcessOps::Blend(none)));
 
 	PostProcessProfile loud;
 	MakeVignetteProfile(loud, 1.0f);
 	PostProcessOps::VolumeSample away[1];
 	away[0] = {0.0f, 0.0f, &loud};
-	EXPECT_FALSE(PostProcessOps::Blend(away).AnyEnabled());
+	EXPECT_FALSE(PostProcessOps::ChangesImage(PostProcessOps::Blend(away)));
+}
+
+TEST(PostProcessBlendTest, NeutralEffectsChangeNothing) {
+	PostProcessOps::ResolvedPostProcess resolved;
+	resolved.colorGrading = true;
+	resolved.whiteBalance = true;
+	resolved.shadowsMidtonesHighlights = true;
+	resolved.vignette = true;
+	resolved.bloom = true;
+	ASSERT_FALSE(PostProcessOps::ChangesImage(resolved));
+
+	using Resolved = PostProcessOps::ResolvedPostProcess;
+	struct Case {
+		const char* name;
+		bool Resolved::* effect;
+		void (*move)(Resolved&);
+	};
+	const Case cases[] = {
+		{"exposure", &Resolved::colorGrading, [](Resolved& r) { r.postExposure = 0.1f; }},
+		{"contrast", &Resolved::colorGrading, [](Resolved& r) { r.contrast = -1.0f; }},
+		{"red filter", &Resolved::colorGrading, [](Resolved& r) { r.colorFilter = Color(0.9f, 1.0f, 1.0f); }},
+		{"green filter", &Resolved::colorGrading, [](Resolved& r) { r.colorFilter = Color(1.0f, 0.9f, 1.0f); }},
+		{"blue filter", &Resolved::colorGrading, [](Resolved& r) { r.colorFilter = Color(1.0f, 1.0f, 0.9f); }},
+		{"hue", &Resolved::colorGrading, [](Resolved& r) { r.hueShift = 1.0f; }},
+		{"saturation", &Resolved::colorGrading, [](Resolved& r) { r.saturation = -1.0f; }},
+		{"temperature", &Resolved::whiteBalance, [](Resolved& r) { r.temperature = 1.0f; }},
+		{"tint", &Resolved::whiteBalance, [](Resolved& r) { r.tint = -1.0f; }},
+		{"shadows", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.shadows = Color(0.9f, 1.0f, 1.0f); }},
+		{"shadows offset", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.shadowsOffset = 0.1f; }},
+		{"midtones", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.midtones = Color(1.0f, 0.9f, 1.0f); }},
+		{"midtones offset", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.midtonesOffset = 0.1f; }},
+		{"highlights", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.highlights = Color(1.0f, 1.0f, 0.9f); }},
+		{"highlights offset", &Resolved::shadowsMidtonesHighlights, [](Resolved& r) { r.highlightsOffset = -0.1f; }},
+		{"vignette", &Resolved::vignette, [](Resolved& r) { r.vignetteIntensity = 0.1f; }},
+		{"bloom", &Resolved::bloom, [](Resolved& r) { r.bloomIntensity = 0.1f; }},
+	};
+	for (const Case& moved : cases) {
+		SCOPED_TRACE(moved.name);
+		Resolved changed = resolved;
+		moved.move(changed);
+		EXPECT_TRUE(PostProcessOps::ChangesImage(changed));
+		changed.*moved.effect = false;
+		EXPECT_FALSE(PostProcessOps::ChangesImage(changed));
+	}
 }
 
 TEST(PostProcessBlendTest, NonNumericOverrideSwitchesAtHalfContribution) {
@@ -432,7 +476,7 @@ TEST(PostProcessBlendTest, BalanceAndTonesBlendByContribution) {
 	samples[1] = {1.0f, 0.25f, &second};
 	const PostProcessOps::ResolvedPostProcess resolved = PostProcessOps::Blend(samples);
 
-	EXPECT_TRUE(resolved.AnyEnabled());
+	EXPECT_TRUE(PostProcessOps::ChangesImage(resolved));
 	EXPECT_FALSE(resolved.colorGrading);
 	ASSERT_TRUE(resolved.whiteBalance);
 	ASSERT_TRUE(resolved.shadowsMidtonesHighlights);

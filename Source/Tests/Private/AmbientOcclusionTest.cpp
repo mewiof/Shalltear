@@ -25,6 +25,7 @@
 
 #include "AmbientOcclusionShader.h"
 #include "EngineShaders.h"
+#include "PassProbes.h"
 #endif
 
 #include <atomic>
@@ -563,6 +564,8 @@ TEST_F(AmbientOcclusionRenderFixture, EmptyRowLeavesFrameUntouched) {
 	Vector<u8> withoutRow{GetMemoryResource(MemTag::Graphics)};
 	Vec2I withoutSize{};
 	ASSERT_TRUE(Render({}, withoutRow, withoutSize));
+	ASSERT_TRUE(Render({}, withoutRow, withoutSize));
+	const u32 passesWithoutRow = PassProbes::PassesInFrame();
 
 	AmbientOcclusionPass off;
 	off.intensity = 0.0f;
@@ -570,10 +573,15 @@ TEST_F(AmbientOcclusionRenderFixture, EmptyRowLeavesFrameUntouched) {
 	Vector<u8> withRow{GetMemoryResource(MemTag::Graphics)};
 	Vec2I withSize{};
 	ASSERT_TRUE(Render(rows, withRow, withSize));
+	EXPECT_EQ(PassProbes::PassesInFrame(), passesWithoutRow);
 
 	ASSERT_EQ(withoutSize, withSize);
 	ASSERT_EQ(withoutRow.size(), withRow.size());
 	EXPECT_EQ(std::memcmp(withoutRow.data(), withRow.data(), withRow.size()), 0);
+
+	off.intensity = 1.0f;
+	ASSERT_TRUE(Render(rows, withRow, withSize));
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Prepass"), 1u);
 }
 
 TEST_F(AmbientOcclusionRenderFixture, AfterOpaqueDarkensEmissionDefaultDoesNot) {
@@ -919,6 +927,28 @@ TEST(AmbientOcclusionPlanTest, ZeroIntensityDeclaresNothing) {
 	EXPECT_EQ(plan.GetTargetCount(), 0u);
 	EXPECT_EQ(plan.GetStepCount(), 0u);
 	EXPECT_EQ(plan.GetProduced(), PassProduces::None);
+}
+
+TEST(AmbientOcclusionPlanTest, RowSkipsWithoutEffect) {
+	const auto skips = [](const AmbientOcclusionPass& settings) {
+		AmbientOcclusionPass row;
+		row.intensity = settings.intensity;
+		row.radius = settings.radius;
+		row.falloffDistance = settings.falloffDistance;
+		PassPlan plan(Vec2I{256, 256}, Vec3{});
+		row.DeclarePlan(plan);
+		return plan.IsSkipped();
+	};
+	AmbientOcclusionPass settings;
+	EXPECT_FALSE(skips(settings));
+	settings.intensity = 0.0f;
+	EXPECT_TRUE(skips(settings));
+	settings.intensity = 1.0f;
+	settings.radius = 0.0f;
+	EXPECT_TRUE(skips(settings));
+	settings.radius = 0.3f;
+	settings.falloffDistance = 0.0f;
+	EXPECT_TRUE(skips(settings));
 }
 
 TEST(AmbientOcclusionPlanTest, RowRequestsDepthAndNormalsWhateverSettings) {

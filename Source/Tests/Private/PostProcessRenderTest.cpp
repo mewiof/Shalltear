@@ -12,6 +12,8 @@
 
 #include "Shalltear/Editor/EditorViewportOps.h"
 
+#include "Graphics/GraphicsSettings.h"
+
 #include "EngineShaders.h"
 #include "PassProbes.h"
 #include "ZoneProbe.h"
@@ -152,6 +154,21 @@ namespace {
 									  "float4 PSMain(VSOutput input) : SV_Target { return float4(1, 0, 1, 1); }\n");
 			ShaderAsset probe;
 			return probe.Import(FileSystem::Resolve(Path("project://CompilerProbe.hlsl")));
+		}
+
+		bool UseSamples(i32 samples) {
+			const Guid id = AssetDatabase::CreateAsset(Path("project://Assets/Samples.slprofile"), StringHash("GraphicsProfile"));
+			auto* profile = static_cast<GraphicsProfile*>(AssetDatabase::LoadAssetByGuid(id));
+			GraphicsSettings* settings = Settings::DeclareCategory<GraphicsSettings>("Graphics", SettingScope::Project, true);
+			if (!profile || !settings) {
+				return false;
+			}
+			profile->msaa = samples;
+			settings->qualityProfiles = id.ToString();
+			settings->qualityLevel = 0;
+			Settings::NotifyChanged("Graphics", "qualityLevel");
+			RenderSystem::RenderAll();
+			return RenderSystem::GetSampleCount() == static_cast<u32>(samples);
 		}
 
 		PostProcessProfile* MakeProfile(const char* fileName) {
@@ -1178,6 +1195,87 @@ TEST_F(PostProcessRenderFixture, ZeroBloomLeavesFrame) {
 	EXPECT_EQ(pixels, reference);
 }
 
+TEST_F(PostProcessRenderFixture, NeutralEffectsCostNothing) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	ASSERT_TRUE(AddBrightQuad(0.5f));
+	Vector<u8> reference{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(Render({}, reference, size));
+	ASSERT_TRUE(Render({}, reference, size));
+	const u32 passesWithoutRow = PassProbes::PassesInFrame();
+
+	PostProcessPass row;
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	ASSERT_TRUE(Render(rows, pixels, size));
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+	EXPECT_EQ(pixels, reference);
+	const u32 pipelines = RenderSystem::GetStats().livePipelines;
+	const auto expectFree = [&](const char* effects) {
+		SCOPED_TRACE(effects);
+		ASSERT_TRUE(Render(rows, pixels, size));
+		EXPECT_EQ(PassProbes::PassesInFrame(), passesWithoutRow);
+		EXPECT_EQ(pixels, reference);
+	};
+	expectFree("no volume");
+
+	PostProcessProfile* profile = MakeProfile("Neutral.slpp");
+	ASSERT_NE(profile, nullptr);
+	AddVolume(profile);
+	expectFree("nothing ticked");
+	profile->colorGrading = true;
+	profile->whiteBalance = true;
+	profile->shadowsMidtonesHighlights = true;
+	profile->vignette = true;
+	profile->bloom = true;
+	expectFree("all at neutral values");
+
+	profile->vignetteIntensity = 0.5f;
+	ASSERT_TRUE(Render(rows, pixels, size));
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.ColorCopy"), 1u);
+	EXPECT_GT(ChangedTexels(reference, pixels), 1000u);
+	EXPECT_EQ(RenderSystem::GetStats().livePipelines, pipelines);
+}
+
+TEST_F(PostProcessRenderFixture, SampleCountChangeDrawsAgain) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	PostProcessProfile* profile = MakeProfile("Samples.slpp");
+	ASSERT_NE(profile, nullptr);
+	profile->vignette = true;
+	AddVolume(profile);
+	PostProcessPass row;
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	const auto rowPasses = [&] {
+		EXPECT_TRUE(Render(rows, pixels, size));
+		return PassProbes::PassesNamed("Render.View.Row");
+	};
+	EXPECT_EQ(rowPasses(), 1u);
+	EXPECT_EQ(rowPasses(), 0u);
+	if (!UseSamples(4)) {
+		GTEST_SKIP() << "adapter doesn't offer 4x on the scene chain";
+	}
+	EXPECT_EQ(rowPasses(), 1u);
+	EXPECT_EQ(rowPasses(), 0u);
+
+	const u32 pipelines = RenderSystem::GetStats().livePipelines;
+	profile->vignetteIntensity = 0.5f;
+	EXPECT_EQ(rowPasses(), 1u);
+	EXPECT_EQ(RenderSystem::GetStats().livePipelines, pipelines);
+}
+
 TEST_F(PostProcessRenderFixture, ThresholdAboveEverythingLeavesSurroundDark) {
 	if (!Ready()) {
 		GTEST_SKIP() << "no device";
@@ -1437,6 +1535,38 @@ TEST_F(GammaPostProcessFixture, GammaBrokenPixelsBloomAsBlack) {
 	ExpectBrokenPixelsBloomAsBlack();
 }
 
+TEST_F(GammaPostProcessFixture, GammaNeutralDrawKeepsPixels) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no device";
+	}
+	if (!EngineShaders::Import()) {
+		GTEST_SKIP() << "engine shaders don't import here";
+	}
+	for (i32 index = 0; index < 5; ++index) {
+		const f32 level = 0.13f + 0.17f * static_cast<f32>(index);
+		const str name = std::format("Level{}", index);
+		ASSERT_NE(AddQuad(Color(level, 0.7f * level, 0.4f * level), Vec3(-1.6f + 0.8f * static_cast<f32>(index), 0.0f, 0.0f), name.c_str(), 0.7f), nullptr);
+	}
+	Vector<u8> reference{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	ASSERT_TRUE(Render({}, reference, size));
+
+	PostProcessProfile* profile = MakeProfile("GammaNeutral.slpp");
+	ASSERT_NE(profile, nullptr);
+	profile->colorGrading = true;
+	profile->whiteBalance = true;
+	profile->shadowsMidtonesHighlights = true;
+	profile->vignette = true;
+	profile->bloom = true;
+	AddVolume(profile);
+	PostProcessPass row;
+	const Handle<RenderPass> rows[] = {Handle<RenderPass>(&row)};
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	ASSERT_TRUE(Render(rows, pixels, size));
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+	EXPECT_EQ(ChangedTexels(reference, pixels), 0u);
+}
+
 TEST_F(GammaPostProcessFixture, GammaVignetteAndGradeUseLinearLight) {
 	if (!Ready()) {
 		GTEST_SKIP() << "no device";
@@ -1509,9 +1639,13 @@ TEST_F(PostProcessRenderFixture, ViewsResolveOwnVolumes) {
 		desc.passes = rows;
 		RenderSystem::SubmitView(target, desc);
 	};
-	submit(_target, Vec3(0.0f, 3.0f, 6.0f));
-	submit(second, Vec3(0.0f, 60.0f, 120.0f));
-	RenderSystem::RenderAll();
+	for (u32 frame = 0; frame < 2; ++frame) {
+		submit(_target, Vec3(0.0f, 3.0f, 6.0f));
+		submit(second, Vec3(0.0f, 60.0f, 120.0f));
+		RenderSystem::RenderAll();
+	}
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.Row"), 1u);
+	EXPECT_EQ(PassProbes::PassesNamed("Render.View.ColorCopy"), 1u);
 
 	Vector<u8> inside{GetMemoryResource(MemTag::Graphics)};
 	Vector<u8> outside{GetMemoryResource(MemTag::Graphics)};
@@ -1582,7 +1716,7 @@ TEST_F(PostProcessRenderFixture, PyramidLevelsPooled) {
 		ZoneProbe::ZoneScope zones;
 		ASSERT_TRUE(Render(rows, pixels, size, clear));
 		Profiler::NextFrame();
-		EXPECT_EQ(ZoneProbe::ZoneCalls("Render.View.Row"), 1u);
+		EXPECT_EQ(ZoneProbe::ZoneCalls("Render.View.Row"), 0u);
 		EXPECT_EQ(ZoneProbe::ZoneCalls("Render.View.Scene"), 1u);
 	}
 

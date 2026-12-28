@@ -101,6 +101,9 @@ namespace Shalltear {
 		}
 
 		const SceneObject* DrawnOwner(const LensFlare& flare) {
+			if (!(flare.intensity > 0.0f) || !(flare.scale > 0.0f)) {
+				return nullptr;
+			}
 			const SceneObject* owner = flare.GetOwner().Get();
 			const Scene* scene = owner ? owner->GetScene().Get() : nullptr;
 			if (!scene || scene->GetKind() != SceneKind::World) {
@@ -108,6 +111,17 @@ namespace Shalltear {
 			}
 			const LensFlareAsset* asset = flare.flare.Get();
 			return asset && !asset->elements.empty() ? owner : nullptr;
+		}
+
+		bool AnyDrawn(bool occludedOnly) {
+			const u32 count = LensFlare::GetEnabledCount();
+			for (u32 index = 0; index < count; ++index) {
+				const LensFlare* flare = LensFlare::GetEnabled(index);
+				if (flare && (flare->occlusion || !occludedOnly) && DrawnOwner(*flare)) {
+					return true;
+				}
+			}
+			return false;
 		}
 
 	} // anonymous namespace
@@ -173,14 +187,13 @@ namespace Shalltear {
 	LensFlarePass::~LensFlarePass() = default;
 
 	PassRequests LensFlarePass::GetRequests() const {
-		const u32 count = LensFlare::GetEnabledCount();
-		for (u32 index = 0; index < count; ++index) {
-			const LensFlare* flare = LensFlare::GetEnabled(index);
-			if (flare && flare->occlusion && DrawnOwner(*flare)) {
-				return PassRequests::SceneDepth;
-			}
+		return AnyDrawn(true) ? PassRequests::SceneDepth : PassRequests::None;
+	}
+
+	void LensFlarePass::DeclarePlan(PassPlan& plan) {
+		if (!AnyDrawn(false)) {
+			plan.Skip();
 		}
-		return PassRequests::None;
 	}
 
 	bool LensFlarePass::Cook(CookWriter& descriptor, CookWriter& payload) const {

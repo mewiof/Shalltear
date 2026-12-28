@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffect : Component {
-	internal const string ENGINE_TYPE = "VisualEffect";
+public sealed partial class VisualEffect : ProceduralRenderer {
+	internal new const string ENGINE_TYPE = "VisualEffect";
 
 	internal VisualEffect(ulong id) {
 		_id = id;

@@ -10,7 +10,7 @@
 	],
 	"class": "Shalltear.LineRenderer",
 	"instance": "LineRenderer",
-	"types": [{ "name": "LineRenderer", "cpp": "::Shalltear::LineRenderer", "engine": "LineRenderer", "base": "Component" }],
+	"types": [{ "name": "LineRenderer", "cpp": "::Shalltear::LineRenderer", "engine": "LineRenderer", "base": "ProceduralRenderer" }],
 	"enums": [
 		{
 			"name": "LineAlignment",

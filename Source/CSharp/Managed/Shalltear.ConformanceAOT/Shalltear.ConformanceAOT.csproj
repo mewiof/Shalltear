@@ -16,6 +16,7 @@
 		<Reference Include="Shalltear.Terrain" HintPath="$(ShalltearManagedOutput)Shalltear.Terrain.dll" />
 		<Reference Include="Shalltear.TerrainPhysics3D" HintPath="$(ShalltearManagedOutput)Shalltear.TerrainPhysics3D.dll" />
 		<Reference Include="Shalltear.PostProcessing" HintPath="$(ShalltearManagedOutput)Shalltear.PostProcessing.dll" />
+		<Reference Include="Shalltear.VisualEffects" HintPath="$(ShalltearManagedOutput)Shalltear.VisualEffects.dll" />
 		<Reference Include="Shalltear.Conformance" HintPath="$(ShalltearManagedOutput)Shalltear.Conformance.dll" />
 		<ShalltearRenameAssembly Include="Shalltear.Conformance" />
 	</ItemGroup>

@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class TrailRenderer : Component {
-	internal const string ENGINE_TYPE = "TrailRenderer";
+public sealed partial class TrailRenderer : ProceduralRenderer {
+	internal new const string ENGINE_TYPE = "TrailRenderer";
 
 	internal TrailRenderer(ulong id) {
 		_id = id;

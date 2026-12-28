@@ -9,21 +9,36 @@
 	"instance": "VisualEffectBinder",
 	"types": [
 		{ "name": "VisualEffectBinder", "cpp": "::Shalltear::VisualEffectBinder", "engine": "VisualEffectBinder", "base": "Component", "abstract": true },
-		{ "name": "VisualEffectPositionBinder", "cpp": "::Shalltear::VisualEffectPositionBinder", "engine": "VisualEffectPositionBinder", "base": "Component" },
+		{
+			"name": "VisualEffectPositionBinder",
+			"cpp": "::Shalltear::VisualEffectPositionBinder",
+			"engine": "VisualEffectPositionBinder",
+			"base": "VisualEffectBinder"
+		},
 		{
 			"name": "VisualEffectPreviousPositionBinder",
 			"cpp": "::Shalltear::VisualEffectPreviousPositionBinder",
 			"engine": "VisualEffectPreviousPositionBinder",
-			"base": "Component"
+			"base": "VisualEffectBinder"
 		},
-		{ "name": "VisualEffectVelocityBinder", "cpp": "::Shalltear::VisualEffectVelocityBinder", "engine": "VisualEffectVelocityBinder", "base": "Component" },
+		{
+			"name": "VisualEffectVelocityBinder",
+			"cpp": "::Shalltear::VisualEffectVelocityBinder",
+			"engine": "VisualEffectVelocityBinder",
+			"base": "VisualEffectBinder"
+		},
 		{
 			"name": "VisualEffectTransformBinder",
 			"cpp": "::Shalltear::VisualEffectTransformBinder",
 			"engine": "VisualEffectTransformBinder",
-			"base": "Component"
+			"base": "VisualEffectBinder"
 		},
-		{ "name": "VisualEffectEnabledBinder", "cpp": "::Shalltear::VisualEffectEnabledBinder", "engine": "VisualEffectEnabledBinder", "base": "Component" }
+		{
+			"name": "VisualEffectEnabledBinder",
+			"cpp": "::Shalltear::VisualEffectEnabledBinder",
+			"engine": "VisualEffectEnabledBinder",
+			"base": "VisualEffectBinder"
+		}
 	],
 	"enums": [
 		{

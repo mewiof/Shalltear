@@ -5,31 +5,46 @@
 #include "CookHarness.h"
 
 #include "Shalltear/Core/FileSystem.h"
+#include "Shalltear/Core/Reflection/TypeRegistry.h"
+#include "Shalltear/Core/Serialization/JSON.h"
 #include "Shalltear/Core/StringHash.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 
 using namespace Shalltear;
 
-TEST(CSharpBindingsTest, GeneratedFilesMatchTheirInputs) {
-	const std::filesystem::path schemas = CookHarness::FindRepoDir("Source/CSharp/Bindings");
-	const std::filesystem::path script = CookHarness::FindRepoDir("Scripts/generate_csharp_bindings.py");
-	ASSERT_FALSE(schemas.empty());
-	ASSERT_FALSE(script.empty());
+namespace {
 
-	std::vector<std::filesystem::path> sets;
-	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(schemas.parent_path().parent_path())) {
-		if (entry.path() != schemas.parent_path() && std::filesystem::is_directory(entry.path() / "Bindings")) {
-			sets.push_back(entry.path() / "Bindings");
+	std::vector<std::filesystem::path> FindSchemaFolders() {
+		std::vector<std::filesystem::path> folders;
+		const std::filesystem::path core = CookHarness::FindRepoDir("Source/CSharp/Bindings");
+		if (core.empty()) {
+			return folders;
 		}
+		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(core.parent_path().parent_path())) {
+			if (entry.path() != core.parent_path() && std::filesystem::is_directory(entry.path() / "Bindings")) {
+				folders.push_back(entry.path() / "Bindings");
+			}
+		}
+		std::sort(folders.begin(), folders.end(),
+				  [](const std::filesystem::path& a, const std::filesystem::path& b) { return a.parent_path().filename() < b.parent_path().filename(); });
+		folders.insert(folders.begin(), core);
+		return folders;
 	}
-	const auto byName = [](const std::filesystem::path& a, const std::filesystem::path& b) { return a.filename() < b.filename(); };
-	std::sort(sets.begin(), sets.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) { return a.parent_path().filename() < b.parent_path().filename(); });
-	sets.insert(sets.begin(), schemas);
+
+} // anonymous namespace
+
+TEST(CSharpBindingsTest, GeneratedFilesMatchTheirInputs) {
+	const std::filesystem::path script = CookHarness::FindRepoDir("Scripts/generate_csharp_bindings.py");
+	ASSERT_FALSE(script.empty());
+	const std::vector<std::filesystem::path> sets = FindSchemaFolders();
 	ASSERT_GE(sets.size(), 2u);
 
+	const auto byName = [](const std::filesystem::path& a, const std::filesystem::path& b) { return a.filename() < b.filename(); };
 	std::vector<std::filesystem::path> files;
 	for (const std::filesystem::path& set : sets) {
 		const size_t first = files.size();
@@ -56,6 +71,62 @@ TEST(CSharpBindingsTest, GeneratedFilesMatchTheirInputs) {
 #ifdef SHALLTEAR_SHARED
 
 using namespace Shalltear::CSharpTests;
+
+namespace {
+
+	class CSharpWrapperFixture : public CSharpRuntimeFixture {
+	protected:
+		std::optional<CSharpConformance::AudioStore> _store;
+
+		void SetUp() override {
+			_store.emplace();
+			CSharpRuntimeFixture::SetUp();
+		}
+
+		void TearDown() override {
+			CSharpRuntimeFixture::TearDown();
+			_store.reset();
+		}
+
+		bool LoadPackages() override { return CSharpConformance::StandUpPackages(nullptr) && CSharpConformance::StandUpAudio(nullptr); }
+	};
+
+} // anonymous namespace
+
+TEST_F(CSharpWrapperFixture, BasesMatchReflectedParents) {
+	std::map<str, str> engineNames{{"Asset", "Asset"}, {"Component", "Component"}, {"EngineObject", "Object"}, {"Material", "MaterialAsset"}, {"Mesh", "MeshAsset"}, {"SceneObject", "SceneObject"}, {"Sprite", "SpriteAsset"}, {"Texture", "TextureAsset"}};
+	std::map<str, str> bases;
+	for (const std::filesystem::path& folder : FindSchemaFolders()) {
+		for (const std::filesystem::directory_entry& schema : std::filesystem::directory_iterator(folder)) {
+			const str text = FileSystem::ReadTextFile(Path(schema.path().generic_string()));
+			LinearAllocator arena(text.size() + 64, MemTag::Core);
+			const JSONValue root = JSONParse(text, arena);
+			const JSONValue& types = root["types"];
+			for (size_t index = 0; index < types.Size(); ++index) {
+				if (types[index].HasKey("engine")) {
+					const str name(types[index]["name"].AsString());
+					engineNames[name] = str(types[index]["engine"].AsString());
+					bases[name] = str(types[index]["base"].AsString());
+				}
+			}
+		}
+	}
+	ASSERT_GT(bases.size(), 90u);
+
+	std::map<u64, str> names;
+	for (const auto& [name, engineName] : engineNames) {
+		names[StringHash(engineName).GetValue()] = name;
+	}
+	for (const auto& [name, base] : bases) {
+		const TypeInfo* type = TypeRegistry::FindType(StringHash(engineNames[name]));
+		ASSERT_NE(type, nullptr) << name;
+		const TypeInfo* parent = type->parent;
+		while (parent && !names.contains(parent->name.GetValue())) {
+			parent = parent->parent;
+		}
+		EXPECT_EQ(base, parent ? names[parent->name.GetValue()] : str("EngineObject")) << name;
+	}
+}
 
 TEST_F(CSharpRuntimeFixture, EditorRuntimeChecksThreads) {
 	ASSERT_TRUE(Attach()) << _error;

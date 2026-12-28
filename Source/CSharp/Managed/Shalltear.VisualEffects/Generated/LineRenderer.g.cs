@@ -22,8 +22,8 @@ public enum LineTextureMode : byte {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class LineRenderer : Component {
-	internal const string ENGINE_TYPE = "LineRenderer";
+public sealed partial class LineRenderer : ProceduralRenderer {
+	internal new const string ENGINE_TYPE = "LineRenderer";
 
 	internal LineRenderer(ulong id) {
 		_id = id;

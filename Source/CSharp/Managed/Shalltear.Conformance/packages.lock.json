@@ -42,6 +42,12 @@
           "Shalltear.Runtime": "[1.0.0, )",
           "Shalltear.Terrain": "[1.0.0, )"
         }
+      },
+      "shalltear.visualeffects": {
+        "type": "Project",
+        "dependencies": {
+          "Shalltear.Runtime": "[1.0.0, )"
+        }
       }
     }
   }

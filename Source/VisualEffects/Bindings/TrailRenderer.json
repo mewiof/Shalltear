@@ -12,7 +12,7 @@
 	"class": "Shalltear.TrailRenderer",
 	"instance": "TrailRenderer",
 	"types": [
-		{ "name": "TrailRenderer", "cpp": "::Shalltear::TrailRenderer", "engine": "TrailRenderer", "base": "Component" }
+		{ "name": "TrailRenderer", "cpp": "::Shalltear::TrailRenderer", "engine": "TrailRenderer", "base": "ProceduralRenderer" }
 	],
 	"functions": [
 		{

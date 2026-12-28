@@ -6,7 +6,7 @@
 	],
 	"class": "Shalltear.VisualEffectEventAttributes",
 	"instance": "VisualEffectEventAttributes",
-	"types": [{ "name": "VisualEffect", "cpp": "::Shalltear::VisualEffect", "engine": "VisualEffect", "base": "Component" }],
+	"types": [{ "name": "VisualEffect", "cpp": "::Shalltear::VisualEffect", "engine": "VisualEffect", "base": "ProceduralRenderer" }],
 	"natives": [
 		{ "name": "VisualEffectEventAttributes", "cpp": "::Shalltear::VisualEffectEventAttributes", "owned": true, "create": true },
 		{ "name": "VisualEffectPropertyOverride", "cpp": "::Shalltear::VisualEffectPropertyOverride", "owned": true, "create": true }

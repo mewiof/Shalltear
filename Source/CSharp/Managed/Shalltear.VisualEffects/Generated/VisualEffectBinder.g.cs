@@ -34,8 +34,8 @@ internal sealed class OpaqueVisualEffectBinder : VisualEffectBinder {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffectPositionBinder : Component {
-	internal const string ENGINE_TYPE = "VisualEffectPositionBinder";
+public sealed partial class VisualEffectPositionBinder : VisualEffectBinder {
+	internal new const string ENGINE_TYPE = "VisualEffectPositionBinder";
 
 	internal VisualEffectPositionBinder(ulong id) {
 		_id = id;
@@ -43,8 +43,8 @@ public sealed partial class VisualEffectPositionBinder : Component {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffectPreviousPositionBinder : Component {
-	internal const string ENGINE_TYPE = "VisualEffectPreviousPositionBinder";
+public sealed partial class VisualEffectPreviousPositionBinder : VisualEffectBinder {
+	internal new const string ENGINE_TYPE = "VisualEffectPreviousPositionBinder";
 
 	internal VisualEffectPreviousPositionBinder(ulong id) {
 		_id = id;
@@ -52,8 +52,8 @@ public sealed partial class VisualEffectPreviousPositionBinder : Component {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffectVelocityBinder : Component {
-	internal const string ENGINE_TYPE = "VisualEffectVelocityBinder";
+public sealed partial class VisualEffectVelocityBinder : VisualEffectBinder {
+	internal new const string ENGINE_TYPE = "VisualEffectVelocityBinder";
 
 	internal VisualEffectVelocityBinder(ulong id) {
 		_id = id;
@@ -61,8 +61,8 @@ public sealed partial class VisualEffectVelocityBinder : Component {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffectTransformBinder : Component {
-	internal const string ENGINE_TYPE = "VisualEffectTransformBinder";
+public sealed partial class VisualEffectTransformBinder : VisualEffectBinder {
+	internal new const string ENGINE_TYPE = "VisualEffectTransformBinder";
 
 	internal VisualEffectTransformBinder(ulong id) {
 		_id = id;
@@ -70,8 +70,8 @@ public sealed partial class VisualEffectTransformBinder : Component {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class VisualEffectEnabledBinder : Component {
-	internal const string ENGINE_TYPE = "VisualEffectEnabledBinder";
+public sealed partial class VisualEffectEnabledBinder : VisualEffectBinder {
+	internal new const string ENGINE_TYPE = "VisualEffectEnabledBinder";
 
 	internal VisualEffectEnabledBinder(ulong id) {
 		_id = id;

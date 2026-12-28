@@ -573,6 +573,23 @@ TEST_F(ProjectHubFixture, DeleteFromDiskRemovesTreeAndEntry) {
 	EXPECT_TRUE(Load().empty());
 }
 
+TEST_F(ProjectHubFixture, DeleteFromDiskLeavesLinkedFolder) {
+	const str shared = MakePlainDirectory("SharedArt");
+	FileSystem::WriteTextFile(Path(shared + "/Texture.png"), "content");
+	const str project = MakeProject("Linked");
+	if (!TestPlatform::MakeFolderLink(project + "/Assets/Shared", shared)) {
+		GTEST_SKIP() << "folder links can't be made here";
+	}
+	const std::filesystem::path object = std::filesystem::path(project) / ".git" / "pack.idx";
+	std::filesystem::create_directories(object.parent_path());
+	FileSystem::WriteTextFile(Path(object.generic_string()), "content");
+	std::filesystem::permissions(object, std::filesystem::perms::owner_read);
+
+	EXPECT_TRUE(ProjectOps::DeleteProjectFromDisk(_registry, project));
+	EXPECT_FALSE(std::filesystem::exists(std::filesystem::path(project)));
+	EXPECT_TRUE(std::filesystem::exists(std::filesystem::path(shared) / "Texture.png"));
+}
+
 TEST_F(ProjectHubFixture, DiskDeleteNeedsProject) {
 	str plain = MakePlainDirectory("PreciousFolder");
 	FileSystem::WriteTextFile(Path(plain + "/irreplaceable.txt"), "content");

@@ -1,5 +1,7 @@
 #include "TestsPCH.h"
 
+#include "TestPlatform.h"
+
 #include "UITestUtil.h"
 #include "CookHarness.h"
 #include "FileDialogStandIn.h"
@@ -399,6 +401,20 @@ TEST_F(AssetBrowserFixture, RenamingLoadedAssetMovesNextSave) {
 	EXPECT_NE(written.find("\"fontSizePx\": 28"), str::npos) << written;
 
 	AssetDatabase::UnloadAsset(settings);
+}
+
+TEST_F(AssetBrowserFixture, DeleteDirectoryLeavesLinkedFolder) {
+	WriteSource("project://Shared/Texture.txt", "a");
+	WriteSource("project://Assets/Gone/b.txt", "b");
+	const str link = FileSystem::Resolve(Path("project://Assets/Gone/Link")).ToString();
+	if (!TestPlatform::MakeFolderLink(link, FileSystem::Resolve(Path("project://Shared")).ToString())) {
+		GTEST_SKIP() << "folder links can't be made here";
+	}
+	ASSERT_TRUE(FileSystem::Exists(Path("project://Assets/Gone/Link/Texture.txt")));
+
+	ASSERT_TRUE(AssetBrowserOps::DeleteEntry(Path("project://Assets/Gone")));
+	EXPECT_FALSE(FileSystem::Exists(Path("project://Assets/Gone")));
+	EXPECT_TRUE(FileSystem::Exists(Path("project://Shared/Texture.txt")));
 }
 
 TEST_F(AssetBrowserFixture, DeleteDirectoryRemovesSubtree) {

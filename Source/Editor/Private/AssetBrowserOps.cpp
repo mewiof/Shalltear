@@ -452,8 +452,9 @@ namespace Shalltear::AssetBrowserOps {
 		if (!fs::exists(target, ec) || ec) {
 			return false;
 		}
+		str error;
 		if (fs::is_directory(target, ec)) {
-			fs::remove_all(target, ec);
+			EditorPlatform::RemoveTree(resolved.ToString(), error);
 		} else {
 			fs::remove(target, ec);
 			fs::path meta = target;
@@ -464,7 +465,10 @@ namespace Shalltear::AssetBrowserOps {
 			}
 		}
 		if (ec) {
-			SLT_LOG_WARN("Editor", "DeleteEntry: delete failed ({})", ec.message());
+			error = ec.message();
+		}
+		if (!error.empty()) {
+			SLT_LOG_WARN("Editor", "DeleteEntry: delete failed ({})", error);
 			return false;
 		}
 		AssetDatabase::RebuildDatabase();

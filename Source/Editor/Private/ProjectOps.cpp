@@ -509,10 +509,9 @@ namespace Shalltear::ProjectOps {
 			SLT_LOG_WARN("Editor", "won't delete '{}': it's the open project", normalized);
 			return false;
 		}
-		std::error_code ec;
-		fs::remove_all(fs::path{normalized}, ec);
-		if (ec) {
-			SLT_LOG_WARN("Editor", "delete failed for '{}' ({})", normalized, ec.message());
+		str error;
+		if (!EditorPlatform::RemoveTree(normalized, error)) {
+			SLT_LOG_WARN("Editor", "delete failed for '{}' ({})", normalized, error);
 			return false;
 		}
 		RemoveProject(registryPath, normalized);

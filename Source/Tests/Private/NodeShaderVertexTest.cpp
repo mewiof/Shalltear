@@ -3,6 +3,7 @@
 #include "NodeShaderTestUtil.h"
 #include "ShadingHarness.h"
 
+#include "GraphDefinitions.h"
 #include "GraphPreview.h"
 #include "GraphSurface.h"
 #include "NodeShaderEditOps.h"
@@ -537,6 +538,40 @@ TEST_F(NodeShaderVertexFixture, DisplacementMovesSurfaceAndShadow) {
 	}
 	EXPECT_EQ(differing, 0u);
 	EXPECT_GT(moved, 100u);
+}
+
+TEST_F(NodeShaderVertexFixture, CustomFunctionTellsShadowMapsApart) {
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	GraphBuilder b = UnlitStacks();
+	b.document.settings.clear();
+	b.Graph("target", "\"lit\"");
+	GraphNode& sway = b.Node(20, GraphCustomFunctionNode);
+	GraphCustomFunctionPort height;
+	height.id = 1;
+	height.name = "Out";
+	for (u32 i = 0; i < std::size(GraphCustomFunctionPortTypes); ++i) {
+		height.type = GraphCustomFunctionPortTypes[i] == "Vector3" ? i : height.type;
+	}
+	DocumentBuilder::Setting(sway, GraphCustomFunctionName, Ops::Quote("Sway"));
+	DocumentBuilder::Setting(sway, GraphCustomFunctionType, Ops::Quote("String"));
+	DocumentBuilder::Setting(sway, GraphCustomFunctionBody,
+							 Ops::Quote("Out = 0.0;\n#ifndef SHALLTEAR_SHADOW_PROGRAM\nOut = sin(ShalltearTimeParameters().x);\n#endif"));
+	DocumentBuilder::Setting(sway, GraphCustomFunctionOutputs, GraphCustomFunctions::WritePorts({&height, 1}));
+	Geometry(b, 21, "Input/Position", "Object");
+	b.Node(22, "Math/Add");
+	b.Connect(21, "Out", 22, "A");
+	b.Connect(20, "1", 22, "B");
+	b.Connect(22, "Out", 2, "Value");
+	const Generated generated = Generate(b.document);
+	ASSERT_TRUE(generated.ok) << generated.Report();
+	ShaderAsset* shader = AddGraph("Swaying.slshader", b.document);
+	ASSERT_NE(shader, nullptr) << generated.text;
+	const ShaderVariant& base = shader->variants[SHADER_BASE_VARIANT];
+	EXPECT_TRUE(base.HasProgram(ShaderProgramKind::Shadow));
+	EXPECT_EQ(base.casterInputs, ShaderCasterInputs::None);
+	EXPECT_EQ(base.depthInputs, ShaderCasterInputs::Frame | ShaderCasterInputs::MovedVertices);
 }
 
 TEST_F(NodeShaderVertexFixture, VertexSpacesMatchFragment) {

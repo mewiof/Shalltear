@@ -309,12 +309,29 @@ static class RenderingTests {
 	internal static void VariantHasCasterInputs() {
 		using ShaderVariant variant = new();
 		Check.Equal(ShaderCasterInputs.Frame | ShaderCasterInputs.MovedVertices, variant.CasterInputs);
+		Check.Equal(ShaderCasterInputs.Frame | ShaderCasterInputs.MovedVertices, variant.DepthInputs);
 		variant.CasterInputs = ShaderCasterInputs.Material;
+		variant.DepthInputs = ShaderCasterInputs.Frame;
 		Check.Equal(ShaderCasterInputs.Material, variant.CasterInputs);
+		Check.Equal(ShaderCasterInputs.Frame, variant.DepthInputs);
 		using ShaderPragmas pragmas = new();
 		Check.Equal(-1f, pragmas.BoundsMargin);
 		pragmas.BoundsMargin = 0.5f;
 		Check.Equal(0.5f, pragmas.BoundsMargin);
+	}
+
+	[ConformanceTest]
+	internal static void VariantHasShadowProgram() {
+		using ShaderVariant variant = new();
+		variant.DepthVertexCode = [1, 2, 3, 4];
+		Check.True(!variant.HasProgram(ShaderProgramKind.Shadow), "only a depth program");
+		variant.ShadowClipPixelCode = [5, 6];
+		Check.True(variant.HasProgram(ShaderProgramKind.Shadow), "a pixel stage for shadow maps");
+		variant.ShadowClipPixelCode = [];
+		variant.ShadowVertexCode = [7, 8, 9];
+		Check.True(variant.HasProgram(ShaderProgramKind.Shadow), "a vertex stage for shadow maps");
+		Check.Equal("7|8|9", string.Join("|", variant.ShadowVertexCode));
+		Check.Equal("", string.Join("|", variant.ShadowClipPixelCode));
 	}
 
 	[ConformanceTest]

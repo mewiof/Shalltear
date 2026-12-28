@@ -481,6 +481,39 @@ TEST_F(PipelineBuildFixture, LoadedMaterialIsReadyForItsDraw) {
 	EXPECT_GT(Differing(first, empty), SEEN_PIXELS);
 }
 
+TEST_F(PipelineBuildFixture, ShadowProgramIsReadyForItsDraw) {
+	ASSERT_NO_FATAL_FAILURE(Open());
+	if (IsSkipped()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "no shader compiler";
+	}
+	AddSun();
+	AddBox(Vec3(0.0f, -0.25f, 0.0f), Vec3(40.0f, 0.5f, 40.0f), Material("White.mat", _lit, Color::White()));
+	const Shot bare = Draw();
+	BuildInBackground();
+	Frame();
+	Settle();
+	WriteProjectFile("Raised.hlsl", "#define SHALLTEAR_VERTEX_FUNCTION\n"
+									"#pragma shalltear_template lit\n"
+									"[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+									"void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+									"#ifdef SHALLTEAR_SHADOW_PROGRAM\n"
+									"\tvertex.positionOS *= 1.5;\n"
+									"#endif\n"
+									"}\n"
+									"void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n");
+	const Asset* raised = AssetDatabase::LoadAsset(Path("project://Raised.hlsl"));
+	ASSERT_NE(raised, nullptr);
+	const Handle<MaterialAsset> material = Material("Raised.mat", raised->assetId, Color::White());
+	EXPECT_GE(Settle(), static_cast<u32>(BUILD_FRAMES));
+	AddBox(Vec3(0.0f, 1.0f, 0.0f), Vec3(1.0f, 1.0f, 1.0f), material)->SetCastShadows(ShadowCasting::ShadowsOnly);
+	const Shot first = Draw();
+	EXPECT_EQ(RenderSystem::GetPendingPipelineCount(), 0u);
+	EXPECT_GT(Differing(first, bare), 40u);
+}
+
 TEST_F(PipelineBuildFixture, NewTargetIsWholeInOneFrame) {
 	ASSERT_NO_FATAL_FAILURE(Open());
 	if (IsSkipped()) {

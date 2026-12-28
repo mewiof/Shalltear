@@ -28,7 +28,9 @@ namespace Shalltear {
 	enum class ShaderProgramKind : u8 {
 		Forward = 0,
 		Depth,
-		Compute
+		Compute,
+		// shadow maps use Depth when missing
+		Shadow
 	};
 
 	enum class ShaderDepthProgram : u8 {
@@ -80,8 +82,14 @@ namespace Shalltear {
 		Vector<u8> depthPixelCode{GetMemoryResource(MemTag::Asset)};
 		Vector<u8> depthClipPixelCode{GetMemoryResource(MemTag::Asset)};
 		Vector<u8> depthValuePixelCode{GetMemoryResource(MemTag::Asset)};
+		// empty when same as depth program's
+		Vector<u8> shadowVertexCode{GetMemoryResource(MemTag::Asset)};
+		Vector<u8> shadowClipPixelCode{GetMemoryResource(MemTag::Asset)};
 		Vector<u8> computeCode{GetMemoryResource(MemTag::Asset)};
+		// read by shadow program
 		ShaderCasterInputs casterInputs = ShaderCasterInputs::Frame | ShaderCasterInputs::MovedVertices;
+		// read by depth program
+		ShaderCasterInputs depthInputs = ShaderCasterInputs::Frame | ShaderCasterInputs::MovedVertices;
 
 		bool HasProgram(ShaderProgramKind kind) const {
 			switch (kind) {
@@ -89,6 +97,8 @@ namespace Shalltear {
 				return !depthVertexCode.empty();
 			case ShaderProgramKind::Compute:
 				return !computeCode.empty();
+			case ShaderProgramKind::Shadow:
+				return !shadowVertexCode.empty() || !shadowClipPixelCode.empty();
 			case ShaderProgramKind::Forward:
 				break;
 			}
@@ -194,7 +204,7 @@ namespace Shalltear {
 		Asset* Import(const Path& sourcePath) override;
 
 		// bump when the cooked descriptor or import state changes
-		u32 GetImporterVersion() const override { return 27; }
+		u32 GetImporterVersion() const override { return 28; }
 
 		bool DependsOnShaderTarget() const override { return true; }
 

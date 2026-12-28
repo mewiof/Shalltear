@@ -729,6 +729,14 @@ namespace Shalltear {
 		}
 
 		constexpr const char* DEPTH_PROGRAM_DEFINE = "SHALLTEAR_DEPTH_PROGRAM=1";
+		constexpr const char* SHADOW_PROGRAM_MACRO = "SHALLTEAR_SHADOW_PROGRAM";
+
+		Vector<str> WithDefine(std::span<const str> defines, std::string_view define) {
+			Vector<str> all{GetMemoryResource(MemTag::Asset)};
+			all.assign(defines.begin(), defines.end());
+			all.push_back(str(define));
+			return all;
+		}
 
 		struct DepthReflections {
 			SpirvReflection vertex;
@@ -779,137 +787,45 @@ namespace Shalltear {
 			return ReadCasterInputs({stages.vertex.data(), stages.vertex.size()}, {stages.pixel.data(), stages.pixel.size()}, clips);
 		}
 
-		ShaderCasterInputs ObtainRawCasterInputs(const ShaderCompileInput& input, const Path& assetPath, std::span<const str> keywordDefines, bool clips,
-												 Vector<ShaderAsset::Dependency>& dependencies) {
-			Vector<str> defines{GetMemoryResource(MemTag::Asset)};
-			defines.assign(keywordDefines.begin(), keywordDefines.end());
-			defines.push_back(str(DEPTH_PROGRAM_DEFINE));
-			defines.push_back(str(DEPTH_NO_COLOR_DEFINE));
-			const std::span<const str> clipDefines{defines.data(), defines.size()};
+		ShaderCasterInputs ObtainRawCasterInputs(const ShaderCompileInput& input, const Path& assetPath, std::span<const str> keywordDefines,
+												 std::span<const str> depthDefines, bool clips, Vector<ShaderAsset::Dependency>& dependencies) {
+			const Vector<str> clipDefines = WithDefine(depthDefines, DEPTH_NO_COLOR_DEFINE);
 			CasterStages stages;
-			if (!ObtainCasterStages(input, assetPath, clipDefines.first(defines.size() - 1), clips ? clipDefines : keywordDefines, dependencies, stages)) {
+			if (!ObtainCasterStages(input, assetPath, depthDefines, clips ? std::span<const str>(clipDefines) : keywordDefines, dependencies, stages)) {
 				return UNKNOWN_CASTER_INPUTS;
 			}
 			return ReadRawCasterInputs({stages.vertex.data(), stages.vertex.size()}, {stages.pixel.data(), stages.pixel.size()}, clips);
 		}
 
-		void ObtainDepthProgram(const Path& assetPath, ShaderTemplate integrator, ShaderDepthProgram rawDepth, bool rawValue,
-								const ShaderCompileInput& forward, ShaderCompileMode mode, ShaderTarget target,
-								std::span<const str> keywordDefines, Vector<ShaderAsset::Dependency>& dependencies,
-								ShaderVariant& variant, DepthReflections& reflections) {
-			variant.depthVertexCode.clear();
-			variant.depthPixelCode.clear();
-			variant.depthClipPixelCode.clear();
-			variant.depthValuePixelCode.clear();
-			if (integrator == ShaderTemplate::None) {
-				if (rawDepth == ShaderDepthProgram::None) {
-					return;
-				}
-				Vector<str> defines{GetMemoryResource(MemTag::Asset)};
-				defines.assign(keywordDefines.begin(), keywordDefines.end());
-				defines.push_back(str(DEPTH_PROGRAM_DEFINE));
-				bool built = ObtainStage(forward, assetPath, ShaderStageKind::Vertex, {defines.data(), defines.size()}, mode, target, dependencies,
-										 variant.depthVertexCode, reflections.vertex) &&
-							 ObtainStage(forward, assetPath, ShaderStageKind::Pixel, {defines.data(), defines.size()}, mode, target, dependencies,
-										 variant.depthPixelCode, reflections.pixel);
-				if (built && rawDepth == ShaderDepthProgram::Clipping) {
-					defines.push_back(str(DEPTH_NO_COLOR_DEFINE));
-					built = ObtainStage(forward, assetPath, ShaderStageKind::Pixel, {defines.data(), defines.size()}, mode, target, dependencies,
-										variant.depthClipPixelCode, reflections.clipPixel);
-				}
-				if (!built) {
-					SLT_LOG_WARN("Graphics", "shader '{}': its depth program doesn't build (no shadows)",
-								 assetPath.ToString());
-					variant.depthVertexCode.clear();
-					variant.depthPixelCode.clear();
-					variant.depthClipPixelCode.clear();
-					return;
-				}
-				variant.casterInputs = ObtainRawCasterInputs(forward, assetPath, keywordDefines, rawDepth == ShaderDepthProgram::Clipping, dependencies);
-				if (rawValue) {
-					Vector<str> valueDefines{GetMemoryResource(MemTag::Asset)};
-					valueDefines.assign(keywordDefines.begin(), keywordDefines.end());
-					valueDefines.push_back(str(DEPTH_PROGRAM_DEFINE));
-					valueDefines.push_back(str(DEPTH_VALUE_DEFINE));
-					if (!ObtainStage(forward, assetPath, ShaderStageKind::Pixel, {valueDefines.data(), valueDefines.size()}, mode, target, dependencies,
-									 variant.depthValuePixelCode, reflections.valuePixel)) {
-						SLT_LOG_WARN("Graphics", "shader '{}': its value stage doesn't build (can't be outlined or picked)",
-									 assetPath.ToString());
-						variant.depthValuePixelCode.clear();
+		bool DepthStagesFitInterface(const ShaderAsset& shader, const SpirvReflection& vertex, const SpirvReflection& pixel, str& outDifference) {
+			Vector<RHI::DescriptorBindingDesc> depthBindings{GetMemoryResource(MemTag::Asset)};
+			u32 depthPushConstantSize = 0;
+			if (!MergeReflections(vertex, pixel, depthBindings, depthPushConstantSize, outDifference)) {
+				return false;
+			}
+			if (depthPushConstantSize > shader.pushConstantSize) {
+				outDifference = "its push constant block is larger than the forward program's";
+				return false;
+			}
+			for (const RHI::DescriptorBindingDesc& declared : depthBindings) {
+				bool found = false;
+				for (const RHI::DescriptorBindingDesc& known : shader.bindings) {
+					if (known.set == declared.set && known.binding == declared.binding && known.type == declared.type) {
+						found = true;
+						break;
 					}
 				}
-				return;
+				if (!found) {
+					outDifference = "it declares a descriptor the forward program does not";
+					return false;
+				}
 			}
-
-			if (!IsSurfaceTemplate(integrator)) {
-				return;
-			}
-			ShaderCompileInput input;
-			if (!ResolveCompileInput(assetPath, str{}, integrator, ShaderProgramKind::Depth, input)) {
-				return;
-			}
-
-			AddTemplateDependency(input, dependencies);
-
-			bool built = ObtainStage(input, assetPath, ShaderStageKind::Vertex, keywordDefines, mode, target,
-									 dependencies, variant.depthVertexCode, reflections.vertex) &&
-						 ObtainStage(input, assetPath, ShaderStageKind::Pixel, keywordDefines, mode, target,
-									 dependencies, variant.depthPixelCode, reflections.pixel);
-			if (built) {
-				Vector<str> clipDefines{GetMemoryResource(MemTag::Asset)};
-				clipDefines.assign(keywordDefines.begin(), keywordDefines.end());
-				clipDefines.push_back(str(DEPTH_NO_COLOR_DEFINE));
-				built = ObtainStage(input, assetPath, ShaderStageKind::Pixel, {clipDefines.data(), clipDefines.size()},
-									mode, target, dependencies, variant.depthClipPixelCode, reflections.clipPixel);
-			}
-			if (!built) {
-				SLT_LOG_WARN("Graphics", "shader '{}': the depth-only program doesn't build (no shadows)",
-							 assetPath.ToString());
-				variant.depthVertexCode.clear();
-				variant.depthPixelCode.clear();
-				variant.depthClipPixelCode.clear();
-				return;
-			}
-			variant.casterInputs = ObtainCasterInputs(assetPath, keywordDefines, dependencies);
-
-			Vector<str> valueDefines{GetMemoryResource(MemTag::Asset)};
-			valueDefines.assign(keywordDefines.begin(), keywordDefines.end());
-			valueDefines.push_back(str(DEPTH_VALUE_DEFINE));
-			if (!ObtainStage(input, assetPath, ShaderStageKind::Pixel, {valueDefines.data(), valueDefines.size()}, mode, target, dependencies,
-							 variant.depthValuePixelCode, reflections.valuePixel)) {
-				SLT_LOG_WARN("Graphics", "shader '{}': its value stage doesn't build (can't be outlined or picked)",
-							 assetPath.ToString());
-				variant.depthValuePixelCode.clear();
-			}
+			return ReadsFitSets(vertex, pixel, outDifference);
 		}
 
 		bool DepthProgramFitsInterface(const ShaderAsset& shader, const ShaderVariant& variant, const DepthReflections& reflections,
 									   str& outDifference) {
-			auto fits = [&](const SpirvReflection& pixelReflection) {
-				Vector<RHI::DescriptorBindingDesc> depthBindings{GetMemoryResource(MemTag::Asset)};
-				u32 depthPushConstantSize = 0;
-				if (!MergeReflections(reflections.vertex, pixelReflection, depthBindings, depthPushConstantSize, outDifference)) {
-					return false;
-				}
-				if (depthPushConstantSize > shader.pushConstantSize) {
-					outDifference = "its push constant block is larger than the forward program's";
-					return false;
-				}
-				for (const RHI::DescriptorBindingDesc& declared : depthBindings) {
-					bool found = false;
-					for (const RHI::DescriptorBindingDesc& known : shader.bindings) {
-						if (known.set == declared.set && known.binding == declared.binding && known.type == declared.type) {
-							found = true;
-							break;
-						}
-					}
-					if (!found) {
-						outDifference = "it declares a descriptor the forward program does not";
-						return false;
-					}
-				}
-				return ReadsFitSets(reflections.vertex, pixelReflection, outDifference);
-			};
+			auto fits = [&](const SpirvReflection& pixel) { return DepthStagesFitInterface(shader, reflections.vertex, pixel, outDifference); };
 			if (!fits(reflections.pixel)) {
 				return false;
 			}
@@ -917,6 +833,104 @@ namespace Shalltear {
 				return false;
 			}
 			return variant.depthValuePixelCode.empty() || fits(reflections.valuePixel);
+		}
+
+		void ClearDepthProgram(ShaderVariant& variant) {
+			variant.depthVertexCode.clear();
+			variant.depthPixelCode.clear();
+			variant.depthClipPixelCode.clear();
+			variant.depthValuePixelCode.clear();
+			variant.shadowVertexCode.clear();
+			variant.shadowClipPixelCode.clear();
+		}
+
+		bool MentionsShadowProgram(const Vector<ShaderAsset::Dependency>& dependencies) {
+			return std::any_of(dependencies.begin(), dependencies.end(), [](const ShaderAsset::Dependency& dependency) {
+				return FileSystem::ReadTextFile(Path(dependency.physicalPath), MemTag::Asset).find(SHADOW_PROGRAM_MACRO) != str::npos;
+			});
+		}
+
+		bool ObtainShadowProgram(const ShaderAsset& shader, const Path& assetPath, const ShaderCompileInput& input, ShaderCompileMode mode,
+								 std::span<const str> defines, bool clips, Vector<ShaderAsset::Dependency>& dependencies, ShaderVariant& variant) {
+			Vector<u8> vertexCode{GetMemoryResource(MemTag::Asset)};
+			Vector<u8> clipPixelCode{GetMemoryResource(MemTag::Asset)};
+			SpirvReflection vertex;
+			SpirvReflection clipPixel;
+			clipPixel.valid = true;
+			const bool built = ObtainStage(input, assetPath, ShaderStageKind::Vertex, defines, mode, shader.target, dependencies, vertexCode, vertex) &&
+							   (!clips || ObtainStage(input, assetPath, ShaderStageKind::Pixel, WithDefine(defines, DEPTH_NO_COLOR_DEFINE), mode,
+													  shader.target, dependencies, clipPixelCode, clipPixel));
+			if (!built) {
+				SLT_LOG_WARN("Graphics", "shader '{}': its shadow program doesn't build (shadows use its depth program)", assetPath.ToString());
+				return false;
+			}
+			if (str difference; !DepthStagesFitInterface(shader, vertex, clipPixel, difference)) {
+				SLT_LOG_WARN("Graphics", "shader '{}': its shadow program {} (shadows use its depth program)", assetPath.ToString(), difference);
+				return false;
+			}
+			if (vertexCode != variant.depthVertexCode) {
+				variant.shadowVertexCode = std::move(vertexCode);
+			}
+			if (clipPixelCode != variant.depthClipPixelCode) {
+				variant.shadowClipPixelCode = std::move(clipPixelCode);
+			}
+			return variant.HasProgram(ShaderProgramKind::Shadow);
+		}
+
+		void ObtainDepthProgram(const ShaderAsset& shader, const Path& assetPath, const ShaderCompileInput& forward, ShaderCompileMode mode,
+								std::span<const str> keywordDefines, Vector<ShaderAsset::Dependency>& dependencies,
+								ShaderVariant& variant, DepthReflections& reflections) {
+			ClearDepthProgram(variant);
+			const bool raw = shader.integrator == ShaderTemplate::None;
+			if (raw ? shader.depthProgram == ShaderDepthProgram::None : !IsSurfaceTemplate(shader.integrator)) {
+				return;
+			}
+			ShaderCompileInput wrapped;
+			if (!raw) {
+				if (!ResolveCompileInput(assetPath, str{}, shader.integrator, ShaderProgramKind::Depth, wrapped)) {
+					return;
+				}
+				AddTemplateDependency(wrapped, dependencies);
+			}
+			const ShaderCompileInput& input = raw ? forward : wrapped;
+			const bool clips = !raw || shader.depthProgram == ShaderDepthProgram::Clipping;
+			Vector<str> defines{GetMemoryResource(MemTag::Asset)};
+			defines.assign(keywordDefines.begin(), keywordDefines.end());
+			if (raw) {
+				defines.push_back(str(DEPTH_PROGRAM_DEFINE));
+			}
+
+			const bool built = ObtainStage(input, assetPath, ShaderStageKind::Vertex, defines, mode, shader.target, dependencies,
+										   variant.depthVertexCode, reflections.vertex) &&
+							   ObtainStage(input, assetPath, ShaderStageKind::Pixel, defines, mode, shader.target, dependencies,
+										   variant.depthPixelCode, reflections.pixel) &&
+							   (!clips || ObtainStage(input, assetPath, ShaderStageKind::Pixel, WithDefine(defines, DEPTH_NO_COLOR_DEFINE), mode,
+													  shader.target, dependencies, variant.depthClipPixelCode, reflections.clipPixel));
+			if (!built) {
+				SLT_LOG_WARN("Graphics", "shader '{}': its depth program doesn't build (no shadows)", assetPath.ToString());
+				ClearDepthProgram(variant);
+				return;
+			}
+
+			auto inputsOf = [&](std::span<const str> depthDefines) {
+				return raw ? ObtainRawCasterInputs(forward, assetPath, keywordDefines, depthDefines, clips, dependencies)
+						   : ObtainCasterInputs(assetPath, depthDefines, dependencies);
+			};
+			variant.depthInputs = inputsOf(defines);
+			variant.casterInputs = variant.depthInputs;
+			if (MentionsShadowProgram(dependencies)) {
+				const Vector<str> shadowDefines = WithDefine(defines, str(SHADOW_PROGRAM_MACRO) + "=1");
+				if (ObtainShadowProgram(shader, assetPath, input, mode, shadowDefines, clips, dependencies, variant)) {
+					variant.casterInputs = inputsOf(shadowDefines);
+				}
+			}
+
+			if ((!raw || shader.depthValue) &&
+				!ObtainStage(input, assetPath, ShaderStageKind::Pixel, WithDefine(defines, DEPTH_VALUE_DEFINE), mode, shader.target, dependencies,
+							 variant.depthValuePixelCode, reflections.valuePixel)) {
+				SLT_LOG_WARN("Graphics", "shader '{}': its value stage doesn't build (can't be outlined or picked)", assetPath.ToString());
+				variant.depthValuePixelCode.clear();
+			}
 		}
 
 	} // anonymous namespace
@@ -1307,17 +1321,13 @@ namespace Shalltear {
 		});
 
 		DepthReflections depthReflections;
-		ObtainDepthProgram(sourcePath, integrator, depthProgram, depthValue, input, CompileMode(skipOptimizations), target, {}, dependencies,
-						   base, depthReflections);
+		ObtainDepthProgram(*this, sourcePath, input, CompileMode(skipOptimizations), {}, dependencies, base, depthReflections);
 		if (base.HasProgram(ShaderProgramKind::Depth)) {
 			str difference;
 			if (!DepthProgramFitsInterface(*this, base, depthReflections, difference)) {
 				SLT_LOG_ERROR("Graphics", "shader '{}': its depth only program {} (no shadows)",
 							  sourcePath.ToString(), difference);
-				base.depthVertexCode.clear();
-				base.depthPixelCode.clear();
-				base.depthClipPixelCode.clear();
-				base.depthValuePixelCode.clear();
+				ClearDepthProgram(base);
 			}
 		}
 
@@ -1386,14 +1396,11 @@ namespace Shalltear {
 		}
 
 		DepthReflections depthReflections;
-		ObtainDepthProgram(sourcePath, integrator, depthProgram, depthValue, input, CompileMode(skipOptimizations), target,
-						   {defines.data(), defines.size()}, scratchDependencies, variant, depthReflections);
+		ObtainDepthProgram(*this, sourcePath, input, CompileMode(skipOptimizations), {defines.data(), defines.size()}, scratchDependencies, variant,
+						   depthReflections);
 		if (variant.HasProgram(ShaderProgramKind::Depth) && !DepthProgramFitsInterface(*this, variant, depthReflections, error)) {
 			SLT_LOG_ERROR("Graphics", "shader '{}': this keyword set's depth-only program {} (no shadows)", virtualPath, error);
-			variant.depthVertexCode.clear();
-			variant.depthPixelCode.clear();
-			variant.depthClipPixelCode.clear();
-			variant.depthValuePixelCode.clear();
+			ClearDepthProgram(variant);
 		}
 
 		variant.keywordHash = hash;

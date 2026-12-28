@@ -10,7 +10,9 @@
 #include "Shalltear/Core/Graphics/Camera.h"
 #include "Shalltear/Core/Graphics/InstancedMeshRenderer.h"
 #include "Shalltear/Core/Graphics/LODGroup.h"
+#include "Shalltear/Core/Graphics/ProceduralRenderer.h"
 #include "Shalltear/Core/Graphics/RHIDevice.h"
+#include "Shalltear/Core/Graphics/ShaderGlobals.h"
 #include "Shalltear/Core/Graphics/SkinnedMeshRenderer.h"
 
 #include <algorithm>
@@ -55,6 +57,35 @@ namespace {
 		}
 		return count;
 	}
+
+	class OccludingSheet : public ProceduralRenderer {
+	public:
+		SLT_REFLECT_COMPONENT(OccludingSheet, ProceduralRenderer)
+		SLT_END_REFLECT()
+
+		Handle<MaterialAsset> material;
+
+		void Declare(ProceduralPlan& plan) override {
+			plan.SetBounds(AABB(Vec3(-6.0f, 0.0f, 7.75f), Vec3(6.0f, 4.0f, 8.25f)));
+			plan.AddItem(material, Vec3(0.0f, 2.0f, 8.0f), ShadowCasting::Off);
+			plan.HideObjectsBehind(1);
+		}
+
+		void Record(ProceduralContext& context) override {
+			MeshVertex corners[6];
+			const Vec2 at[6] = {{0.0f, 0.0f}, {0.0f, 1.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {1.0f, 0.0f}};
+			for (u32 i = 0; i < 6; ++i) {
+				corners[i].position = Vec3(12.0f * at[i].x - 6.0f, 4.0f * at[i].y, 8.0f);
+				corners[i].normal = Vec3(0.0f, 0.0f, -1.0f);
+				corners[i].tangent = Vec3(1.0f, 0.0f, 0.0f);
+				corners[i].u = at[i].x;
+				corners[i].v = at[i].y;
+			}
+			context.DrawTriangles(corners, false);
+		}
+	};
+
+	SLT_REGISTER_TYPE(OccludingSheet)
 
 	bool FrameHasPass(const char* name) {
 		const GraphicsInternal::RenderGraph* graph = GraphicsInternal::GetFrameGraph();
@@ -289,6 +320,34 @@ namespace {
 										  "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
 										  "\tsurface.baseColor = baseColor.rgb;\n"
 										  "}\n";
+
+	constexpr const char* LIFTED_IN_PICTURE_SHADER = "#define SHALLTEAR_VERTEX_FUNCTION\n"
+													 "#pragma shalltear_template unlit\n"
+													 "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+													 "[[vk::binding(SHALLTEAR_GLOBALS_BINDING, 0)]] cbuffer ShalltearGlobals { float4 lift; };\n"
+													 "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+													 "#ifndef SHALLTEAR_SHADOW_PROGRAM\n"
+													 "\tvertex.positionOS = input.positionOS + lift.xyz;\n"
+													 "#endif\n"
+													 "}\n"
+													 "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
+													 "\tsurface.baseColor = baseColor.rgb;\n"
+													 "}\n";
+
+	constexpr const char* HOLED_IN_PICTURE_SHADER = "#define SHALLTEAR_VERTEX_FUNCTION\n"
+													"#pragma shalltear_template unlit\n"
+													"[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+													"void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+													"#ifndef SHALLTEAR_SHADOW_PROGRAM\n"
+													"\tvertex.positionOS.y += 0.01;\n"
+													"#endif\n"
+													"}\n"
+													"void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
+													"#ifndef SHALLTEAR_SHADOW_PROGRAM\n"
+													"\tclip(input.uv.x - 0.5);\n"
+													"#endif\n"
+													"\tsurface.baseColor = baseColor.rgb;\n"
+													"}\n";
 
 	constexpr const char* HOLED_SHADER = "#pragma shalltear_template unlit\n"
 										 "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
@@ -738,6 +797,75 @@ TEST_F(OcclusionCullingFixture, MovedAndSeenThroughCratesDraw) {
 		EXPECT_GE(Differing(above.whole, through.whole), 4u);
 		EXPECT_EQ(through.hidden, CRATES - 2);
 	}
+}
+
+TEST_F(OcclusionCullingFixture, RestingShadowsHideNothing) {
+	BuildYard();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	WriteProjectFile("Lifted.hlsl", LIFTED_IN_PICTURE_SHADER);
+	const Asset* shader = AssetDatabase::LoadAsset(Path("project://Lifted.hlsl"));
+	ASSERT_NE(shader, nullptr);
+	EXPECT_EQ(static_cast<const ShaderAsset*>(shader)->variants[SHADER_BASE_VARIANT].casterInputs, ShaderCasterInputs::None);
+	const Handle<MaterialAsset> lifted(LoadMaterial("Lifted.mat", shader->assetId, "\t\"colors\": { \"baseColor\": [1, 1, 0, 1] }"));
+	ASSERT_TRUE(lifted);
+	const Vec4 lift(0.0f, 12.0f, 0.0f, 0.0f);
+	ShaderGlobals::SetVector("lift", lift);
+	Settle();
+	const Pair before = Draw();
+	_crates[30]->SetMaterial(0, lifted);
+	const Pair above = Draw();
+	EXPECT_EQ(above.hidden, CRATES - 1);
+	EXPECT_EQ(Differing(above.culled, above.whole), 0u);
+	EXPECT_GE(Differing(before.whole, above.whole), 4u);
+
+	SceneSystem::Destroy(_floor->GetOwner());
+	_wall->SetMaterial(0, lifted);
+	ShaderGlobals::SetVector("lift", Vec4::Zero());
+	u32 hidden = 0;
+	for (u32 frame = 0; frame < 120; ++frame) {
+		hidden = std::max(hidden, Frame());
+	}
+	EXPECT_EQ(hidden, 0u);
+	ShaderGlobals::SetVector("lift", lift);
+	const Pair open = Draw();
+	EXPECT_EQ(Differing(open.culled, open.whole), 0u);
+	EXPECT_GE(Differing(before.whole, open.whole), 100u);
+	ShaderGlobals::SetVector("lift", Vec4::Zero());
+}
+
+TEST_F(OcclusionCullingFixture, HolesInPictureHideNothing) {
+	BuildYard();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	SceneSystem::Destroy(_floor->GetOwner());
+	SceneSystem::Destroy(_wall->GetOwner());
+	const Handle<OccludingSheet> sheet = SceneSystem::CreateObject("Sheet", _scene)->AddComponent<OccludingSheet>();
+	sheet->material = _red;
+	Settle();
+	WriteProjectFile("Holed.hlsl", HOLED_IN_PICTURE_SHADER);
+	const Asset* holed = AssetDatabase::LoadAsset(Path("project://Holed.hlsl"));
+	ASSERT_NE(holed, nullptr);
+	const ShaderVariant& code = static_cast<const ShaderAsset*>(holed)->variants[SHADER_BASE_VARIANT];
+	EXPECT_EQ(code.casterInputs, ShaderCasterInputs::None);
+	EXPECT_EQ(code.depthInputs, ShaderCasterInputs::MovedVertices | ShaderCasterInputs::DiscardedPixels);
+	sheet->material = Handle<MaterialAsset>(LoadMaterial("Holed.mat", holed->assetId, "\t\"colors\": { \"baseColor\": [1, 1, 1, 1] }"));
+	ASSERT_TRUE(sheet->material);
+	u32 hidden = 0;
+	for (u32 frame = 0; frame < 120; ++frame) {
+		hidden = std::max(hidden, Frame());
+	}
+	EXPECT_EQ(hidden, 0u);
+	const Pair pair = Draw();
+	EXPECT_EQ(Differing(pair.culled, pair.whole), 0u);
 }
 
 TEST_F(OcclusionCullingFixture, SeeThroughWallsHideNothing) {

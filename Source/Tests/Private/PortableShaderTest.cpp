@@ -211,7 +211,8 @@ namespace {
 
 	std::vector<const Vector<u8>*> Programs(const ShaderVariant& variant) {
 		return {&variant.vertexCode, &variant.pixelCode, &variant.depthVertexCode, &variant.depthPixelCode,
-				&variant.depthClipPixelCode, &variant.depthValuePixelCode, &variant.computeCode};
+				&variant.depthClipPixelCode, &variant.depthValuePixelCode, &variant.computeCode, &variant.shadowVertexCode,
+				&variant.shadowClipPixelCode};
 	}
 
 	std::vector<std::tuple<u32, u32, u32>> BindingsOutsideTheTable(const ShaderAsset& shader) {
@@ -409,6 +410,31 @@ namespace {
 
 } // namespace
 
+TEST_F(PortableShaderTest, ShadowProgramImportsForBrowsers) {
+	if (!UseTint()) {
+		GTEST_SKIP() << "Tint not found (python Scripts/fetch_prebuilt.py --web)";
+	}
+	const Guid guid = WriteShader("Resting.hlsl", "#define SHALLTEAR_VERTEX_FUNCTION\n"
+												  "#pragma shalltear_template lit\n"
+												  "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+												  "#ifndef SHALLTEAR_SHADOW_PROGRAM\n"
+												  "\tvertex.positionOS += sin(ShalltearTimeParameters().x);\n"
+												  "#endif\n"
+												  "}\n"
+												  "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n");
+	ShaderAsset* wgsl = ImportWGSL(guid);
+	if (!wgsl) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const ShaderVariant& base = wgsl->variants[SHADER_BASE_VARIANT];
+	EXPECT_NE(Text(base.shadowVertexCode).find("@vertex"), str::npos);
+	EXPECT_NE(base.shadowVertexCode, base.depthVertexCode);
+	EXPECT_TRUE(base.shadowClipPixelCode.empty());
+	EXPECT_EQ(base.casterInputs, ShaderCasterInputs::None);
+	EXPECT_EQ(base.depthInputs, ShaderCasterInputs::Frame | ShaderCasterInputs::MovedVertices);
+	Delete(wgsl);
+}
+
 TEST_F(PortableShaderTest, EngineShadersImportForBothTargets) {
 	if (!UseTint()) {
 		GTEST_SKIP() << "Tint not found (python Scripts/fetch_prebuilt.py --web)";
@@ -438,8 +464,8 @@ TEST_F(PortableShaderTest, EngineShadersImportForBothTargets) {
 					continue;
 				}
 				const str text = Text(*programs[index]);
-				const std::string_view entry = index == 0 || index == 2 ? "@vertex" : index == 6 ? "@compute"
-																								 : "@fragment";
+				const std::string_view entry = index == 0 || index == 2 || index == 7 ? "@vertex" : index == 6 ? "@compute"
+																											   : "@fragment";
 				EXPECT_NE(text.find(entry), str::npos) << path << " program " << index;
 				EXPECT_EQ(text.find("immediate"), str::npos) << path << " program " << index;
 			}

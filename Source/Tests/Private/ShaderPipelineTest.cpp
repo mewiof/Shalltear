@@ -9,11 +9,13 @@
 #include "Shalltear/Core/Graphics/ShaderReflection.h"
 #include "Shalltear/Core/Jobs/JobSystem.h"
 
+#include "DeviceLossHarness.h"
 #include "ShadingHarness.h"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <utility>
 
 using namespace Shalltear;
 
@@ -531,6 +533,86 @@ TEST_F(ShaderCompileFixture, RawDepthValueOnRequest) {
 	ASSERT_TRUE(plain.Import(Write("plain.hlsl", "#pragma shalltear_depth_program\n" + str(VALUE_PROGRAM_SHADER))));
 	EXPECT_FALSE(plain.depthValue);
 	EXPECT_TRUE(plain.variants[SHADER_BASE_VARIANT].depthValuePixelCode.empty());
+}
+
+namespace {
+
+	constexpr const char* RAISED_DEPTH_SHADER = R"(
+#ifndef RISE
+#define RISE 0.0
+#endif
+struct VSOutput { float4 positionCS : SV_Position; };
+VSOutput VSMain(uint vertexId : SV_VertexID) {
+	VSOutput output;
+	output.positionCS = float4(float(vertexId), RISE, 0.0, 1.0);
+	return output;
+}
+#ifdef SHALLTEAR_DEPTH_NO_COLOR
+void PSMain(VSOutput input) { clip(input.positionCS.x - 0.5); }
+#else
+float4 PSMain(VSOutput input) : SV_Target0 { return float4(1.0, 0.0, 0.0, 1.0); }
+#endif
+)";
+
+	constexpr const char* RISE_IN_SHADOWS = "#if defined(SHALLTEAR_SHADOW_PROGRAM) && defined(SHALLTEAR_DEPTH_PROGRAM)\n#define RISE 2.0\n#endif\n";
+
+} // anonymous namespace
+
+TEST_F(ShaderCompileFixture, ShadowProgramNeedsItsMacro) {
+	const auto compile = [&](const char* name, const str& head) {
+		ShaderAsset shader;
+		const bool imported = shader.Import(Write(name, head + RAISED_DEPTH_SHADER));
+		return imported ? std::move(shader.variants[SHADER_BASE_VARIANT]) : ShaderVariant{};
+	};
+	const ShaderVariant shared = compile("shared.hlsl", "#pragma shalltear_depth_program clip\n");
+	if (shared.vertexCode.empty()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	EXPECT_TRUE(shared.HasProgram(ShaderProgramKind::Depth));
+	EXPECT_FALSE(shared.HasProgram(ShaderProgramKind::Shadow));
+
+	const ShaderVariant clipped = compile("clipped.hlsl", str("#pragma shalltear_depth_program clip\n") + RISE_IN_SHADOWS);
+	EXPECT_TRUE(clipped.HasProgram(ShaderProgramKind::Shadow));
+	EXPECT_FALSE(clipped.shadowVertexCode.empty());
+	EXPECT_NE(clipped.shadowVertexCode, clipped.depthVertexCode);
+#if defined(SHALLTEAR_CONFIG_RELEASE)
+	EXPECT_EQ(clipped.depthVertexCode, shared.depthVertexCode);
+	EXPECT_TRUE(clipped.shadowClipPixelCode.empty());
+#endif
+
+	const ShaderVariant solid = compile("solid.hlsl", str("#pragma shalltear_depth_program\n") + RISE_IN_SHADOWS);
+	EXPECT_TRUE(solid.HasProgram(ShaderProgramKind::Shadow));
+	EXPECT_FALSE(solid.shadowVertexCode.empty());
+	EXPECT_TRUE(solid.shadowClipPixelCode.empty());
+
+	Write("rise.hlsli", RISE_IN_SHADOWS);
+	EXPECT_TRUE(compile("included.hlsl", "#pragma shalltear_depth_program\n#include \"rise.hlsli\"\n").HasProgram(ShaderProgramKind::Shadow));
+
+	const ShaderVariant undeclared = compile("undeclared.hlsl", RISE_IN_SHADOWS);
+	EXPECT_TRUE(undeclared.HasProgram(ShaderProgramKind::Forward));
+	EXPECT_FALSE(undeclared.HasProgram(ShaderProgramKind::Depth));
+	EXPECT_FALSE(undeclared.HasProgram(ShaderProgramKind::Shadow));
+}
+
+TEST_F(ShaderCompileFixture, BrokenShadowProgramFallsBack) {
+	const std::pair<const char*, const char*> breaks[] = {
+		{"its shadow program doesn't build (shadows use its depth program)", "#ifdef SHALLTEAR_SHADOW_PROGRAM\n#error no\n#endif\n"},
+		{"its shadow program it declares a descriptor the forward program does not (shadows use its depth program)",
+		 "#ifdef SHALLTEAR_SHADOW_PROGRAM\n[[vk::binding(0, 1)]] cbuffer Extra { float4 rise; };\n#define RISE rise.x\n#endif\n"},
+	};
+	for (const auto& [message, head] : breaks) {
+		SCOPED_TRACE(message);
+		DeviceLossTest::ScopedLog log;
+		ShaderAsset shader;
+		if (!shader.Import(Write("broken.hlsl", str("#pragma shalltear_depth_program clip\n") + head + RAISED_DEPTH_SHADER))) {
+			GTEST_SKIP() << "dxcompiler.dll unavailable";
+		}
+		const ShaderVariant& base = shader.variants[SHADER_BASE_VARIANT];
+		EXPECT_TRUE(base.HasProgram(ShaderProgramKind::Depth));
+		EXPECT_FALSE(base.HasProgram(ShaderProgramKind::Shadow));
+		EXPECT_EQ(base.casterInputs, base.depthInputs);
+		EXPECT_EQ(log.Delivered().Count(message), 1u) << log.Delivered().Joined();
+	}
 }
 
 namespace {

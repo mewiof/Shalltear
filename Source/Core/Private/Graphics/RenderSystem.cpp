@@ -1727,6 +1727,9 @@ namespace Shalltear {
 			if (!code) {
 				return {};
 			}
+			if (kind == ShaderProgramKind::Shadow && !code->HasProgram(kind)) {
+				kind = ShaderProgramKind::Depth;
+			}
 			if (!code->HasProgram(kind) || (kind == ShaderProgramKind::Depth && colorFormat == VALUE_FORMAT && code->depthValuePixelCode.empty())) {
 				return {};
 			}
@@ -1821,16 +1824,19 @@ namespace Shalltear {
 				return background ? RHI::StartComputePipeline(device, desc) : device.CreateComputePipeline(desc);
 			}
 
-			const bool depthOnly = kind == ShaderProgramKind::Depth;
+			const bool shadow = kind == ShaderProgramKind::Shadow;
+			const bool depthOnly = kind == ShaderProgramKind::Depth || shadow;
 			const bool noColor = colorFormat == RHI::Format::Unknown;
 			auto blob = [](const Vector<u8>& bytes) { return std::span<const u8>{bytes.data(), bytes.size()}; };
+			const Vector<u8>& depthVertexCode = shadow && !code->shadowVertexCode.empty() ? code->shadowVertexCode : code->depthVertexCode;
+			const Vector<u8>& clipPixelCode = shadow && !code->shadowClipPixelCode.empty() ? code->shadowClipPixelCode : code->depthClipPixelCode;
 			const bool valuePass = depthOnly && colorFormat == VALUE_FORMAT;
 			const bool clips = shader->integrator == ShaderTemplate::None
 								   ? !code->depthClipPixelCode.empty()
 								   : std::find(code->keywords.begin(), code->keywords.end(), ShaderAlphaClipKeyword) != code->keywords.end();
 			RHI::GraphicsPipelineDesc desc;
-			desc.vertexCode = depthOnly ? blob(code->depthVertexCode) : blob(code->vertexCode);
-			desc.pixelCode = depthOnly ? (noColor	  ? (clips || lodFade ? blob(code->depthClipPixelCode) : std::span<const u8>{})
+			desc.vertexCode = depthOnly ? blob(depthVertexCode) : blob(code->vertexCode);
+			desc.pixelCode = depthOnly ? (noColor	  ? (clips || lodFade ? blob(clipPixelCode) : std::span<const u8>{})
 										  : valuePass ? blob(code->depthValuePixelCode)
 													  : blob(code->depthPixelCode))
 									   : blob(code->pixelCode);
@@ -2747,7 +2753,7 @@ namespace Shalltear {
 			}
 		}
 
-		u64 CasterMaterialKey(const DrawMaterial& material, const RHI::Device& device, u64 frame) {
+		u64 DepthMaterialKey(const DrawMaterial& material, const RHI::Device& device, u64 frame, ShaderCasterInputs ShaderVariant::* inputs) {
 			const ShaderVariant* code = material.alpha ? nullptr : material.shader->GetVariant(material.variant);
 			if (!code || !code->HasProgram(ShaderProgramKind::Depth)) {
 				return 0;
@@ -2757,10 +2763,10 @@ namespace Shalltear {
 			key.Add((static_cast<u64>(material.shader->version) << 32) | material.variant);
 			key.Add(RenderStateKey(material.renderState));
 			key.AddValue(material.alphaClipThreshold);
-			if (HasFlag(code->casterInputs, ShaderCasterInputs::Frame)) {
+			if (HasFlag(code->*inputs, ShaderCasterInputs::Frame)) {
 				key.Add(frame);
 			}
-			if (HasFlag(code->casterInputs, ShaderCasterInputs::Material)) {
+			if (HasFlag(code->*inputs, ShaderCasterInputs::Material)) {
 				key.AddBytes({material.materialBlock, material.materialBlockSize});
 				for (u32 i = 0; i < material.textureCount; ++i) {
 					key.AddValue(material.textures[i].texture);
@@ -2781,7 +2787,7 @@ namespace Shalltear {
 		}
 
 		bool HidesOthers(const ShaderVariant* code, const RHI::ShaderRenderState& renderState) {
-			return code && code->casterInputs == ShaderCasterInputs::None && code->HasProgram(ShaderProgramKind::Depth) && WritesSolidDepth(renderState);
+			return code && code->depthInputs == ShaderCasterInputs::None && code->HasProgram(ShaderProgramKind::Depth) && WritesSolidDepth(renderState);
 		}
 
 		bool HidesOthers(const DrawMaterial& material) {
@@ -2819,7 +2825,7 @@ namespace Shalltear {
 				(renderState.depthCompare != RHI::DepthCompare::NearerOrEqual && renderState.depthCompare != RHI::DepthCompare::Nearer)) {
 				return -1.0f;
 			}
-			return HasFlag(code->casterInputs, ShaderCasterInputs::MovedVertices) ? material.shader->boundsMargin : 0.0f;
+			return HasFlag(code->depthInputs, ShaderCasterInputs::MovedVertices) ? material.shader->boundsMargin : 0.0f;
 		}
 
 		// results valid until arena reset
@@ -2883,7 +2889,7 @@ namespace Shalltear {
 					DrawMaterial* resolved = _arena.Construct<DrawMaterial>();
 					slot = CasterSlot{material, 0, false, true};
 					if (Resolve(material, *resolved)) {
-						slot.key = CasterMaterialKey(*resolved, device, frame);
+						slot.key = DepthMaterialKey(*resolved, device, frame, &ShaderVariant::casterInputs);
 						slot.looseBounds = slot.key != 0 && HasFlag(resolved->shader->GetVariant(resolved->variant)->casterInputs, ShaderCasterInputs::MovedVertices);
 					}
 				}
@@ -3712,7 +3718,7 @@ namespace Shalltear {
 			return item.castShadows != ShadowCasting::Off && shader && DrawsProceduralItem(*shader, *material) && HasDepthProgram(*shader, *material);
 		}
 
-		u64 ProceduralDepthKey(RenderState& state, const GraphicsInternal::ProceduralFrame::Item& item) {
+		u64 ProceduralDepthKey(RenderState& state, const GraphicsInternal::ProceduralFrame::Item& item, ShaderCasterInputs ShaderVariant::* inputs) {
 			const MaterialAsset* material = item.material.Get();
 			ShaderAsset* shader = material ? material->shader.Get() : nullptr;
 			if (!shader) {
@@ -3725,7 +3731,7 @@ namespace Shalltear {
 			drawn.alphaClipThreshold = material->alphaClipThreshold;
 			PackMaterialBlock(drawn, *state.extractionArena, shader, material);
 			ResolveMaterialTextures(drawn, *state.extractionArena, shader, material);
-			return CasterMaterialKey(drawn, *state.device, state.renderedFrames);
+			return DepthMaterialKey(drawn, *state.device, state.renderedFrames, inputs);
 		}
 
 		void TrackProceduralCasters(RenderState& state, GraphicsInternal::CasterTracker& tracker, std::span<const u32> procedural,
@@ -3755,7 +3761,7 @@ namespace Shalltear {
 				key.Add(caster.layers);
 				key.AddValue(caster.bounds);
 				for (u32 item = declared.firstItem; item < declared.firstItem + declared.itemCount; ++item) {
-					key.Add(revision != 0 ? ProceduralDepthKey(state, state.procedural.items[item]) : 0);
+					key.Add(revision != 0 ? ProceduralDepthKey(state, state.procedural.items[item], &ShaderVariant::casterInputs) : 0);
 					key.Add(static_cast<u64>(state.procedural.items[item].castShadows));
 				}
 				caster.key = key.Get();
@@ -5118,6 +5124,7 @@ namespace Shalltear {
 		};
 
 		struct DepthDrawBinding {
+			ShaderProgramKind program = ShaderProgramKind::Depth;
 			RHI::PipelineHandle pipeline{};
 			u64 material = ~0ull;
 			bool biasSet = false;
@@ -5129,7 +5136,7 @@ namespace Shalltear {
 						   const RHI::TransientAllocation& viewAllocation, u64 drawAddress, u32 value, bool& instanced,
 						   u32 samples = 1) {
 			RHI::PipelineHandle pipeline = GetOrCreatePipeline(entry.shader, colorFormat, depthFormat, &drawState, samples, entry.variant,
-															   ShaderProgramKind::Depth, &instanced, entry.lodFade != 0, PipelineUse::Draw, entry.materialId);
+															   bound.program, &instanced, entry.lodFade != 0, PipelineUse::Draw, entry.materialId);
 			if (!pipeline.IsValid()) {
 				return false;
 			}
@@ -5798,6 +5805,7 @@ namespace Shalltear {
 				complete = true;
 				const u64 missed = MissedDraws(state);
 				DepthDrawBinding bound;
+				bound.program = ShaderProgramKind::Shadow;
 				const u64 mapBits = ((1ull << plan.volumeCount) - 1) << plan.firstVolume;
 				auto draws = [mapBits, required = plan.required](const DrawEntry& entry) {
 					return (entry.volumeMask & mapBits) != 0 && (entry.volumeMask & required) == required;
@@ -9531,13 +9539,13 @@ namespace Shalltear {
 				const MaterialAsset* material = item->material.Get();
 				const ShaderAsset* shader = material ? material->shader.Get() : nullptr;
 				const ShaderVariant* code = shader ? shader->GetVariant(shader->FindVariant(material->keywordHash)) : nullptr;
-				if (!code || HasFlag(code->casterInputs, ShaderCasterInputs::DiscardedPixels) || !DrawsInPrepass(*item) ||
+				if (!code || HasFlag(code->depthInputs, ShaderCasterInputs::DiscardedPixels) || !DrawsInPrepass(*item) ||
 					!WritesSolidDepth(material->ResolveRenderState(shader->renderState))) {
 					return false;
 				}
 				GraphicsInternal::KeyMixer key;
 				key.Add(item->occluderRevision);
-				key.Add(ProceduralDepthKey(state, *item));
+				key.Add(ProceduralDepthKey(state, *item, &ShaderVariant::depthInputs));
 				out.bounds = declared.bounded ? declared.bounds : AABB::Empty();
 				key.AddValue(out.bounds);
 				out.key = key.Get();
@@ -11042,7 +11050,7 @@ namespace Shalltear {
 					renderState.depthCompare = RHI::DepthCompare::NearerOrEqual;
 					renderState.fill = RHI::FillMode::Solid;
 					GetOrCreatePipeline(shader, RHI::Format::Unknown, SHADOW_ATLAS_FORMAT, &renderState, state.MomentsActive() ? state.momentSamples : 1,
-										variant, ShaderProgramKind::Depth, nullptr, false, PipelineUse::Prepare, material->GetInstanceId());
+										variant, ShaderProgramKind::Shadow, nullptr, false, PipelineUse::Prepare, material->GetInstanceId());
 				}
 			}
 			state.preparedMaterials.clear();
@@ -11372,7 +11380,7 @@ namespace Shalltear {
 		RHI::ShaderRenderState renderState = material->ResolveRenderState(shader->renderState);
 		ShaderProgramKind program = ShaderProgramKind::Forward;
 		if (_pass != ProceduralPass::Scene) {
-			program = ShaderProgramKind::Depth;
+			program = _pass == ProceduralPass::Shadow ? ShaderProgramKind::Shadow : ShaderProgramKind::Depth;
 			renderState.blend = RHI::BlendMode::Opaque;
 			renderState.depth = RHI::DepthMode::TestWrite;
 			renderState.depthCompare = RHI::DepthCompare::NearerOrEqual;

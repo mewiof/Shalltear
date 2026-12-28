@@ -152,6 +152,33 @@ TEST_F(ShaderSetLimitFixture, DepthProgramPastItsRoomIsDropped) {
 	EXPECT_EQ(log.Delivered().Count(std::format("its depth only program reads {} set-0 resources", ROOM + 1).c_str()), 1u) << log.Delivered().Joined();
 }
 
+TEST_F(ShaderSetLimitFixture, ShadowProgramPastItsRoomIsDropped) {
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	ScopedLog log;
+	const Handle<ShaderAsset> shader = LoadShader(
+		"#pragma shalltear_depth_program clip\n" +
+		PassShader(Textures(ROOM, 0), "#ifdef SHALLTEAR_SHADOW_PROGRAM\n" + Sum(ROOM) + "#else\n" + Sum(1) + "#endif\n\treturn sum;\n"));
+	ASSERT_TRUE(shader.IsValid());
+	EXPECT_TRUE(shader->variants[SHADER_BASE_VARIANT].HasProgram(ShaderProgramKind::Depth));
+	EXPECT_FALSE(shader->variants[SHADER_BASE_VARIANT].HasProgram(ShaderProgramKind::Shadow));
+	EXPECT_EQ(log.Delivered().Count(std::format("its shadow program reads {} set-0 resources", ROOM + 1).c_str()), 1u) << log.Delivered().Joined();
+}
+
+TEST_F(ShaderSetLimitFixture, DroppedDepthProgramCastsNothing) {
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<ShaderAsset> shader = LoadShader(
+		"#pragma shalltear_depth_program clip\n" +
+		PassShader(Textures(ROOM, 0), "#if defined(SHALLTEAR_DEPTH_PROGRAM) && !defined(SHALLTEAR_SHADOW_PROGRAM)\n" + Sum(ROOM) + "#else\n" + Sum(1) +
+										  "#endif\n\treturn sum;\n"));
+	ASSERT_TRUE(shader.IsValid());
+	EXPECT_FALSE(shader->variants[SHADER_BASE_VARIANT].HasProgram(ShaderProgramKind::Depth));
+	EXPECT_FALSE(shader->variants[SHADER_BASE_VARIANT].HasProgram(ShaderProgramKind::Shadow));
+}
+
 TEST_F(ShaderSetLimitFixture, LitSurfaceReadsTwentyGlobals) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no device";

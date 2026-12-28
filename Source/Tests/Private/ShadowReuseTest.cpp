@@ -667,6 +667,27 @@ namespace {
 										 "}\n"
 										 "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n";
 
+	constexpr const char* RESTING_SHADER = "#define SHALLTEAR_VERTEX_FUNCTION\n"
+										   "#pragma shalltear_template lit\n"
+										   "#pragma shalltear_cull off\n"
+										   "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+										   "[[vk::binding(SHALLTEAR_GLOBALS_BINDING, 0)]] cbuffer ShalltearGlobals { float4 casterOffset; };\n"
+										   "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+										   "#ifndef SHALLTEAR_SHADOW_PROGRAM\n"
+										   "\tvertex.positionOS = input.positionOS + casterOffset.xyz;\n"
+										   "#endif\n"
+										   "}\n"
+										   "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n";
+
+	constexpr const char* GHOST_SHADER = "#pragma shalltear_template lit\n"
+										 "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+										 "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
+										 "\tsurface.alpha = 0.0;\n"
+										 "#ifdef SHALLTEAR_SHADOW_PROGRAM\n"
+										 "\tsurface.alpha = 1.0;\n"
+										 "#endif\n"
+										 "}\n";
+
 	constexpr Vec2I ViewSize{192, 144};
 	constexpr Vec3 DefaultEye{0.0f, 9.0f, -11.0f};
 	constexpr u32 EDGE_PIXELS = 12;
@@ -738,6 +759,7 @@ namespace {
 		Vec3 _at{};
 		Vec3 _up = Vec3::Up();
 		f32 _fov = 55.0f;
+		DebugView _debugView = DebugView::None;
 		std::vector<MeshAsset*> _ownedMeshes;
 
 		str ProjectSettingsDocument() const override { return "[Graphics]\n"; }
@@ -833,7 +855,14 @@ namespace {
 			desc.projection = Mat4::PerspectiveReverseZ(_fov, static_cast<f32>(ViewSize.x) / static_cast<f32>(ViewSize.y), 0.1f, 100.0f);
 			desc.cameraPosition = _eye;
 			desc.clearColor = Color::Black();
+			desc.debugView = _debugView;
 			return desc;
+		}
+
+		MaterialAsset* ShaderMaterial(const str& name, const char* source, const str& more = "") {
+			WriteProjectFile((name + ".hlsl").c_str(), source);
+			const Asset* shader = AssetDatabase::LoadAsset(Path("project://" + name + ".hlsl"));
+			return shader ? LoadMaterial((name + ".mat").c_str(), shader->assetId, more) : nullptr;
 		}
 
 		Shot Draw() {
@@ -1275,6 +1304,171 @@ TEST_F(ShadowReuseFixture, ShaderGlobalsRedrawEachFrame) {
 	EXPECT_EQ(Differing(after, DrawEachMap()), 0u);
 }
 
+TEST_F(ShadowReuseFixture, SwayingCasterRestsInItsMaps) {
+	BuildRoom();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<MaterialAsset> resting(ShaderMaterial("Resting", RESTING_SHADER));
+	const Handle<MaterialAsset> timed(ShaderMaterial("Timed", TIMED_SHADER));
+	ASSERT_TRUE(resting && timed);
+	const Handle<MeshRenderer> box = AddProp(_cube, Vec3(1.0f, 1.5f, 0.0f));
+	const std::pair<const char*, Handle<Light>> lights[] = {
+		{"sun", AddLamp(LightType::Directional, Vec3::Zero(), Vec3(0.4f, -1.0f, 0.3f))},
+		{"spot", AddLamp(LightType::Spot, Vec3(0.0f, 6.0f, 0.0f))},
+		{"point", AddLamp(LightType::Point, Vec3(0.0f, 5.0f, 0.0f))},
+	};
+	for (const ShadowFilter filter : {ShadowFilter::PCF, ShadowFilter::Moments}) {
+		UseProfile([&](GraphicsProfile& profile) { profile.shadowFilter = filter; });
+		for (const auto& [name, light] : lights) {
+			SCOPED_TRACE(str(name) + (filter == ShadowFilter::PCF ? " with PCF" : " with moments"));
+			for (const auto& [other, lamp] : lights) {
+				lamp->SetEnabled(lamp == light);
+			}
+			box->SetMaterial(0, resting);
+			box->SetCastShadows(ShadowCasting::ShadowsOnly);
+			ShaderGlobals::SetVector("casterOffset", Vec4::Zero());
+			const Shot still = Settle();
+			ShaderGlobals::SetVector("casterOffset", Vec4(-1.5f, 0.0f, 0.5f, 0.0f));
+			const Shot swayed = Draw();
+			EXPECT_EQ(swayed.stats.shadowMapsRendered, 0u);
+			EXPECT_GT(swayed.stats.shadowMapsReused, 0u);
+			EXPECT_EQ(Differing(swayed, still), 0u);
+			EXPECT_EQ(Differing(DrawEachMap(), still), 0u);
+			box->SetCastShadows(ShadowCasting::On);
+			EXPECT_GT(Differing(Draw(), still), 30u);
+			box->SetCastShadows(ShadowCasting::ShadowsOnly);
+			box->SetMaterial(0, timed);
+			EXPECT_GT(Differing(DrawEachMap(), still), 30u);
+		}
+	}
+	ShaderGlobals::SetVector("casterOffset", Vec4::Zero());
+}
+
+TEST_F(ShadowReuseFixture, RepairsSkipCastersOutOfReach) {
+	BuildRoom();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<MaterialAsset> resting(ShaderMaterial("Resting", RESTING_SHADER));
+	const Handle<MaterialAsset> plain(static_cast<MaterialAsset*>(AssetDatabase::LoadAsset(Path("engine://Materials/Default.mat"))));
+	ASSERT_TRUE(resting && plain);
+	std::vector<Handle<MeshRenderer>> trees;
+	for (i32 i = 0; i < 6; ++i) {
+		trees.push_back(AddProp(_cube, Vec3(2.0f * static_cast<f32>(i) - 5.0f, 1.0f, 4.0f), Vec3(1.0f, 2.0f, 1.0f)));
+	}
+	const Handle<MeshRenderer> walker = AddProp(_sphere, Vec3(-3.0f, 0.5f, -4.0f), Vec3(0.5f, 1.0f, 0.5f));
+	AddLamp(LightType::Directional, Vec3::Zero(), Vec3(0.4f, -1.0f, 0.3f));
+	AddLamp(LightType::Spot, Vec3(0.0f, 7.0f, 0.0f))->SetSpotAngleDeg(120.0f);
+	struct Row {
+		Handle<MaterialAsset> material;
+		u32 repairs = 0;
+		u32 draws = 0;
+	};
+	Row rows[] = {{plain}, {resting}};
+	for (Row& row : rows) {
+		for (const Handle<MeshRenderer>& tree : trees) {
+			tree->SetMaterial(0, row.material);
+		}
+		walker->GetOwner()->SetLocalPosition(Vec3(-3.0f, 0.5f, -4.0f));
+		Settle();
+		for (u32 frame = 1; frame <= 12; ++frame) {
+			walker->GetOwner()->SetLocalPosition(Vec3(-3.0f + 0.1f * static_cast<f32>(frame), 0.5f, -4.0f));
+			const Shot shot = Draw();
+			row.repairs += shot.stats.shadowMapsRendered;
+			row.draws += shot.stats.drawCalls + shot.stats.drawCallsSaved;
+		}
+	}
+	EXPECT_GT(rows[0].repairs, 0u);
+	EXPECT_EQ(rows[1].repairs, rows[0].repairs);
+	EXPECT_EQ(rows[1].draws, rows[0].draws);
+}
+
+TEST_F(ShadowReuseFixture, ProceduralCasterRestsInItsMaps) {
+	BuildRoom();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<DriftingCaster> drifting = SceneSystem::CreateObject("Drifting", _scene)->AddComponent<DriftingCaster>();
+	drifting->material = Handle<MaterialAsset>(ShaderMaterial("Resting", RESTING_SHADER));
+	ASSERT_TRUE(drifting->material);
+	drifting->casting = ShadowCasting::ShadowsOnly;
+	drifting->center = Vec3(1.0f, 2.0f, 0.0f);
+	drifting->revision = 1;
+	AddLamp(LightType::Spot, Vec3(0.0f, 6.0f, 0.0f));
+	ShaderGlobals::SetVector("casterOffset", Vec4::Zero());
+	const Shot still = Settle();
+	ShaderGlobals::SetVector("casterOffset", Vec4(-1.5f, 0.0f, 0.5f, 0.0f));
+	const Shot swayed = Draw();
+	EXPECT_EQ(swayed.stats.shadowMapsRendered, 0u);
+	EXPECT_EQ(Differing(swayed, still), 0u);
+	EXPECT_EQ(Differing(DrawEachMap(), still), 0u);
+	ShaderGlobals::SetVector("casterOffset", Vec4::Zero());
+	drifting->SetEnabled(false);
+	EXPECT_GT(Differing(DrawEachMap(), still), 30u);
+}
+
+TEST_F(ShadowReuseFixture, HoledCasterIsSolidInItsMaps) {
+	BuildRoom();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<MaterialAsset> ghost(ShaderMaterial("Ghost", GHOST_SHADER, "\t\"alphaClip\": 0.5"));
+	const Handle<MaterialAsset> solid(static_cast<MaterialAsset*>(AssetDatabase::LoadAsset(Path("engine://Materials/Default.mat"))));
+	ASSERT_TRUE(ghost && solid);
+	const Handle<MeshRenderer> box = AddProp(_cube, Vec3(1.0f, 1.5f, 0.0f));
+	AddLamp(LightType::Directional, Vec3::Zero(), Vec3(0.4f, -1.0f, 0.3f));
+	AddLamp(LightType::Spot, Vec3(0.0f, 6.0f, 0.0f));
+	box->SetMaterial(0, ghost);
+	const Shot byGhost = DrawEachMap();
+	box->SetMaterial(0, solid);
+	box->SetCastShadows(ShadowCasting::ShadowsOnly);
+	EXPECT_EQ(Differing(DrawEachMap(), byGhost), 0u);
+	box->SetCastShadows(ShadowCasting::Off);
+	box->SetEnabled(false);
+	EXPECT_GT(Differing(DrawEachMap(), byGhost), 30u);
+}
+
+TEST_F(ShadowReuseFixture, CameraDepthMovesWithThePicture) {
+	BuildRoom();
+	if (IsSkipped() || HasFatalFailure()) {
+		return;
+	}
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	const Handle<MaterialAsset> resting(ShaderMaterial("Resting", RESTING_SHADER));
+	ASSERT_TRUE(resting);
+	const Vec3 rest(1.0f, 1.5f, 0.0f);
+	const Vec3 offset(-1.5f, 0.0f, 0.5f);
+	const Handle<MeshRenderer> box = AddProp(_cube, rest);
+	box->SetMaterial(0, resting);
+	AddLamp(LightType::Directional, Vec3::Zero(), Vec3(0.4f, -1.0f, 0.3f));
+	for (const DebugView view : {DebugView::Normals, DebugView::Depth}) {
+		SCOPED_TRACE(static_cast<u32>(view));
+		_debugView = view;
+		box->GetOwner()->SetLocalPosition(rest);
+		ShaderGlobals::SetVector("casterOffset", Vec4(offset, 0.0f));
+		const Shot swayed = Draw();
+		ShaderGlobals::SetVector("casterOffset", Vec4::Zero());
+		EXPECT_GT(Differing(Draw(), swayed), 30u);
+		box->GetOwner()->SetLocalPosition(rest + offset);
+		EXPECT_EQ(Differing(Draw(), swayed), 0u);
+	}
+}
+
 TEST_F(ShadowReuseFixture, ShaderEditShowsAtOnce) {
 	BuildRoom();
 	if (IsSkipped() || HasFatalFailure()) {
@@ -1283,28 +1477,32 @@ TEST_F(ShadowReuseFixture, ShaderEditShowsAtOnce) {
 	if (!CompilerAvailable()) {
 		GTEST_SKIP() << "dxcompiler.dll unavailable";
 	}
-	const auto write = [&](const char* offset) {
-		WriteProjectFile("Bent.hlsl", str("#define SHALLTEAR_VERTEX_FUNCTION\n"
-										  "#pragma shalltear_template lit\n"
-										  "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
-										  "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n"
-										  "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
-										  "\tvertex.positionOS = input.positionOS + float3(") +
-										  offset + ", 0.0, 0.0);\n}\n");
+	const auto write = [&](const str& offset) {
+		WriteProjectFile("Bent.hlsl", "#define SHALLTEAR_VERTEX_FUNCTION\n"
+									  "#pragma shalltear_template lit\n"
+									  "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
+									  "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n"
+									  "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n" +
+										  offset + "}\n");
+		RenderSystem::NotifyShaderFileChanged(str((_root / "Bent.hlsl").generic_string()));
 	};
-	write("0.0");
+	const str aside = "\tvertex.positionOS.x -= 1.5;\n";
+	write("");
 	Asset* shader = AssetDatabase::LoadAsset(Path("project://Bent.hlsl"));
 	ASSERT_NE(shader, nullptr);
 	MaterialAsset* bent = LoadMaterial("Bent.mat", shader->assetId, "");
 	ASSERT_NE(bent, nullptr);
 	AddProp(_cube, Vec3(1.0f, 1.5f, 0.0f))->SetMaterial(0, Handle<MaterialAsset>(bent));
+	const Handle<Light> lamp = AddLamp(LightType::Spot, Vec3(0.0f, 6.0f, 0.0f));
+	ExpectShownAtOnce({
+		{"edit", [&] { write(aside); }},
+		{"picture only", [&] { write("#ifndef SHALLTEAR_SHADOW_PROGRAM\n" + aside + "#endif\n"); }},
+	});
+	SceneSystem::Destroy(lamp->GetOwner());
 	AddLamp(LightType::Spot, Vec3(0.0f, 6.0f, 0.0f));
 	ExpectShownAtOnce({
-		{"edit",
-		 [&] {
-			 write("-1.5");
-			 RenderSystem::NotifyShaderFileChanged(str((_root / "Bent.hlsl").generic_string()));
-		 }},
+		{"shadow maps only", [&] { write("#ifdef SHALLTEAR_SHADOW_PROGRAM\n" + aside + "#endif\n"); }},
+		{"edit undone", [&] { write(""); }},
 	});
 }
 

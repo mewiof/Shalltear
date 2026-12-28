@@ -15,7 +15,8 @@
 			"values": [
 				{ "name": "Forward", "value": 0 },
 				{ "name": "Depth", "value": 1 },
-				{ "name": "Compute", "value": 2 }
+				{ "name": "Compute", "value": 2 },
+				{ "name": "Shadow", "value": 3 }
 			]
 		},
 		{
@@ -179,6 +180,34 @@
 			"csharp": { "member": "DepthValuePixelCode", "kind": "setter" }
 		},
 		{
+			"id": "GetShadowVertexCode",
+			"cpp": "self->shadowVertexCode",
+			"returns": "list<u8>",
+			"params": [],
+			"csharp": { "member": "ShadowVertexCode", "kind": "getter" }
+		},
+		{
+			"id": "SetShadowVertexCode",
+			"cpp": "self->shadowVertexCode = Slots::ToVector<u8>(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "list<u8>" }],
+			"csharp": { "member": "ShadowVertexCode", "kind": "setter" }
+		},
+		{
+			"id": "GetShadowClipPixelCode",
+			"cpp": "self->shadowClipPixelCode",
+			"returns": "list<u8>",
+			"params": [],
+			"csharp": { "member": "ShadowClipPixelCode", "kind": "getter" }
+		},
+		{
+			"id": "SetShadowClipPixelCode",
+			"cpp": "self->shadowClipPixelCode = Slots::ToVector<u8>(value)",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "list<u8>" }],
+			"csharp": { "member": "ShadowClipPixelCode", "kind": "setter" }
+		},
+		{
 			"id": "GetComputeCode",
 			"cpp": "self->computeCode",
 			"returns": "list<u8>",
@@ -205,6 +234,20 @@
 			"returns": "void",
 			"params": [{ "name": "value", "type": "ShaderCasterInputs" }],
 			"csharp": { "member": "CasterInputs", "kind": "setter" }
+		},
+		{
+			"id": "GetDepthInputs",
+			"cpp": "self->depthInputs",
+			"returns": "ShaderCasterInputs",
+			"params": [],
+			"csharp": { "member": "DepthInputs", "kind": "getter" }
+		},
+		{
+			"id": "SetDepthInputs",
+			"cpp": "self->depthInputs = value",
+			"returns": "void",
+			"params": [{ "name": "value", "type": "ShaderCasterInputs" }],
+			"csharp": { "member": "DepthInputs", "kind": "setter" }
 		}
 	]
 }

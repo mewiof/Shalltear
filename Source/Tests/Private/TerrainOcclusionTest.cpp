@@ -185,6 +185,7 @@ TEST_F(TerrainOcclusionTest, ProjectGroundHidesWhenStill) {
 	}
 	WriteProjectFile("Ground.hlsl", GROUND_SHADER);
 	WriteProjectFile("Swaying.hlsl", str("#define SWAYS\n") + GROUND_SHADER);
+	WriteProjectFile("SwayingInPicture.hlsl", str("#ifndef SHALLTEAR_SHADOW_PROGRAM\n#define SWAYS\n#endif\n") + GROUND_SHADER);
 	str holed = str("#define HOLES\n") + GROUND_SHADER;
 	holed.replace(holed.find("clip value"), 10, "value");
 	WriteProjectFile("Holed.hlsl", holed);
@@ -193,7 +194,7 @@ TEST_F(TerrainOcclusionTest, ProjectGroundHidesWhenStill) {
 	const str color = "\t\"colors\": { \"baseColor\": [0.2, 0.4, 0.2, 1] }";
 	_terrain->SetMaterial(Handle<MaterialAsset>(LoadMaterial("Ground.mat", still->assetId, color)));
 	SettleHidden();
-	for (const str& name : {str("Swaying"), str("Holed")}) {
+	for (const str& name : {str("Swaying"), str("SwayingInPicture"), str("Holed")}) {
 		SCOPED_TRACE(name.c_str());
 		const Asset* shader = AssetDatabase::LoadAsset(Path("project://" + name + ".hlsl"));
 		ASSERT_NE(shader, nullptr);

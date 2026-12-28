@@ -500,7 +500,14 @@ TEST_F(AssetCookFixture, ShaderAssetRoundTripsSpirvAndInterface) {
 	for (u32 i = 0; i < 36; ++i) {
 		featured.depthValuePixelCode.push_back(static_cast<u8>(i * 7 + 3));
 	}
+	for (u32 i = 0; i < 28; ++i) {
+		featured.shadowVertexCode.push_back(static_cast<u8>(i * 9 + 1));
+	}
+	for (u32 i = 0; i < 20; ++i) {
+		featured.shadowClipPixelCode.push_back(static_cast<u8>(i * 11 + 2));
+	}
 	featured.casterInputs = ShaderCasterInputs::Material;
+	featured.depthInputs = ShaderCasterInputs::Frame | ShaderCasterInputs::DiscardedPixels;
 	original.variants.push_back(std::move(featured));
 
 	original.pushConstantSize = 64;
@@ -562,11 +569,14 @@ TEST_F(AssetCookFixture, ShaderAssetRoundTripsSpirvAndInterface) {
 		EXPECT_EQ(actual.depthPixelCode, expected.depthPixelCode) << "variant " << v;
 		EXPECT_EQ(actual.depthClipPixelCode, expected.depthClipPixelCode) << "variant " << v;
 		EXPECT_EQ(actual.depthValuePixelCode, expected.depthValuePixelCode) << "variant " << v;
+		EXPECT_EQ(actual.shadowVertexCode, expected.shadowVertexCode) << "variant " << v;
+		EXPECT_EQ(actual.shadowClipPixelCode, expected.shadowClipPixelCode) << "variant " << v;
 		EXPECT_EQ(actual.casterInputs, expected.casterInputs) << "variant " << v;
+		EXPECT_EQ(actual.depthInputs, expected.depthInputs) << "variant " << v;
 		EXPECT_TRUE(actual.computeCode.empty()) << "variant " << v;
 		payloadBytes += expected.vertexCode.size() + expected.pixelCode.size() +
 						expected.depthVertexCode.size() + expected.depthPixelCode.size() + expected.depthClipPixelCode.size() +
-						expected.depthValuePixelCode.size();
+						expected.depthValuePixelCode.size() + expected.shadowVertexCode.size() + expected.shadowClipPixelCode.size();
 	}
 	EXPECT_FALSE(restored.IsKernel());
 	EXPECT_EQ(cooked.source.payload.size(), payloadBytes);

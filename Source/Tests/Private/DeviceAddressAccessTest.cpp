@@ -340,7 +340,8 @@ TEST_F(EngineShaderSplitFixture, EngineShadersAccessMembersOnly) {
 		}
 		for (const ShaderVariant& variant : shader->variants) {
 			for (const Vector<u8>* program : {&variant.vertexCode, &variant.pixelCode, &variant.depthVertexCode, &variant.depthPixelCode,
-											  &variant.depthClipPixelCode, &variant.depthValuePixelCode, &variant.computeCode}) {
+											  &variant.depthClipPixelCode, &variant.depthValuePixelCode, &variant.shadowVertexCode,
+											  &variant.shadowClipPixelCode, &variant.computeCode}) {
 				const AddressAccesses counts = CountAddressAccesses(*program);
 				EXPECT_EQ(counts.whole, 0u) << relative;
 				uiLoads += relative == "UI.hlsl" && program == &variant.vertexCode ? counts.loads : 0u;

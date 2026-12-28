@@ -13,6 +13,7 @@ public enum ShaderProgramKind : byte {
 	Forward = 0,
 	Depth = 1,
 	Compute = 2,
+	Shadow = 3,
 }
 
 public enum ShaderTemplate : byte {
@@ -309,6 +310,54 @@ public unsafe partial class ShaderVariant {
 		}
 	}
 
+	public byte[] ShadowVertexCode {
+		get {
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			int status = Bindings.table.shaderVariantGetShadowVertexCode(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "ShaderVariant.ShadowVertexCode");
+			}
+			return SlotValues.Array<byte>(slots + 1);
+		}
+		set {
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			fixed (byte* valueData = value) {
+				slots[1] = (ulong)valueData;
+				slots[2] = (ulong)value.Length;
+				int status = Bindings.table.shaderVariantSetShadowVertexCode(slots, slots + 3);
+				if (status != Bridge.OK) {
+					throw Bridge.Failure(status, "ShaderVariant.ShadowVertexCode");
+				}
+			}
+		}
+	}
+
+	public byte[] ShadowClipPixelCode {
+		get {
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			int status = Bindings.table.shaderVariantGetShadowClipPixelCode(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "ShaderVariant.ShadowClipPixelCode");
+			}
+			return SlotValues.Array<byte>(slots + 1);
+		}
+		set {
+			ulong* slots = stackalloc ulong[3];
+			slots[0] = Pointer;
+			fixed (byte* valueData = value) {
+				slots[1] = (ulong)valueData;
+				slots[2] = (ulong)value.Length;
+				int status = Bindings.table.shaderVariantSetShadowClipPixelCode(slots, slots + 3);
+				if (status != Bridge.OK) {
+					throw Bridge.Failure(status, "ShaderVariant.ShadowClipPixelCode");
+				}
+			}
+		}
+	}
+
 	public byte[] ComputeCode {
 		get {
 			ulong* slots = stackalloc ulong[3];
@@ -350,6 +399,27 @@ public unsafe partial class ShaderVariant {
 			int status = Bindings.table.shaderVariantSetCasterInputs(slots, slots + 2);
 			if (status != Bridge.OK) {
 				throw Bridge.Failure(status, "ShaderVariant.CasterInputs");
+			}
+		}
+	}
+
+	public ShaderCasterInputs DepthInputs {
+		get {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			int status = Bindings.table.shaderVariantGetDepthInputs(slots, slots + 1);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "ShaderVariant.DepthInputs");
+			}
+			return (ShaderCasterInputs)(byte)slots[1];
+		}
+		set {
+			ulong* slots = stackalloc ulong[2];
+			slots[0] = Pointer;
+			slots[1] = (ulong)(byte)value;
+			int status = Bindings.table.shaderVariantSetDepthInputs(slots, slots + 2);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "ShaderVariant.DepthInputs");
 			}
 		}
 	}

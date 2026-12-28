@@ -16,6 +16,8 @@ namespace {
 		struct Inputs {
 			ShaderCasterInputs solid = ShaderCasterInputs::Frame;
 			ShaderCasterInputs clipped = ShaderCasterInputs::Frame;
+			ShaderCasterInputs solidDepth = ShaderCasterInputs::Frame;
+			ShaderCasterInputs clippedDepth = ShaderCasterInputs::Frame;
 		};
 
 		Inputs Read(const char* path) {
@@ -30,6 +32,8 @@ namespace {
 			EXPECT_NE(clipped, SHADER_BASE_VARIANT);
 			inputs.solid = shader->variants[SHADER_BASE_VARIANT].casterInputs;
 			inputs.clipped = shader->variants[clipped].casterInputs;
+			inputs.solidDepth = shader->variants[SHADER_BASE_VARIANT].depthInputs;
+			inputs.clippedDepth = shader->variants[clipped].depthInputs;
 			AssetDatabase::UnloadAsset(shader);
 			return inputs;
 		}
@@ -119,6 +123,44 @@ TEST_F(CasterInputsFixture, SurfaceReadsSetCasterInputs) {
 		const Inputs inputs = Classify(row.declarations, row.vertex, row.surface);
 		EXPECT_EQ(static_cast<u32>(inputs.solid), static_cast<u32>(row.solid));
 		EXPECT_EQ(static_cast<u32>(inputs.clipped), static_cast<u32>(row.clipped));
+		EXPECT_EQ(inputs.solidDepth, inputs.solid);
+		EXPECT_EQ(inputs.clippedDepth, inputs.clipped);
+	}
+}
+
+TEST_F(CasterInputsFixture, ShadowProgramHasItsInputs) {
+	if (!CompilerAvailable()) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable";
+	}
+	struct Row {
+		const char* name;
+		const char* vertex;
+		const char* surface;
+		ShaderCasterInputs solid;
+		ShaderCasterInputs clipped;
+		ShaderCasterInputs solidDepth;
+		ShaderCasterInputs clippedDepth;
+	};
+	constexpr ShaderCasterInputs none = ShaderCasterInputs::None;
+	constexpr ShaderCasterInputs frame = ShaderCasterInputs::Frame;
+	constexpr ShaderCasterInputs moved = ShaderCasterInputs::MovedVertices;
+	const Row rows[] = {
+		{"wind in the picture only", "#ifndef SHALLTEAR_SHADOW_PROGRAM\n\tvertex.positionOS += sin(ShalltearTimeParameters().x);\n#endif\n", "",
+		 none, none, frame | moved, frame | moved},
+		{"wind in shadow maps only", "#ifdef SHALLTEAR_SHADOW_PROGRAM\n\tvertex.positionOS += sin(ShalltearTimeParameters().x);\n#endif\n", "",
+		 frame | moved, frame | moved, none, none},
+		{"fade by the camera's distance", "",
+		 "#ifndef SHALLTEAR_SHADOW_PROGRAM\n\tsurface.alpha = saturate(distance(input.positionWS, sltCameraPosition));\n#endif\n", none, none, none, frame},
+		{"alpha by material in shadow maps", "", "#ifdef SHALLTEAR_SHADOW_PROGRAM\n\tsurface.alpha = tint.a;\n#endif\n", none,
+		 ShaderCasterInputs::Material, none, none},
+	};
+	for (const Row& row : rows) {
+		SCOPED_TRACE(row.name);
+		const Inputs inputs = Classify(MATERIAL, row.vertex, row.surface);
+		EXPECT_EQ(static_cast<u32>(inputs.solid), static_cast<u32>(row.solid));
+		EXPECT_EQ(static_cast<u32>(inputs.clipped), static_cast<u32>(row.clipped));
+		EXPECT_EQ(static_cast<u32>(inputs.solidDepth), static_cast<u32>(row.solidDepth));
+		EXPECT_EQ(static_cast<u32>(inputs.clippedDepth), static_cast<u32>(row.clippedDepth));
 	}
 }
 
@@ -133,19 +175,29 @@ TEST_F(CasterInputsFixture, RawDepthProgramsSetCasterInputs) {
 		const char* vertex;
 		const char* pixel;
 		ShaderCasterInputs inputs;
+		ShaderCasterInputs depthInputs;
 	};
 	const Row rows[] = {
-		{"own positions", "", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz * float(vertexId));\n", "", loose},
-		{"time", "", "\toutput.positionCS = ShalltearClipFromRWS(ShalltearTimeParameters().xyz);\n", "", ShaderCasterInputs::Frame | loose},
-		{"camera position", "", "\toutput.positionCS = ShalltearClipFromRWS(sltCameraPosition * 0.5);\n", "", ShaderCasterInputs::Frame | loose},
-		{"global", "", "\toutput.positionCS = ShalltearClipFromRWS(wind.xyz);\n", "", ShaderCasterInputs::Frame | loose},
-		{"material", "", "\toutput.positionCS = ShalltearClipFromRWS(tint.xyz);\n", "", ShaderCasterInputs::Material | loose},
-		{"clip in color only", "", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(ShalltearTimeParameters().x);\n",
-		 ShaderCasterInputs::DiscardedPixels | loose},
-		{"clipped by time", " clip", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(ShalltearTimeParameters().x);\n",
+		{"own positions", "", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz * float(vertexId));\n", "", loose, loose},
+		{"time", "", "\toutput.positionCS = ShalltearClipFromRWS(ShalltearTimeParameters().xyz);\n", "", ShaderCasterInputs::Frame | loose,
 		 ShaderCasterInputs::Frame | loose},
-		{"clipped by material", " clip", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(tint.a - 0.5);\n",
+		{"camera position", "", "\toutput.positionCS = ShalltearClipFromRWS(sltCameraPosition * 0.5);\n", "", ShaderCasterInputs::Frame | loose,
+		 ShaderCasterInputs::Frame | loose},
+		{"global", "", "\toutput.positionCS = ShalltearClipFromRWS(wind.xyz);\n", "", ShaderCasterInputs::Frame | loose, ShaderCasterInputs::Frame | loose},
+		{"material", "", "\toutput.positionCS = ShalltearClipFromRWS(tint.xyz);\n", "", ShaderCasterInputs::Material | loose,
 		 ShaderCasterInputs::Material | loose},
+		{"clip in color only", "", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(ShalltearTimeParameters().x);\n",
+		 ShaderCasterInputs::DiscardedPixels | loose, ShaderCasterInputs::DiscardedPixels | loose},
+		{"clipped by time", " clip", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(ShalltearTimeParameters().x);\n",
+		 ShaderCasterInputs::Frame | loose, ShaderCasterInputs::Frame | loose},
+		{"clipped by material", " clip", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n", "\tclip(tint.a - 0.5);\n",
+		 ShaderCasterInputs::Material | loose, ShaderCasterInputs::Material | loose},
+		{"time in the picture only", "",
+		 "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n#ifndef SHALLTEAR_SHADOW_PROGRAM\n\toutput.positionCS.x += "
+		 "ShalltearTimeParameters().x;\n#endif\n",
+		 "", loose, ShaderCasterInputs::Frame | loose},
+		{"clipped by time in shadow maps", " clip", "\toutput.positionCS = ShalltearClipFromRWS(gPush.color.xyz);\n",
+		 "#ifdef SHALLTEAR_SHADOW_PROGRAM\n\tclip(ShalltearTimeParameters().x);\n#endif\n", ShaderCasterInputs::Frame | loose, loose},
 	};
 	for (const Row& row : rows) {
 		SCOPED_TRACE(row.name);
@@ -164,6 +216,7 @@ TEST_F(CasterInputsFixture, RawDepthProgramsSetCasterInputs) {
 		ASSERT_NE(shader, nullptr);
 		ASSERT_TRUE(shader->variants[SHADER_BASE_VARIANT].HasProgram(ShaderProgramKind::Depth));
 		EXPECT_EQ(static_cast<u32>(shader->variants[SHADER_BASE_VARIANT].casterInputs), static_cast<u32>(row.inputs));
+		EXPECT_EQ(static_cast<u32>(shader->variants[SHADER_BASE_VARIANT].depthInputs), static_cast<u32>(row.depthInputs));
 		AssetDatabase::UnloadAsset(shader);
 	}
 	auto* ground = static_cast<ShaderAsset*>(AssetDatabase::LoadAsset(Path("engine://Shaders/Terrain/Terrain.hlsl")));
@@ -179,4 +232,5 @@ TEST_F(CasterInputsFixture, UnreadableCodeCountsAsUnknown) {
 	EXPECT_EQ(ReadCasterInputs(junk, {}, true), unknown);
 	EXPECT_EQ(ReadRawCasterInputs(junk, {}, false), unknown);
 	EXPECT_EQ(ShaderVariant{}.casterInputs, unknown);
+	EXPECT_EQ(ShaderVariant{}.depthInputs, unknown);
 }

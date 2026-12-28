@@ -2634,10 +2634,16 @@ internal unsafe struct SltBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetDepthClipPixelCode;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetDepthValuePixelCode;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetDepthValuePixelCode;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetShadowVertexCode;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetShadowVertexCode;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetShadowClipPixelCode;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetShadowClipPixelCode;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetComputeCode;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetComputeCode;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetCasterInputs;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetCasterInputs;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantGetDepthInputs;
+	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantSetDepthInputs;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantShaderVariantDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantShaderVariantNew;
 	public delegate* unmanaged<ulong*, ulong*, int> shaderVariantShaderPragmasDelete;
@@ -4616,7 +4622,7 @@ internal unsafe struct SltBindings {
 }
 
 internal static unsafe class Bindings {
-	internal const ulong LAYOUT_HASH = 0xd0b22c3948f88d15;
+	internal const ulong LAYOUT_HASH = 0xa7d5ede16a429149;
 
 	internal static SltBindings table;
 

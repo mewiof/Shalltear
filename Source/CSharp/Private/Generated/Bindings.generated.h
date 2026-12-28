@@ -7,8 +7,8 @@
 
 #include <stdint.h>
 
-#define SLT_BRIDGE_LAYOUT_HASH 0xd0b22c3948f88d15ull
-#define SLT_BINDINGS_INPUT_DIGEST 0x3799ddbd0cba364dull
+#define SLT_BRIDGE_LAYOUT_HASH 0xa7d5ede16a429149ull
+#define SLT_BINDINGS_INPUT_DIGEST 0x2a24c70ef21f0d54ull
 
 typedef struct SltString SltString;
 
@@ -2686,10 +2686,16 @@ typedef struct SltBindings {
 	int32_t (*shaderVariantSetDepthClipPixelCode)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantGetDepthValuePixelCode)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantSetDepthValuePixelCode)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantGetShadowVertexCode)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantSetShadowVertexCode)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantGetShadowClipPixelCode)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantSetShadowClipPixelCode)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantGetComputeCode)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantSetComputeCode)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantGetCasterInputs)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantSetCasterInputs)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantGetDepthInputs)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*shaderVariantSetDepthInputs)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantShaderVariantDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantShaderVariantNew)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*shaderVariantShaderPragmasDelete)(const uint64_t* arguments, uint64_t* results);

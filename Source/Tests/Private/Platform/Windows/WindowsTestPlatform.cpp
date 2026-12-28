@@ -529,6 +529,14 @@ namespace TestPlatform {
 		RunCommand("icacls \"" + file + "\" /remove:d \"*S-1-1-0\"", exitCode);
 	}
 
+	bool MakeFolderLink(const str& link, const str& target) {
+		const str from = std::filesystem::path(link).make_preferred().string();
+		const str to = std::filesystem::path(target).make_preferred().string();
+		int exitCode = 0;
+		RunCommand("mklink /J \"" + from + "\" \"" + to + "\"", exitCode);
+		return exitCode == 0;
+	}
+
 	bool OpenFileRefusesDelete() {
 		return true;
 	}

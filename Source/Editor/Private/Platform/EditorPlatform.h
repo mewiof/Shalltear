@@ -44,6 +44,9 @@ namespace Shalltear::EditorPlatform {
 	void KillProcess(void* process);
 	void ReleaseProcess(void* process);
 
+	// links removed (not followed)
+	SHALLTEAR_EDITOR_API bool RemoveTree(const str& path, str& outError);
+
 	bool OpenWithDefaultApplication(const str& path);
 	bool RevealInFileManager(const str& path, bool isDirectory);
 

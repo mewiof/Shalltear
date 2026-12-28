@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <string>
+#include <system_error>
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -22,6 +23,40 @@ namespace Shalltear::EditorPlatform {
 			HANDLE handle = nullptr;
 			bool cancelled = false;
 		};
+
+		DWORD RemovalError() {
+			const DWORD error = ::GetLastError();
+			return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? DWORD{ERROR_SUCCESS} : error;
+		}
+
+		// damn fs::remove_all deletes files behind junctions
+		DWORD RemoveEntry(const std::wstring& path, const WIN32_FIND_DATAW& entry) {
+			const bool isFolder = (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+			// cloud folders are reparse points too
+			const bool isLink = (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && IsReparseTagNameSurrogate(entry.dwReserved0);
+			if (isFolder && !isLink) {
+				WIN32_FIND_DATAW child{};
+				HANDLE find = ::FindFirstFileW((path + L"\\*").c_str(), &child);
+				if (find == INVALID_HANDLE_VALUE) {
+					return RemovalError();
+				}
+				DWORD firstError = ERROR_SUCCESS;
+				do {
+					const std::wstring_view name = child.cFileName;
+					const DWORD error = name == L"." || name == L".." ? DWORD{ERROR_SUCCESS} : RemoveEntry(path + L"\\" + child.cFileName, child);
+					firstError = firstError == ERROR_SUCCESS ? error : firstError;
+				} while (::FindNextFileW(find, &child));
+				::FindClose(find);
+				if (firstError != ERROR_SUCCESS) {
+					return firstError;
+				}
+			}
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_READONLY) != 0) {
+				::SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);
+			}
+			const BOOL removed = isFolder ? ::RemoveDirectoryW(path.c_str()) : ::DeleteFileW(path.c_str());
+			return removed ? DWORD{ERROR_SUCCESS} : RemovalError();
+		}
 
 		bool IsHidden(const wchar_t* entry, std::span<const std::string_view> hiddenVariables) {
 			for (std::string_view name : hiddenVariables) {
@@ -213,6 +248,37 @@ namespace Shalltear::EditorPlatform {
 		if (process) {
 			::CloseHandle(static_cast<HANDLE>(process));
 		}
+	}
+
+	bool RemoveTree(const str& path, str& outError) {
+		outError.clear();
+		if (path.empty()) {
+			return true;
+		}
+		std::error_code ec;
+		std::wstring wide = std::filesystem::absolute(std::filesystem::path(StringUtil::UTF8ToWide(path)), ec).lexically_normal().make_preferred().wstring();
+		while (!wide.empty() && wide.back() == L'\\') {
+			wide.pop_back();
+		}
+		if (!wide.starts_with(L"\\\\")) {
+			wide = L"\\\\?\\" + wide;
+		} else if (!wide.starts_with(L"\\\\?\\")) {
+			wide = L"\\\\?\\UNC" + wide.substr(1);
+		}
+		WIN32_FIND_DATAW entry{};
+		HANDLE find = ::FindFirstFileW(wide.c_str(), &entry);
+		DWORD error = find == INVALID_HANDLE_VALUE ? RemovalError() : DWORD{ERROR_SUCCESS};
+		if (find != INVALID_HANDLE_VALUE) {
+			::FindClose(find);
+			error = RemoveEntry(wide, entry);
+		}
+		if (error != ERROR_SUCCESS) {
+			outError = std::system_category().message(static_cast<int>(error));
+			if (outError.ends_with('.')) {
+				outError.pop_back();
+			}
+		}
+		return error == ERROR_SUCCESS;
 	}
 
 	bool OpenWithDefaultApplication(const str& path) {

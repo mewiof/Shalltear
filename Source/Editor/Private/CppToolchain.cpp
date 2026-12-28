@@ -8,6 +8,7 @@
 #include "Shalltear/Editor/ScriptProjectOps.h"
 
 #include "Shalltear/Editor/ChildProcess.h"
+#include "CppToolchainInternal.h"
 #include "Platform/EditorPlatform.h"
 
 #include <chrono>
@@ -17,14 +18,45 @@
 #include <system_error>
 #include <thread>
 
+namespace Shalltear::CppToolchainInternal {
+
+	str ProbeVersion(const str& toolPath) {
+		constexpr int PROBE_TIMEOUT_MS = 4000;
+		constexpr int PROBE_POLL_MS = 10;
+		ChildProcess process;
+		if (!process.Start("\"" + toolPath + "\" --version", {})) {
+			return {};
+		}
+		Vector<str> lines{GetMemoryResource(MemTag::Editor)};
+		i32 exitCode = 0;
+		for (int waited = 0; waited < PROBE_TIMEOUT_MS; waited += PROBE_POLL_MS) {
+			process.DrainLines(lines);
+			if (process.TryFinish(exitCode)) {
+				process.DrainLines(lines);
+				break;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(PROBE_POLL_MS));
+		}
+		if (process.IsRunning()) {
+			process.Kill();
+			return {};
+		}
+		for (const str& line : lines) {
+			str trimmed = StringUtil::Trim(line);
+			if (!trimmed.empty()) {
+				return trimmed;
+			}
+		}
+		return {};
+	}
+
+} // namespace Shalltear::CppToolchainInternal
+
 namespace Shalltear::CppToolchain {
 
 	namespace {
 
 		namespace fs = std::filesystem;
-
-		constexpr int PROBE_TIMEOUT_MS = 4000;
-		constexpr int PROBE_POLL_MS = 10;
 
 		str EnvironmentValue(const char* name) {
 			const char* value = std::getenv(name);
@@ -133,34 +165,6 @@ namespace Shalltear::CppToolchain {
 			return {};
 		}
 
-		str ProbeVersion(const str& toolPath) {
-			ChildProcess process;
-			if (!process.Start("\"" + toolPath + "\" --version", {})) {
-				return {};
-			}
-			Vector<str> lines{GetMemoryResource(MemTag::Editor)};
-			i32 exitCode = 0;
-			for (int waited = 0; waited < PROBE_TIMEOUT_MS; waited += PROBE_POLL_MS) {
-				process.DrainLines(lines);
-				if (process.TryFinish(exitCode)) {
-					process.DrainLines(lines);
-					break;
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds(PROBE_POLL_MS));
-			}
-			if (process.IsRunning()) {
-				process.Kill();
-				return {};
-			}
-			for (const str& line : lines) {
-				str trimmed = StringUtil::Trim(line);
-				if (!trimmed.empty()) {
-					return trimmed;
-				}
-			}
-			return {};
-		}
-
 		ToolInfo ResolveTool(std::string_view name, const Vector<std::string_view>& executableNames, const str& overridePath,
 							 const Vector<str>& bundledDirectories, const Vector<str>& pathDirectories,
 							 const Vector<str>& extraDirectories, bool probeVersions) {
@@ -189,7 +193,7 @@ namespace Shalltear::CppToolchain {
 				info.status = ToolStatus::Found;
 				return info;
 			}
-			info.version = ProbeVersion(info.path);
+			info.version = CppToolchainInternal::ProbeVersion(info.path);
 			info.status = info.version.empty() ? ToolStatus::Unusable : ToolStatus::Found;
 			return info;
 		}

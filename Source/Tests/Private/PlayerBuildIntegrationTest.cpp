@@ -1284,7 +1284,7 @@ TEST_F(PlayerBuildIntegrationTest, PipelineRunsStaticPlayer) {
 	EXPECT_EQ(memoryReport(blindLog), memoryReport(secondLog));
 
 	str ninjaFile = FileSystem::ReadTextFile(
-		Path(BuildPipeline::GetIntermediateDirectory(Root(), "Windows") + "/build.ninja"), MemTag::Editor);
+		Path(BuildPipeline::GetIntermediateDirectory(Root(), "Windows") + "/Compile/build.ninja"), MemTag::Editor);
 	ASSERT_FALSE(ninjaFile.empty());
 	constexpr std::string_view WholeArchive = "/WHOLEARCHIVE:";
 	constexpr std::string_view GnuWholeArchive = "-Wl,--whole-archive ";
@@ -2270,6 +2270,58 @@ TEST_F(PlayerBuildIntegrationTest, SwitchedSDKReachesTheNextBuild) {
 		refusedAtConfigure = refusedAtConfigure || issue.message.find("configure failed") != str::npos;
 	}
 	EXPECT_TRUE(refusedAtConfigure) << DescribeFailure(second);
+}
+
+TEST_F(PlayerBuildIntegrationTest, MovedAndScriptedProjectBuildsAgain) {
+	const std::filesystem::path first = _root / "First";
+	const std::filesystem::path second = _root / "Second";
+	std::filesystem::create_directories(first / "Assets");
+	Config projectFile;
+	projectFile.SetString("Project", "name", "Mover");
+	ASSERT_TRUE(projectFile.Save(Path(first.generic_string() + "/Project.ini")));
+	BuildProfile profile;
+	profile.name = "Game";
+	profile.target = SLT_TEST_HOST_TARGET;
+	profile.SetList("scenes", Vector<str>{});
+	profile.SetString("configuration", _config);
+	ASSERT_TRUE(BuildProfileOps::SaveProfile(BuildProfileOps::GetProfilePath(first.generic_string(), "Game"), profile));
+
+	auto write = [](const std::filesystem::path& file) {
+		std::filesystem::create_directories(file.parent_path());
+		std::ofstream(file) << "x";
+	};
+	auto build = [this](const std::filesystem::path& project) {
+		const BuildResult result = Build({"Game"}, project.generic_string());
+		return result.profiles.size() == 1 && result.profiles[0].outcome == BuildOutcome::Succeeded ? str("built") : DescribeFailure(result);
+	};
+	const std::filesystem::path folder = std::filesystem::path("Library") / "Player" / "Game";
+	for (const char* entry : {"CMakeCache.txt", "CMakeFiles/old.txt", "GameLib/old.a", "symbols/Shipped.map"}) {
+		write(first / folder / entry);
+	}
+
+	ASSERT_EQ(build(first), "built");
+	for (const char* entry : {"CMakeCache.txt", "CMakeFiles", "GameLib"}) {
+		EXPECT_FALSE(std::filesystem::exists(first / folder / entry)) << entry;
+	}
+	EXPECT_TRUE(std::filesystem::exists(first / folder / "symbols" / "Shipped.map"));
+
+	write(first / folder / "Compile" / "Marker.txt");
+	ASSERT_EQ(build(first), "built");
+	EXPECT_TRUE(std::filesystem::exists(first / folder / "Compile" / "Marker.txt"));
+
+	std::filesystem::rename(first, second);
+	ASSERT_EQ(build(second), "built");
+	EXPECT_FALSE(std::filesystem::exists(second / folder / "Compile" / "Marker.txt"));
+	EXPECT_TRUE(std::filesystem::exists(second / folder / "symbols" / "Shipped.map"));
+
+	ScriptProjectOps::ScaffoldOptions options;
+	options.moduleName = "Mover";
+	options.sdkRoot = SDKRoot();
+	options.editorExecutable = ScriptProjectOps::GetEditorExecutablePath();
+	ScriptProjectOps::ScaffoldResult scaffolded;
+	ASSERT_TRUE(ScriptProjectOps::ScaffoldScriptProject(second.generic_string(), options, scaffolded));
+	ASSERT_EQ(build(second), "built");
+	EXPECT_NE(ReadAllBytes(second / "Builds" / "Game" / "Mover" SLT_TEST_PLAYER_SUFFIX).find("ExampleComponent"), str::npos);
 }
 
 TEST_F(PlayerBuildIntegrationTest, BatchCompileLetsAFreshProjectBuild) {

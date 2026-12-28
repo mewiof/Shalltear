@@ -311,6 +311,10 @@ namespace TestPlatform {
 		return nullptr;
 	}
 
+	bool MakeFolderLink(const str& link, const str& target) {
+		return ::symlink(target.c_str(), link.c_str()) == 0;
+	}
+
 	bool OpenFileRefusesDelete() {
 		return false;
 	}

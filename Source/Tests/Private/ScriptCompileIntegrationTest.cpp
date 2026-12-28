@@ -1030,6 +1030,63 @@ TEST_F(ScriptCompileIntegrationTest, CacheFromMovedEngineReconfigured) {
 	EXPECT_EQ(cache.find(otherDriver.filename().generic_string()), str::npos);
 }
 
+TEST_F(ScriptCompileIntegrationTest, CacheFromOlderCompilerReconfigured) {
+	Config projectFile;
+	projectFile.SetString("Project", "name", "OlderCompilerProbe");
+	ASSERT_TRUE(projectFile.Save(Path(Root() + "/Project.ini")));
+
+	ScriptProjectOps::ScaffoldOptions options;
+	options.moduleName = "OlderCompilerProbe";
+	options.sdkRoot = SDKRoot();
+	ScriptProjectOps::ScaffoldResult scaffolded;
+	ASSERT_TRUE(ScriptProjectOps::ScaffoldScriptProject(Root(), options, scaffolded));
+
+	CompileService service;
+	service.RefreshToolchain();
+	ASSERT_TRUE(RunCompile(service)) << Diagnostics(service);
+
+	EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), _config, CompilerPath()));
+
+	constexpr std::string_view VersionEntry = "set(CMAKE_CXX_COMPILER_VERSION \"";
+	const str compileDirectory = ScriptProjectOps::GetCompileDirectory(Root(), _config);
+	const str cache = FileSystem::ReadTextFile(Path(compileDirectory + "/CMakeCache.txt"), MemTag::Editor);
+	EXPECT_EQ(cache.find("SHALLTEAR_TOOLCHAIN_STAMP:") != str::npos, !ToolchainFileArgument().empty());
+	u32 records = 0;
+	for (const auto& entry : std::filesystem::directory_iterator(compileDirectory + "/CMakeFiles")) {
+		const Path record((entry.path() / "CMakeCXXCompiler.cmake").generic_string());
+		str text = FileSystem::ReadTextFile(record, MemTag::Editor);
+		const size_t at = text.find(VersionEntry);
+		if (at == str::npos) {
+			continue;
+		}
+		const size_t begin = at + VersionEntry.size();
+		text = text.substr(0, begin) + "1.2.3" + text.substr(text.find('"', begin));
+		ASSERT_TRUE(FileSystem::WriteTextFile(record, text));
+		++records;
+	}
+	ASSERT_EQ(records, 1u);
+	i32 exitCode = 0;
+	const str refused = RunCMake("\"" + compileDirectory + "\"", &exitCode);
+	ASSERT_NE(exitCode, 0) << refused;
+	ASSERT_NE(refused.find("1.2.3"), str::npos) << refused;
+
+	str reason;
+	EXPECT_TRUE(ScriptProjectOps::IsCompileCacheStale(Root(), _config, CompilerPath(), &reason));
+	EXPECT_EQ(reason, "CMAKE_CXX_COMPILER_VERSION was '1.2.3'");
+
+	if (TestPlatform::OpenFileRefusesDelete()) {
+		TestPlatform::HeldFile* file = TestPlatform::HoldFile(compileDirectory + "/build.ninja");
+		ASSERT_NE(file, nullptr);
+		EXPECT_FALSE(RunCompile(service));
+		EXPECT_EQ(service.GetState(), CompileState::Failed);
+		EXPECT_EQ(service.GetErrorCount(), 1u);
+		EXPECT_FALSE(std::filesystem::exists(compileDirectory + "/CMakeCache.txt"));
+		TestPlatform::ReleaseFile(file);
+	}
+	ASSERT_TRUE(RunCompile(service)) << Diagnostics(service);
+	EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), _config, CompilerPath()));
+}
+
 TEST_F(ScriptCompileIntegrationTest, StarterComponentTurnsTarget) {
 	Config projectFile;
 	projectFile.SetString("Project", "name", "StarterProbe");

@@ -1,5 +1,8 @@
 #include "Platform/EditorPlatform.h"
 
+#include <filesystem>
+#include <system_error>
+
 #include <time.h>
 
 namespace Shalltear::EditorPlatform {
@@ -28,6 +31,13 @@ namespace Shalltear::EditorPlatform {
 	}
 
 	void ReleaseProcess(void*) {
+	}
+
+	bool RemoveTree(const str& path, str& outError) {
+		std::error_code ec;
+		std::filesystem::remove_all(std::filesystem::path(path), ec);
+		outError = ec ? ec.message() : str();
+		return !ec;
 	}
 
 	bool OpenWithDefaultApplication(const str&) {

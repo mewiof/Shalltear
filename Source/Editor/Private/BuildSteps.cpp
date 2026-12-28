@@ -17,8 +17,10 @@
 #include "Shalltear/Editor/SettingsOps.h"
 
 #include "BuildIcon.h"
+#include "CompileTree.h"
 #include "CookFamilies.h"
 #include "Shalltear/Editor/ChildProcess.h"
+#include "Platform/EditorPlatform.h"
 #include "Targets/AndroidTarget.h"
 #include "Targets/WebTarget.h"
 
@@ -38,6 +40,10 @@ namespace Shalltear {
 
 		constexpr const char* PLAYER_PROJECT_TEMPLATE = "PlayerProject.cmake";
 		constexpr const char* PLAYER_STUB_TEMPLATE = "PlayerProjectStub.cpp";
+
+		constexpr std::string_view RetiredTreeEntries[] = {
+			"CMakeCache.txt", "CMakeFiles", "GameLib", "ShalltearGenerated", "_deps", "build.ninja",
+			".ninja_deps", ".ninja_log", "cmake_install.cmake", "compile_commands.json"};
 
 		char ToLowerAscii(char c) {
 			return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
@@ -274,6 +280,22 @@ namespace Shalltear {
 				   FileSystem::WriteTextFile(Path(outSourceDirectory + "/GameStub.cpp"), stub);
 		}
 
+		// removed whole when stale (no symbols or reports in here)
+		str CompileFolder(const BuildContext& context) {
+			return context.intermediateDir + "/Compile";
+		}
+
+		void RemoveRetiredTree(const str& folder) {
+			std::error_code ec;
+			if (!fs::is_regular_file(fs::path{folder} / "CMakeCache.txt", ec)) {
+				return;
+			}
+			str error;
+			for (std::string_view entry : RetiredTreeEntries) {
+				EditorPlatform::RemoveTree(folder + "/" + str(entry), error);
+			}
+		}
+
 		BuildStepStatus ConfigureStep(BuildContext& context) {
 			if (!ResolvedString(context, "buildCommand").empty()) {
 				context.Log("configure skipped: this profile has a buildCommand");
@@ -294,6 +316,24 @@ namespace Shalltear {
 				return BuildStepStatus::Failed;
 			}
 
+			RemoveRetiredTree(context.intermediateDir);
+			CompileTree::Inputs tree;
+			tree.folder = CompileFolder(context);
+			tree.sourceFolder = sourceDirectory;
+			if (context.useEditorCompiler) {
+				tree.compiler = toolchain.compiler;
+			}
+			tree.toolchainFile = toolchain.sdkToolchainFile;
+			tree.definitions = context.configureDefinitions;
+			str message;
+			if (!CompileTree::RemoveStale(tree, message)) {
+				context.AddIssue(BuildIssueSeverity::Error, "", message);
+				return BuildStepStatus::Failed;
+			}
+			if (!message.empty()) {
+				context.Log(message);
+			}
+
 			str defines;
 			for (const str& define : context.defines) {
 				if (!defines.empty()) {
@@ -303,7 +343,7 @@ namespace Shalltear {
 			}
 
 			str commandLine = std::format("{} -S {} -B {} -G Ninja --no-warn-unused-cli -DCMAKE_BUILD_TYPE={}", Quote(toolchain.cmake.path),
-										  Quote(sourceDirectory), Quote(context.intermediateDir),
+										  Quote(sourceDirectory), Quote(tree.folder),
 										  context.configuration);
 			if (context.useEditorCompiler) {
 				commandLine += " -DCMAKE_CXX_COMPILER=" + Quote(toolchain.compiler.path);
@@ -318,6 +358,7 @@ namespace Shalltear {
 			for (const str& definition : context.configureDefinitions) {
 				commandLine += " " + Quote("-D" + definition);
 			}
+			commandLine += CompileTree::MakeStampArgument(tree);
 
 			commandLine += " -DSHALLTEAR_EXPECT_ENGINE_IDENTITY=" + Quote(CppToolchain::GetEngineIdentity());
 
@@ -378,7 +419,7 @@ namespace Shalltear {
 			CppToolchain::ToolchainInfo toolchain = CppToolchain::Discover(options);
 
 			str commandLine = std::format("{} --build {} --parallel", Quote(toolchain.cmake.path),
-										  Quote(context.intermediateDir));
+										  Quote(CompileFolder(context)));
 			return StartCommand(context, "compile", commandLine, context.projectRoot);
 		}
 

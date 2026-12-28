@@ -11,18 +11,16 @@
 #include "Shalltear/Editor/ScriptProjectOps.h"
 
 #include "Shalltear/Editor/ChildProcess.h"
+#include "CompileTree.h"
 #include "CompilerOutputSink.h"
 
 #include <charconv>
-#include <filesystem>
 #include <format>
 #include <system_error>
 
 namespace Shalltear {
 
 	namespace {
-
-		namespace fs = std::filesystem;
 
 		constexpr const char* CONSOLE_CATEGORY = "Compile";
 
@@ -401,17 +399,16 @@ namespace Shalltear {
 		_diagnostics.clear();
 		_startTicks = Time::GetTicks();
 
-		str staleReason;
-		if (_recompileRequested) {
-			std::error_code ec;
-			fs::remove_all(fs::path(ScriptProjectOps::GetCompileDirectory(_projectPath, _configName)), ec);
-		} else if (ScriptProjectOps::IsCompileCacheStale(_projectPath, _configName, _toolchain.compiler.path,
-														 &staleReason)) {
-			str compileDirectory = ScriptProjectOps::GetCompileDirectory(_projectPath, _configName);
-			SLT_LOG_INFO("Editor", "'{}' was configured for another toolchain or folder ({}). Configuring it fresh",
-						 compileDirectory, staleReason);
-			std::error_code ec;
-			fs::remove_all(fs::path(compileDirectory), ec);
+		const CompileTree::Inputs tree = CompileTree::MakeScriptInputs(_projectPath, _configName, _toolchain);
+		str message;
+		if (!(_recompileRequested ? CompileTree::Remove(tree.folder, message) : CompileTree::RemoveStale(tree, message))) {
+			SLT_LOG_ERROR("Editor", "{}", message);
+			_errorCount = 1;
+			PublishState(CompileState::Failed);
+			return false;
+		}
+		if (!message.empty()) {
+			SLT_LOG_INFO("Editor", "{}", message);
 		}
 
 		BeginConfigure();
@@ -433,7 +430,7 @@ namespace Shalltear {
 		str compileDirectory = ScriptProjectOps::GetCompileDirectory(_projectPath, _configName);
 		str sdkRoot = _toolchain.sdkRoot;
 		str commandLine = std::format(
-			"{} -S {} -B {} -G Ninja -DCMAKE_BUILD_TYPE={} -DCMAKE_CXX_COMPILER={} -DCMAKE_MAKE_PROGRAM={}",
+			"{} -S {} -B {} -G Ninja --no-warn-unused-cli -DCMAKE_BUILD_TYPE={} -DCMAKE_CXX_COMPILER={} -DCMAKE_MAKE_PROGRAM={}",
 			Quote(_toolchain.cmake.path), Quote(_projectPath), Quote(compileDirectory),
 			_configName, Quote(_toolchain.compiler.path), Quote(_toolchain.ninja.path));
 		if (!sdkRoot.empty()) {
@@ -442,6 +439,7 @@ namespace Shalltear {
 		if (!_toolchain.sdkToolchainFile.empty()) {
 			commandLine += " -DCMAKE_TOOLCHAIN_FILE=" + Quote(_toolchain.sdkToolchainFile);
 		}
+		commandLine += CompileTree::MakeStampArgument(CompileTree::MakeScriptInputs(_projectPath, _configName, _toolchain));
 		commandLine += " -DSHALLTEAR_EXPECT_ENGINE_IDENTITY=" + Quote(CppToolchain::GetEngineIdentity());
 
 		str packageList;

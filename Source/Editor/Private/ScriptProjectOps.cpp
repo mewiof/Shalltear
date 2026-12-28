@@ -4,6 +4,7 @@
 #include "Shalltear/Editor/CppToolchain.h"
 
 #include "BatchBuild.h"
+#include "CompileTree.h"
 #include "GameModuleHost.h"
 
 #include "Shalltear/Core/BuildInfo.h"
@@ -302,49 +303,8 @@ namespace Shalltear::ScriptProjectOps {
 			return keywords;
 		}
 
-		str ReadCompileCache(const str& projectPath, std::string_view configName) {
-			return FileSystem::ReadTextFile(
-				Path(Join(GetCompileDirectory(projectPath, configName), "CMakeCache.txt")), MemTag::Editor);
-		}
-
-		str CacheEntry(const str& text, std::string_view key) {
-			const str needle = str(key) + ":";
-			size_t at = 0;
-			for (;;) {
-				at = text.find(needle, at);
-				if (at == str::npos) {
-					return {};
-				}
-				if (at == 0 || text[at - 1] == '\n') {
-					break;
-				}
-				at += needle.size();
-			}
-			size_t equals = text.find('=', at + needle.size());
-			if (equals == str::npos) {
-				return {};
-			}
-			size_t end = text.find('\n', equals);
-			str value = text.substr(equals + 1, end == str::npos ? str::npos : end - equals - 1);
-			if (!value.empty() && value.back() == '\r') {
-				value.pop_back();
-			}
-			return value;
-		}
-
 		str RecordedEngineIdentity(const str& projectPath, std::string_view configName) {
-			return CacheEntry(ReadCompileCache(projectPath, configName), "SHALLTEAR_EXPECT_ENGINE_IDENTITY");
-		}
-
-		str ComparablePath(std::string_view path, bool foldCase) {
-			str generic = fs::path(path).lexically_normal().generic_string();
-			if (foldCase) {
-				generic = StringUtil::ToLower(generic);
-			}
-			while (generic.size() > 1 && generic.back() == '/') {
-				generic.pop_back();
-			}
-			return generic;
+			return CompileTree::ReadCacheEntry(GetCompileDirectory(projectPath, configName), "SHALLTEAR_EXPECT_ENGINE_IDENTITY");
 		}
 
 	} // namespace
@@ -471,33 +431,10 @@ namespace Shalltear::ScriptProjectOps {
 
 	bool IsCompileCacheStale(const str& projectPath, std::string_view configName, const str& compilerPath,
 							 str* outReason) {
-		const str text = ReadCompileCache(projectPath, configName);
-		if (text.empty()) {
-			return false;
-		}
-		const str compileDirectory = GetCompileDirectory(projectPath, configName);
-		// CMake compares compilers case sensitively, directories not
-		const struct {
-			std::string_view key;
-			std::string_view wanted;
-			bool foldCase;
-		} expected[] = {
-			{"CMAKE_CXX_COMPILER", compilerPath, false},
-			{"CMAKE_HOME_DIRECTORY", projectPath, true},
-			{"CMAKE_CACHEFILE_DIR", compileDirectory, true},
-		};
-		for (const auto& [key, wanted, foldCase] : expected) {
-			const str recorded = CacheEntry(text, key);
-			if (wanted.empty() || recorded.empty() || !fs::path(recorded).is_absolute() ||
-				ComparablePath(recorded, foldCase) == ComparablePath(wanted, foldCase)) {
-				continue;
-			}
-			if (outReason != nullptr) {
-				*outReason = std::format("{} was '{}'", key, recorded);
-			}
-			return true;
-		}
-		return false;
+		CppToolchain::ToolchainInfo toolchain;
+		CppToolchain::ReadSDKIdentity(GetSDKRoot(), toolchain);
+		toolchain.compiler.path = compilerPath;
+		return CompileTree::IsStale(CompileTree::MakeScriptInputs(projectPath, configName, toolchain), outReason);
 	}
 
 	ModuleStatus ClassifyModuleStatus(const ModuleStatusFacts& facts) {

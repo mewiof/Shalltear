@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include <fcntl.h>
@@ -280,6 +282,13 @@ namespace Shalltear::EditorPlatform {
 		}
 		delete child;
 		ReapReleased();
+	}
+
+	bool RemoveTree(const str& path, str& outError) {
+		std::error_code ec;
+		std::filesystem::remove_all(std::filesystem::path(path), ec);
+		outError = ec ? ec.message() : str();
+		return !ec;
 	}
 
 	bool ToLocalTime(std::time_t time, std::tm& out) {

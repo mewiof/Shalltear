@@ -16,6 +16,7 @@
 
 #include "ScopedSettingsStore.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -229,6 +230,69 @@ namespace {
 	}
 
 } // anonymous namespace
+
+TEST_F(BuildPipelineFixture, ConfigureStartsStaleTreeFresh) {
+	const fs::path tools = _sdk / "tools";
+	for (const char* tool : {"clang++", "cmake", "ninja"}) {
+		WriteFile(tools / (str(tool) + SLT_TEST_EXE_SUFFIX), "stub");
+	}
+	const str compiler = (tools / "clang++" SLT_TEST_EXE_SUFFIX).generic_string();
+	const str toolchainFile = (_sdk / "Phone.cmake").generic_string();
+	WriteFile(_sdk / "Phone.cmake", "set(PHONE_ABI arm64 CACHE STRING \"\")\n");
+	WriteFile(_sdk / "ShalltearConfig.cmake", "set(SHALLTEAR_COMPILER_PATH \"" + compiler + "\")\nset(SHALLTEAR_TOOLCHAIN_FILE \"" + toolchainFile + "\")\n");
+	WriteFile(_root / "CMakeLists.txt", "project(MyGame CXX)\n");
+	WriteFile(_root / "Source" / "MyGame.cpp", "\n");
+
+	BuildStepRegistry::RegisterBuiltIns();
+	Vector<BuildStepDesc> steps{GetMemoryResource(MemTag::Editor)};
+	BuildStepRegistry::GetSteps(steps);
+	const auto step = std::find_if(steps.begin(), steps.end(), [](const BuildStepDesc& desc) { return desc.name == "configure"; });
+	ASSERT_NE(step, steps.end());
+	const FakeTarget target("Phone");
+	ResolvedProfile profile;
+	profile.name = "Demo";
+	const fs::path folder = _root / "Library" / "Player" / "Demo" / "Compile";
+
+	struct Recorded {
+		str source;
+		str compiler;
+		str toolchainFile;
+		str abi;
+	};
+	auto stays = [&](const Recorded& recorded, bool editorCompiler = true) {
+		WriteFile(folder / "CMakeCache.txt", "CMAKE_CACHEFILE_DIR:INTERNAL=" + folder.generic_string() + "\nCMAKE_HOME_DIRECTORY:INTERNAL=" + recorded.source +
+												 "\nPHONE_ABI:STRING=" + recorded.abi + "\n");
+		WriteFile(folder / "CMakeFiles" / "4.2.0" / "CMakeSystem.cmake", "\ninclude(\"" + recorded.toolchainFile + "\")\n");
+		WriteFile(folder / "CMakeFiles" / "4.2.0" / "CMakeCXXCompiler.cmake", "set(CMAKE_CXX_COMPILER \"" + recorded.compiler + "\")\n");
+		BuildContext context;
+		context.profile = &profile;
+		context.target = &target;
+		context.projectRoot = Root();
+		context.stagingDir = Root() + "/Builds/Demo";
+		context.intermediateDir = Root() + "/Library/Player/Demo";
+		context.sdkRoot = _sdk.generic_string();
+		context.useEditorCompiler = editorCompiler;
+		context.configureDefinitions.push_back("PHONE_ABI=arm64");
+		EXPECT_EQ(step->fn(context), BuildStepStatus::Failed);
+		return fs::exists(folder / "CMakeCache.txt");
+	};
+	JobSystem::Initialize();
+	LogManager::Initialize({false, false});
+	auto sink = std::make_shared<LineCapture>();
+	LogManager::AddSink(sink);
+	EXPECT_TRUE(stays({Root(), compiler, toolchainFile, "arm64"}));
+	LogManager::Terminate();
+	JobSystem::Terminate();
+	const str logged = sink->Text();
+	EXPECT_NE(logged.find("-B \"" + folder.generic_string() + "\""), str::npos) << logged;
+	EXPECT_NE(logged.find("-DSHALLTEAR_TOOLCHAIN_STAMP="), str::npos) << logged;
+
+	EXPECT_FALSE(stays({Root() + "/Library/Player/Demo", compiler, toolchainFile, "arm64"}));
+	EXPECT_FALSE(stays({Root(), compiler + "-22", toolchainFile, "arm64"}));
+	EXPECT_TRUE(stays({Root(), compiler + "-22", toolchainFile, "arm64"}, false));
+	EXPECT_FALSE(stays({Root(), compiler, toolchainFile + ".old", "arm64"}));
+	EXPECT_FALSE(stays({Root(), compiler, toolchainFile, "x86_64"}));
+}
 
 TEST_F(BuildPipelineFixture, StepsOrderByPhaseThenRegistration) {
 	BuildStepRegistry::Register("z-late-poststage", BuildPhase::PostBuild,

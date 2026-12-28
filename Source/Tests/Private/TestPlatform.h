@@ -95,6 +95,7 @@ namespace TestPlatform {
 	void CloseLibrary(void* library);
 	void* FindSymbol(void* library, const char* name);
 
+	bool MakeFolderLink(const str& link, const str& target);
 	bool OpenFileRefusesDelete();
 	bool OpenFileRefusesWriter();
 	bool StaticModulesShareTypeInfo();

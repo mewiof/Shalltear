@@ -441,8 +441,10 @@ TEST_F(ScriptWorkflowFixture, CompileCacheFromElsewhereIsStale) {
 
 	EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), config, compiler));
 
-	writeCache(StringUtil::Replace(compiler, "/", "\\"), windowsSpelling(Root()) + "\\", windowsSpelling(compileDirectory));
-	EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), config, compiler));
+	if (std::filesystem::path::preferred_separator == '\\') {
+		writeCache(StringUtil::Replace(compiler, "/", "\\"), windowsSpelling(Root()) + "\\", windowsSpelling(compileDirectory));
+		EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), config, compiler));
+	}
 
 	writeCache("x86_64-w64-mingw32-clang++", Root(), compileDirectory);
 	EXPECT_FALSE(ScriptProjectOps::IsCompileCacheStale(Root(), config, compiler));

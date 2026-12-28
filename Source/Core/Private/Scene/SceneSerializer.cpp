@@ -644,13 +644,13 @@ namespace Shalltear {
 		} // anonymous namespace
 
 		bool EncodeBlobBinary(const SceneDocument& document, const SceneDocumentBlob& blob, StringHash rowType,
-							  BlobRow rowKind, std::vector<u8>& scratch, std::span<const u8>& out) {
+							  BlobRow rowKind, bool reencode, std::vector<u8>& scratch, std::span<const u8>& out) {
 			if (blob.isOpaque) {
 				BuildOpaqueRecord(scratch, blob.opaque, blob.opaqueIsBinary);
 				out = scratch;
 				return true;
 			}
-			if (document.binary) {
+			if (document.binary && !reencode) {
 				out = blob.binary;
 				return true;
 			}
@@ -658,6 +658,10 @@ namespace Shalltear {
 			ScratchRow row(rowKind, TypeRegistry::FindType(rowType));
 			if (!row.Instance()) {
 				ReportUnconvertedRow(rowType);
+				if (document.binary) {
+					out = blob.binary;
+					return true;
+				}
 				str text = JSONSerialize(blob.json, false);
 				BuildOpaqueRecord(scratch, {reinterpret_cast<const u8*>(text.data()), text.size()}, false);
 				out = scratch;
@@ -680,7 +684,7 @@ namespace Shalltear {
 			return true;
 		}
 
-		Buffer WriteSceneDocumentBinary(const SceneDocument& document) {
+		Buffer WriteSceneDocumentBinary(const SceneDocument& document, bool reencode) {
 			SI::BinaryWriter writer;
 			writer.WriteU32(SCENE_MAGIC);
 			writer.WriteU16(SCENE_FORMAT_VERSION);
@@ -693,7 +697,7 @@ namespace Shalltear {
 			std::vector<u8> scratch;
 			std::span<const u8> record;
 			auto writeFieldRecord = [&](const SceneDocumentBlob& blob, StringHash type, BlobRow kind) {
-				if (!EncodeBlobBinary(document, blob, type, kind, scratch, record)) {
+				if (!EncodeBlobBinary(document, blob, type, kind, reencode, scratch, record)) {
 					return false;
 				}
 				writer.WriteU32(static_cast<u32>(record.size()));
@@ -704,7 +708,7 @@ namespace Shalltear {
 			if (document.isPrefab) {
 				writer.WriteU64(document.basePrefab.low);
 				writer.WriteU64(document.basePrefab.high);
-				if (!WriteOverrideLayerBinary(writer, document.prefabOverrides, document)) {
+				if (!WriteOverrideLayerBinary(writer, document.prefabOverrides, document, reencode)) {
 					return Buffer();
 				}
 			}
@@ -718,7 +722,7 @@ namespace Shalltear {
 				if (row.kind == SceneDocumentRow::Kind::Instance) {
 					writer.WriteU64(row.prefab.low);
 					writer.WriteU64(row.prefab.high);
-					if (!WriteOverrideLayerBinary(writer, row.overrides, document)) {
+					if (!WriteOverrideLayerBinary(writer, row.overrides, document, reencode)) {
 						return Buffer();
 					}
 				} else {

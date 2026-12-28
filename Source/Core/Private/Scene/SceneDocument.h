@@ -99,7 +99,7 @@ namespace Shalltear {
 		SceneDocument* ParseSceneDocument(Buffer&& fileBytes);
 
 		str WriteSceneDocumentText(const SceneDocument& document);
-		Buffer WriteSceneDocumentBinary(const SceneDocument& document);
+		Buffer WriteSceneDocumentBinary(const SceneDocument& document, bool reencode = false);
 
 		enum class BlobRow : u8 {
 			Object,
@@ -107,7 +107,7 @@ namespace Shalltear {
 		};
 
 		bool EncodeBlobBinary(const SceneDocument& document, const SceneDocumentBlob& blob, StringHash rowType,
-							  BlobRow rowKind, std::vector<u8>& scratch, std::span<const u8>& out);
+							  BlobRow rowKind, bool reencode, std::vector<u8>& scratch, std::span<const u8>& out);
 
 		void NormalizeOpaqueBlob(SceneDocumentBlob& blob, bool binaryDocument);
 
@@ -160,7 +160,8 @@ namespace Shalltear {
 
 		JSONValue WriteOverrideLayerJSON(const OverrideLayer& layer, SceneDocument& document);
 		bool ParseOverrideLayerJSON(const JSONValue& json, OverrideLayer& out, SceneDocument& document);
-		bool WriteOverrideLayerBinary(SerializerInternal::BinaryWriter& writer, const OverrideLayer& layer, const SceneDocument& document);
+		bool WriteOverrideLayerBinary(SerializerInternal::BinaryWriter& writer, const OverrideLayer& layer, const SceneDocument& document,
+									  bool reencode);
 		bool ParseOverrideLayerBinary(SerializerInternal::BinaryReader& reader, OverrideLayer& out, SceneDocument& document);
 
 	} // namespace SceneInternal

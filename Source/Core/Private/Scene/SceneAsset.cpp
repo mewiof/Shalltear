@@ -26,7 +26,7 @@ namespace Shalltear {
 				SLT_LOG_ERROR("Scene", "cooking '{}': the asset holds no document", virtualPath);
 				return false;
 			}
-			Buffer bytes = SceneInternal::WriteSceneDocumentBinary(*document);
+			Buffer bytes = SceneInternal::WriteSceneDocumentBinary(*document, true);
 			if (!bytes) {
 				SLT_LOG_ERROR("Scene", "cooking '{}': a row's fields couldn't be re-encoded", virtualPath);
 				return false;

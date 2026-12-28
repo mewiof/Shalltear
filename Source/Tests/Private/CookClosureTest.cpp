@@ -357,6 +357,48 @@ TEST_F(CookClosureFixture, OpenSceneKeepsDataAssetReferences) {
 	EXPECT_EQ(open.dependencies, closed.dependencies);
 }
 
+TEST_F(CookClosureFixture, BinarySceneCooksReferences) {
+	StageText("Assets/Placed.mat", MaterialJSON(Guid{}, Guid{}));
+	StageText("Assets/Added.mat", MaterialJSON(Guid{}, Guid{}));
+	Rescan();
+	Handle<Scene> authoring = SceneSystem::CreateScene("Authoring");
+	const Guid prefabGuid = EditorSceneOps::CreatePrefabFrom(SceneSystem::CreateObject("Unit", authoring), Path("project://Assets/Unit.prefab"));
+	ASSERT_TRUE(prefabGuid.IsValid());
+	SceneSystem::UnloadScene(authoring);
+	SceneSystem::EndFrame();
+	Rescan();
+
+	const Guid placed = GuidOf("project://Assets/Placed.mat");
+	const Guid added = GuidOf("project://Assets/Added.mat");
+	Asset* placedMaterial = AssetDatabase::LoadAssetByGuid(placed);
+	Asset* addedMaterial = AssetDatabase::LoadAssetByGuid(added);
+	ASSERT_NE(placedMaterial, nullptr);
+	ASSERT_NE(addedMaterial, nullptr);
+	Handle<Scene> level = SceneSystem::CreateScene("Level");
+	SceneSystem::CreateObject("Root", level)->AddComponent<ClProbeComponent>()->material =
+		Handle<MaterialAsset>(static_cast<MaterialAsset*>(placedMaterial));
+	Handle<SceneObject> unit = SceneSystem::Instantiate(prefabGuid, level);
+	ASSERT_TRUE(unit.IsValid());
+	unit->AddComponent<ClProbeComponent>()->material = Handle<MaterialAsset>(static_cast<MaterialAsset*>(addedMaterial));
+	ASSERT_TRUE(SceneSystem::SaveScene(level, Path("project://Assets/Level.scene"), true));
+	AssetDatabase::UnloadAsset(placedMaterial);
+	AssetDatabase::UnloadAsset(addedMaterial);
+	SceneSystem::UnloadScene(level);
+	SceneSystem::EndFrame();
+	Rescan();
+
+	const Guid sceneGuid = GuidOf("project://Assets/Level.scene");
+	CookOps::CookClosure closure;
+	str error;
+	ASSERT_TRUE(CookOps::ComputeClosure(Roots({sceneGuid}), closure, error)) << error;
+	const Vector<Guid>* edges = EdgesOf(closure, sceneGuid);
+	ASSERT_NE(edges, nullptr);
+	for (const Guid& guid : {placed, added, prefabGuid}) {
+		EXPECT_TRUE(Holds(closure, guid));
+		EXPECT_NE(std::find(edges->begin(), edges->end(), guid), edges->end());
+	}
+}
+
 TEST_F(CookClosureFixture, APrefabInstanceRowIsAnEdge) {
 	Handle<Scene> authoring = SceneSystem::CreateScene("Authoring");
 	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", authoring);

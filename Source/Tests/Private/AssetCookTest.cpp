@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <optional>
 
 using namespace Shalltear;
 
@@ -1193,6 +1194,37 @@ TEST_F(DocumentCookFixture, SceneCooksToBinary) {
 	VerifyReferenceScene(reloaded, lootGuid);
 
 	AssetDatabase::UnloadAsset(loaded);
+}
+
+TEST_F(DocumentCookFixture, BinarySceneCooksToSameBytes) {
+	const char* scenePath = "project://Assets/Level1.scene";
+	{
+		ScopedFragileType present;
+		Handle<Scene> scene = BuildReferenceScene();
+		scene->GetRoot(0)->AddComponent<AcFragileComponent>()->sigil = "ward";
+		ASSERT_TRUE(SceneSystem::SaveScene(scene, Path(scenePath), true));
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+	}
+	const Buffer stored = FileSystem::ReadFile(Absolute(scenePath), MemTag::Editor);
+	ASSERT_TRUE(ExpectBinaryPayload(stored));
+	AssetDatabase::ScanProjectDirectory();
+	const Guid guid = AssetDatabase::LookupGuid(Path(scenePath));
+
+	for (const bool typeLoaded : {true, false}) {
+		std::optional<ScopedFragileType> type;
+		if (typeLoaded) {
+			type.emplace();
+		}
+		Asset* loaded = AssetDatabase::LoadAssetByGuid(guid);
+		ASSERT_NE(loaded, nullptr);
+		SceneAsset restored;
+		Buffer payload;
+		ASSERT_TRUE(CookThrough(*loaded, restored, payload));
+		AssetDatabase::UnloadAsset(loaded);
+		ASSERT_EQ(payload.size, stored.size) << typeLoaded;
+		EXPECT_EQ(std::memcmp(payload.data, stored.data, stored.size), 0) << typeLoaded;
+	}
 }
 
 TEST_F(DocumentCookFixture, PrefabCooksToBinary) {

@@ -548,7 +548,8 @@ namespace Shalltear {
 			return true;
 		}
 
-		bool WriteOverrideLayerBinary(SI::BinaryWriter& writer, const OverrideLayer& layer, const SceneDocument& document) {
+		bool WriteOverrideLayerBinary(SI::BinaryWriter& writer, const OverrideLayer& layer, const SceneDocument& document,
+									  bool reencode) {
 			size_t blockPatch = writer.BeginPatch();
 
 			writer.WriteU32(static_cast<u32>(layer.properties.size()));
@@ -601,7 +602,7 @@ namespace Shalltear {
 					continue;
 				}
 				if (!EncodeBlobBinary(document, componentRow->fields, componentRow->type, BlobRow::Component,
-									  scratch, record)) {
+									  reencode, scratch, record)) {
 					return false;
 				}
 				writer.WriteU32(static_cast<u32>(record.size()));

@@ -67,21 +67,8 @@ namespace Shalltear {
 			return Math::Lerp(GustLattice(index), GustLattice(index + 1), blend);
 		}
 
-		Vec3 PushOut(Vec3 point, const SpringBoneCollider& collider, f32 boneRadius, const Vec3& root) {
-			const SceneObject* owner = collider.GetOwner().Get();
-			if (!owner) {
-				return point;
-			}
-			const Vec3 scale = owner->GetLossyScale();
-			const f32 widest = Math::Max(Math::Abs(scale.x), Math::Max(Math::Abs(scale.y), Math::Abs(scale.z)));
-			const f32 reach = collider.GetRadius() * widest + boneRadius;
-			const Vec3 center = owner->GetWorldMatrix().TransformPoint(collider.GetCenter()) - root;
-			Vec3 nearest = center;
-			if (collider.GetShape() == SpringBoneColliderShape::Capsule) {
-				const f32 half = Math::Max(collider.GetHeight() * 0.5f - collider.GetRadius(), 0.0f);
-				const Vec3 axis = owner->TransformDirection(Vec3::Up()).Normalized() * (half * widest);
-				nearest = ClosestOnSegment(point, center - axis, center + axis);
-			}
+		Vec3 PushOut(const Vec3& point, const Vec3& start, const Vec3& end, f32 reach) {
+			const Vec3 nearest = ClosestOnSegment(point, start, end);
 			const Vec3 away = point - nearest;
 			const f32 distance = away.Length();
 			if (distance >= reach) {
@@ -219,6 +206,33 @@ namespace Shalltear {
 		return _joints.size() > 1;
 	}
 
+	void SpringBone::ReadObstacles(const Vec3& root) {
+		_obstacles.resize(_colliders.size());
+		for (size_t i = 0; i < _colliders.size(); ++i) {
+			Obstacle& obstacle = _obstacles[i];
+			const SpringBoneCollider* collider = _colliders[i].Get();
+			const SceneObject* owner = collider ? collider->GetOwner().Get() : nullptr;
+			if (!owner) {
+				obstacle.collider = {};
+				continue;
+			}
+			const Vec3 scale = owner->GetLossyScale();
+			const f32 widest = Math::Max(Math::Abs(scale.x), Math::Max(Math::Abs(scale.y), Math::Abs(scale.z)));
+			const Vec3 center = owner->GetWorldMatrix().TransformPoint(collider->GetCenter()) - root;
+			Vec3 axis{};
+			if (collider->GetShape() == SpringBoneColliderShape::Capsule) {
+				const f32 half = Math::Max(collider->GetHeight() * 0.5f - collider->GetRadius(), 0.0f);
+				axis = (owner->GetWorldRotation() * Vec3::Up()).Normalized() * (half * widest);
+			}
+			obstacle.from = obstacle.to;
+			obstacle.to = {center - axis, center + axis, collider->GetRadius() * widest};
+			if (!_primed || obstacle.collider != _colliders[i]) {
+				obstacle.collider = _colliders[i];
+				obstacle.from = obstacle.to;
+			}
+		}
+	}
+
 	void SpringBone::Simulate(f32 deltaSeconds) {
 		SceneObject* owner = GetOwner().Get();
 		if (!owner) {
@@ -297,35 +311,38 @@ namespace Shalltear {
 		(void)Mat4::DecomposeTRS(above, ignoredPosition, aboveRotation, ignoredScale);
 		(void)Mat4::DecomposeTRS(animated[0], ignoredPosition, rootRotation, ignoredScale);
 
-		_offsets.resize(count);
 		const Quat toRoot = rootRotation.Inverse();
 		for (size_t j = 0; j < count; ++j) {
-			_offsets[j] = toRoot * positions[j];
+			_joints[j].offsetFrom = _joints[j].offset;
+			_joints[j].offset = toRoot * positions[j];
 		}
+		ReadObstacles(root);
 
 		if (!_primed) {
 			for (size_t j = 0; j < count; ++j) {
 				_joints[j].position = positions[j];
 				_joints[j].previous = positions[j];
+				_joints[j].rest = positions[j];
+				_joints[j].offsetFrom = _joints[j].offset;
 				_joints[j].swing = Quat::Identity();
 			}
 			_accumulator = 0.0f;
 			_gustClock = 0.0;
 			_rootFrom = root;
 			_rootRotationFrom = rootRotation;
+			_rootRotationAtStep = rootRotation;
 			_movedSinceStep = Vec3{};
 			_primed = true;
 		}
 
 		const f32 step = 1.0f / Math::Clamp(_stepRate, 15.0f, 240.0f);
-		_accumulator += Math::Max(deltaSeconds, 0.0f);
-		u32 steps = static_cast<u32>(_accumulator / step);
-		if (steps > MAX_STEPS_PER_FRAME) {
-			steps = MAX_STEPS_PER_FRAME;
-			_accumulator = 0.0f;
-		} else {
-			_accumulator -= static_cast<f32>(steps) * step;
-		}
+		const f32 delta = Math::Max(deltaSeconds, 0.0f);
+		_accumulator += delta;
+		const f32 due = std::floor(_accumulator / step);
+		const u32 steps = static_cast<u32>(Math::Min(due, static_cast<f32>(MAX_STEPS_PER_FRAME)));
+		_accumulator = Math::Clamp(_accumulator - due * step, 0.0f, step);
+		const u32 carries = due > static_cast<f32>(steps) ? 1 : 0;
+		const Vec3 travel = root - _rootFrom;
 
 		const f32 stiffness = Math::Clamp01(_stiffness);
 		const f32 keep = 1.0f - Math::Clamp01(_damping);
@@ -337,31 +354,47 @@ namespace Shalltear {
 		const bool hinged = _hingeAxis != SpringBoneHingeAxis::None;
 		const Vec3 hingeLocal(_hingeAxis == SpringBoneHingeAxis::X ? 1.0f : 0.0f, _hingeAxis == SpringBoneHingeAxis::Y ? 1.0f : 0.0f,
 							  _hingeAxis == SpringBoneHingeAxis::Z ? 1.0f : 0.0f);
-		const Vec3 travel = root - _rootFrom;
-		Vector<Vec3> rest{GetMemoryResource(MemTag::Scene)};
-		rest.resize(count);
-		for (u32 s = 0; s < steps; ++s) {
-			const f32 t = static_cast<f32>(s + 1) / static_cast<f32>(steps);
+		for (u32 pass = 0; pass < carries + steps; ++pass) {
+			const f32 left = _accumulator + static_cast<f32>(carries + steps - 1 - pass) * step;
+			const f32 t = delta > 0.0f ? Math::Clamp01(1.0f - left / delta) : 1.0f;
 			const Vec3 rootAt = _rootFrom + travel * t;
 			const Vec3 moved = _movedSinceStep + travel * t;
 			_movedSinceStep = travel * -t;
-			const Quat turnAt = Quat::Slerp(_rootRotationFrom, rootRotation, t);
-			const Vec3 hinge = turnAt * hingeLocal;
+			const Quat rotation = Quat::Slerp(_rootRotationFrom, rootRotation, t);
+			const Quat turned = rotation * _rootRotationAtStep.Inverse();
+			_rootRotationAtStep = rotation;
+			for (Joint& joint : _joints) {
+				const Vec3 restBefore = joint.rest;
+				joint.rest = rotation * Vec3::Lerp(joint.offsetFrom, joint.offset, t);
+				if (pass < carries) {
+					// chain carried through dropped steps
+					const Vec3 shift = joint.rest - turned * restBefore;
+					joint.position = turned * joint.position + shift;
+					joint.previous = turned * joint.previous + shift;
+					joint.swing = turned * joint.swing * turned.Inverse();
+				}
+			}
+			if (pass < carries) {
+				continue;
+			}
+			const Vec3 hinge = rotation * hingeLocal;
 			_gustClock += static_cast<f64>(step);
-			for (size_t j = 0; j < count; ++j) {
-				rest[j] = turnAt * _offsets[j];
+			for (Obstacle& obstacle : _obstacles) {
+				obstacle.atStep.start = Vec3::Lerp(obstacle.from.start, obstacle.to.start, t);
+				obstacle.atStep.end = Vec3::Lerp(obstacle.from.end, obstacle.to.end, t);
+				obstacle.atStep.radius = Math::Lerp(obstacle.from.radius, obstacle.to.radius, t);
 			}
 			for (size_t j = 1; j < count; ++j) {
 				Joint& joint = _joints[j];
 				const Joint& parent = _joints[static_cast<size_t>(joint.parent)];
-				const Vec3 offset = rest[j] - rest[static_cast<size_t>(joint.parent)];
+				const Vec3 offset = joint.rest - parent.rest;
 				const f32 length = offset.Length();
 				const Quat inherited = parent.parent >= 0 ? _joints[static_cast<size_t>(parent.parent)].swing : Quat::Identity();
 				const Vec3 goal = parent.position + inherited * offset;
 				const Vec3 current = joint.position - moved;
 				Vec3 next = current + (joint.position - joint.previous) * keep + (goal - current) * stiffness + fall;
 				if (gusty) {
-					const Vec3 place = rootAt + rest[j];
+					const Vec3 place = rootAt + joint.rest;
 					next += gust * GustNoise(_gustClock * gustRate + static_cast<f64>(place.x * 0.31f + place.y * 0.17f + place.z * 0.23f));
 				}
 
@@ -388,9 +421,9 @@ namespace Shalltear {
 					direction = hinge * along + (across.LengthSquared() < 1e-12f ? Vec3{} : across.Normalized() * reach);
 				}
 				next = parent.position + direction.Normalized() * length;
-				for (const Handle<SpringBoneCollider>& handle : _colliders) {
-					if (const SpringBoneCollider* collider = handle.Get()) {
-						next = PushOut(next, *collider, _radius, rootAt);
+				for (const Obstacle& obstacle : _obstacles) {
+					if (obstacle.collider.GetInstanceId() != 0) {
+						next = PushOut(next, obstacle.atStep.start, obstacle.atStep.end, obstacle.atStep.radius + _radius);
 					}
 				}
 				const Vec3 settled = next - parent.position;
@@ -407,14 +440,14 @@ namespace Shalltear {
 					joint.swing = inherited;
 					continue;
 				}
-				const size_t child = static_cast<size_t>(joint.firstChild);
-				const Vec3 animatedDirection = inherited * (rest[child] - rest[j]);
-				joint.swing = RotationBetween(animatedDirection, _joints[child].position - joint.position) * inherited;
+				const Joint& child = _joints[static_cast<size_t>(joint.firstChild)];
+				const Vec3 animatedDirection = inherited * (child.rest - joint.rest);
+				joint.swing = RotationBetween(animatedDirection, child.position - joint.position) * inherited;
 			}
 		}
+		_movedSinceStep += travel;
 		_rootFrom = root;
 		_rootRotationFrom = rootRotation;
-		_movedSinceStep += travel;
 
 		const f32 weight = Math::Clamp01(_weight);
 		if (weight <= 0.0f) {

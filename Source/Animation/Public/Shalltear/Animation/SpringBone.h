@@ -159,14 +159,33 @@ namespace Shalltear {
 			// from chain root at last step
 			Vec3 position{};
 			Vec3 previous{};
+			Vec3 rest{};
+			// in root's local space
+			Vec3 offset{};
+			Vec3 offsetFrom{};
 			Quat swing = Quat::Identity();
 			BoneTransform base;
 			BoneTransform written;
 			bool wrote = false;
 		};
 
+		// from chain root
+		struct Capsule {
+			Vec3 start{};
+			Vec3 end{};
+			f32 radius = 0.0f;
+		};
+
+		struct Obstacle {
+			Handle<SpringBoneCollider> collider;
+			Capsule from;
+			Capsule to;
+			Capsule atStep;
+		};
+
 		bool Bind(const SkeletonAsset& skeleton);
 		bool BindObjects(SceneObject& owner);
+		void ReadObstacles(const Vec3& root);
 
 		str _rootBone;
 		f32 _stiffness = 0.1f;
@@ -182,14 +201,15 @@ namespace Shalltear {
 		Vector<Handle<SpringBoneCollider>> _colliders{GetMemoryResource(MemTag::Scene)};
 
 		Vector<Joint> _joints{GetMemoryResource(MemTag::Scene)};
-		Vector<Vec3> _offsets{GetMemoryResource(MemTag::Scene)};
 		u64 _boundSkeleton = 0;
 		f32 _accumulator = 0.0f;
 		f64 _gustClock = 0.0;
 		bool _primed = false;
 		bool _warnedRoot = false;
+		Vector<Obstacle> _obstacles{GetMemoryResource(MemTag::Scene)};
 		Vec3 _rootFrom{};
 		Quat _rootRotationFrom = Quat::Identity();
+		Quat _rootRotationAtStep = Quat::Identity();
 		Vec3 _movedSinceStep{};
 	};
 

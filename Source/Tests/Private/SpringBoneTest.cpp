@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <vector>
 
 #ifndef SHALLTEAR_SHARED
@@ -131,6 +132,31 @@ namespace {
 			return rig->GetModelPose()[TAILS].TransformPoint(Vec3{});
 		}
 
+		static Quat TurnedAt(f64 seconds) {
+			return Quat::AngleAxis(static_cast<f32>(std::fmod(270.0 * seconds, 360.0)), Vec3(0.0f, 1.0f, 0.0f));
+		}
+
+		static f32 WidestJump(Handle<SpringBone> spring, const std::vector<f32>& deltas, const std::function<void(f64)>& move,
+							  const std::function<Vec3()>& tip) {
+			f64 now = 0.0;
+			move(now);
+			spring->Simulate(0.0f);
+			f32 widest = 0.0f;
+			Vec3 last{};
+			for (size_t frame = 0; now < 7.0; ++frame) {
+				const f32 delta = deltas[frame % deltas.size()];
+				now += static_cast<f64>(delta);
+				move(now);
+				spring->Simulate(delta);
+				const Vec3 at = tip();
+				if (now > 5.0) {
+					widest = Math::Max(widest, Vec3::Distance(at, last));
+				}
+				last = at;
+			}
+			return widest;
+		}
+
 		Handle<SpringBoneCollider> MakeWall(Handle<SpringBone> spring, const Vec3& at) {
 			Handle<SceneObject> wall = SceneSystem::CreateObject("wall", _scene, spring->GetOwner());
 			wall->SetLocalPosition(at);
@@ -148,6 +174,26 @@ namespace {
 			}
 		}
 	};
+
+	struct FrameRate {
+		f32 stepRate;
+		std::vector<f32> deltas;
+	};
+
+	const std::vector<FrameRate>& FrameRates() {
+		static const std::vector<FrameRate> rates{
+			{60.0f, {1.0f / 24.0f}},
+			{60.0f, {1.0f / 75.0f}},
+			{60.0f, {1.0f / 144.0f}},
+			{60.0f, {0.0155f, 0.0178f, 0.0162f, 0.0171f, 0.0166f}},
+			{144.0f, {1.0f / 30.0f}},
+			{144.0f, {1.0f / 60.0f}},
+			{144.0f, {1.0f / 100.0f}},
+			{144.0f, {0.0155f, 0.0178f, 0.0162f, 0.0171f, 0.0166f}},
+			{240.0f, {1.0f / 25.0f}},
+		};
+		return rates;
+	}
 
 } // anonymous namespace
 
@@ -549,6 +595,201 @@ TEST_F(SpringBoneFixture, FarChainMatchesChainAtOrigin) {
 	}
 	EXPECT_LT(apart, 1e-4f);
 	EXPECT_GT(swung, 0.1f);
+}
+
+TEST_F(SpringBoneFixture, EvenMotionKeepsShapeAtAnyRate) {
+	SkeletonAsset* skeleton = MakeChain();
+	for (const FrameRate& rate : FrameRates()) {
+		Handle<SpringBone> spring = MakeTail(skeleton, "even");
+		spring->SetStepRate(rate.stepRate);
+		const f32 jump = WidestJump(
+			spring, rate.deltas,
+			[&](f64 now) { spring->GetOwner()->SetWorldPosition(Vec3(0.0f, 0.0f, static_cast<f32>(6.0 * now))); },
+			[&] { return TipInOwner(spring); });
+		EXPECT_LT(jump, 1e-3f) << rate.stepRate << " " << rate.deltas[0];
+		EXPECT_GT(Vec3::Distance(TipInOwner(spring), Vec3(SEGMENT * TAILS, 0.0f, 0.0f)), 0.02f);
+	}
+}
+
+TEST_F(SpringBoneFixture, EvenTurnKeepsShapeAtAnyRate) {
+	SkeletonAsset* skeleton = MakeChain();
+	for (const FrameRate& rate : FrameRates()) {
+		for (SpringBoneHingeAxis hinge : {SpringBoneHingeAxis::None, SpringBoneHingeAxis::Z}) {
+			Handle<SpringBone> spring = MakeTail(skeleton, "turning");
+			spring->SetStepRate(rate.stepRate);
+			spring->SetHingeAxis(hinge);
+			spring->SetGravity(Vec3(0.0f, -9.81f, 0.0f));
+			const f32 jump = WidestJump(
+				spring, rate.deltas, [&](f64 now) { spring->GetOwner()->SetLocalRotation(TurnedAt(now)); }, [&] { return TipInOwner(spring); });
+			EXPECT_LT(jump, 1e-3f) << rate.stepRate << " " << rate.deltas[0] << " " << static_cast<u32>(hinge);
+		}
+	}
+}
+
+TEST_F(SpringBoneFixture, TurningBoneKeepsShapeAtAnyRate) {
+	SkeletonAsset* skeleton = MakeChain();
+	for (const FrameRate& rate : FrameRates()) {
+		Handle<SpringBone> spring = MakeTail(skeleton, "animated");
+		spring->SetStepRate(rate.stepRate);
+		Skeleton* rig = spring->GetOwner()->GetComponent<Skeleton>().Get();
+		BoneTransform pose;
+		pose.position = Vec3(SEGMENT, 0.0f, 0.0f);
+		const f32 jump = WidestJump(
+			spring, rate.deltas,
+			[&](f64 now) {
+				pose.rotation = TurnedAt(now);
+				rig->SetBoneLocalPose(1, pose);
+			},
+			[&] { return pose.rotation.Inverse() * (TipInOwner(spring) - BoneWorld(spring, 1)); });
+		EXPECT_LT(jump, 1e-3f) << rate.stepRate << " " << rate.deltas[0];
+	}
+}
+
+TEST_F(SpringBoneFixture, ChainOnMovingBodyKeepsShape) {
+	SkeletonAsset* skeleton = MakeChain();
+	for (const FrameRate& rate : FrameRates()) {
+		for (bool turning : {false, true}) {
+			Handle<SpringBone> free = MakeTail(skeleton, "free");
+			Handle<SpringBone> pressed = MakeTail(skeleton, "pressed");
+			pressed->AddCollider(MakeWall(pressed, Vec3(0.625f, 0.0f, 0.13f)));
+			for (Handle<SpringBone> spring : {free, pressed}) {
+				spring->SetStiffness(0.05f);
+				spring->SetStepRate(rate.stepRate);
+				const f32 jump = WidestJump(
+					spring, rate.deltas,
+					[&](f64 now) {
+						if (turning) {
+							spring->GetOwner()->SetLocalRotation(TurnedAt(now));
+						} else {
+							spring->GetOwner()->SetWorldPosition(Vec3(0.0f, 0.0f, static_cast<f32>(-2.0 * now)));
+						}
+					},
+					[&] { return TipInOwner(spring); });
+				EXPECT_LT(jump, 1e-3f) << rate.stepRate << " " << rate.deltas[0] << " " << turning;
+			}
+			EXPECT_GT(Vec3::Distance(TipInOwner(free), TipInOwner(pressed)), 0.02f);
+		}
+	}
+}
+
+TEST_F(SpringBoneFixture, LongFrameKeepsMovingChainInPlace) {
+	SkeletonAsset* skeleton = MakeChain();
+	for (f32 stepRate : {60.0f, 240.0f}) {
+		for (bool turning : {false, true}) {
+			Handle<SpringBone> spring = MakeTail(skeleton, "late");
+			spring->SetStepRate(stepRate);
+			spring->SetStiffness(0.05f);
+			spring->SetGravity(Vec3(0.0f, -9.81f, 0.0f));
+			f64 now = 0.0;
+			auto advance = [&](f32 delta) {
+				now += static_cast<f64>(delta);
+				spring->GetOwner()->SetWorldPosition(Vec3(0.0f, static_cast<f32>(3.0 * now), 0.0f));
+				if (turning) {
+					spring->GetOwner()->SetLocalRotation(TurnedAt(now));
+				}
+				spring->Simulate(delta);
+			};
+			for (u32 frame = 0; frame < 300; ++frame) {
+				advance(1.0f / 60.0f);
+			}
+			const Vec3 place = TipInOwner(spring);
+			for (f32 late : {0.05f, 0.2f, 0.33f}) {
+				advance(late);
+				f32 off = Vec3::Distance(TipInOwner(spring), place);
+				for (u32 frame = 0; frame < 30; ++frame) {
+					advance(1.0f / 60.0f);
+					off = Math::Max(off, Vec3::Distance(TipInOwner(spring), place));
+				}
+				EXPECT_LT(off, 1e-3f) << stepRate << " " << turning << " " << late;
+			}
+		}
+	}
+}
+
+TEST_F(SpringBoneFixture, ColliderChangesKeepOtherContacts) {
+	Handle<SpringBone> spring = MakeTail(MakeChain(), "pressed");
+	spring->SetStiffness(0.05f);
+	spring->SetStepRate(144.0f);
+	Handle<SpringBoneCollider> aside = MakeWall(spring, Vec3(0.625f, 0.0f, 3.0f));
+	spring->AddCollider(aside);
+	spring->AddCollider(MakeWall(spring, Vec3(0.625f, 0.0f, 0.13f)));
+	f64 now = 0.0;
+	auto advance = [&] {
+		now += 1.0 / 25.0;
+		spring->GetOwner()->SetWorldPosition(Vec3(0.0f, 0.0f, static_cast<f32>(-2.0 * now)));
+		spring->Simulate(1.0f / 25.0f);
+	};
+	for (u32 frame = 0; frame < 150; ++frame) {
+		advance();
+	}
+	const Vec3 place = TipInOwner(spring);
+	f32 off = 0.0f;
+	SceneSystem::Destroy(aside->GetOwner());
+	SceneSystem::EndFrame();
+	ASSERT_FALSE(aside.IsValid());
+	for (u32 frame = 0; frame < 5; ++frame) {
+		advance();
+		off = Math::Max(off, Vec3::Distance(TipInOwner(spring), place));
+	}
+	spring->AddCollider(MakeWall(spring, Vec3(0.9f, 0.0f, 0.0f)));
+	for (u32 frame = 0; frame < 5; ++frame) {
+		advance();
+		off = Math::Max(off, Vec3::Distance(TipInOwner(spring), place));
+	}
+	EXPECT_LT(off, 1e-3f);
+}
+
+TEST_F(SpringBoneFixture, DestroyedColliderStopsPushing) {
+	Handle<SpringBone> spring = MakeTail(MakeChain(), "released");
+	Handle<SpringBoneCollider> wall = MakeWall(spring, Vec3(0.625f, 0.0f, 0.1f));
+	spring->AddCollider(wall);
+	Run(spring, 1.0f);
+	EXPECT_LT(TipInOwner(spring).z, -0.02f);
+	SceneSystem::Destroy(wall->GetOwner());
+	SceneSystem::EndFrame();
+	Run(spring, 3.0f);
+	EXPECT_NEAR(TipInOwner(spring).z, 0.0f, 1e-3f);
+}
+
+TEST_F(SpringBoneFixture, ResetStartsFromNewPose) {
+	SkeletonAsset* skeleton = MakeChain();
+	const Quat turn = Quat::AngleAxis(120.0f, Vec3(0.0f, 1.0f, 0.0f));
+	const Vec3 bend = turn * Vec3(SEGMENT, 0.0f, 0.0f);
+	for (f32 delta : {0.1f, 0.2f}) {
+		Handle<SpringBone> spring = MakeTail(skeleton, "reset");
+		Handle<SpringBoneCollider> wall = MakeWall(spring, bend - Vec3(0.0f, 0.0f, 2.0f));
+		spring->AddCollider(wall);
+		Run(spring, 0.5f);
+		const Vec3 place(0.0f, 1.0f, 0.0f);
+		spring->GetOwner()->SetWorldPosition(place);
+		spring->Simulate(0.01f);
+		BoneTransform bent;
+		bent.position = Vec3(SEGMENT, 0.0f, 0.0f);
+		bent.rotation = Quat::AngleAxis(90.0f, Vec3(0.0f, 0.0f, 1.0f));
+		spring->GetOwner()->GetComponent<Skeleton>()->SetBoneLocalPose(1, bent);
+		spring->GetOwner()->SetLocalRotation(turn);
+		wall->GetOwner()->SetWorldPosition(place + bend + Vec3(0.0f, 0.0f, 2.0f));
+		spring->Reset();
+		for (u32 frame = 0; frame < 3; ++frame) {
+			spring->Simulate(delta);
+			EXPECT_LT(Vec3::Distance(TipInOwner(spring), Vec3(SEGMENT, SEGMENT * (TAILS - 1), 0.0f)), 1e-3f) << delta << " " << frame;
+		}
+	}
+}
+
+TEST_F(SpringBoneFixture, RaisedStepRateKeepsChainWhole) {
+	Handle<SpringBone> spring = MakeTail(MakeChain(), "raised");
+	spring->SetGravity(Vec3(0.0f, -9.81f, 0.0f));
+	spring->SetStepRate(32.0f);
+	spring->Simulate(0.0f);
+	spring->Simulate(1.0f / 64.0f);
+	spring->SetStepRate(64.0f);
+	spring->Simulate(0.0f);
+	Run(spring, 2.0f, 1.0f / 64.0f);
+	for (u32 bone = 1; bone <= TAILS; ++bone) {
+		EXPECT_NEAR(Vec3::Distance(BoneWorld(spring, bone), BoneWorld(spring, bone - 1)), SEGMENT, 1e-3f) << bone;
+	}
+	EXPECT_LT(BoneWorld(spring, TAILS).y, -0.01f);
 }
 
 #endif

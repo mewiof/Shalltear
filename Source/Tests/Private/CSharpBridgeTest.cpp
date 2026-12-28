@@ -12,6 +12,7 @@
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Asset/AssetImporter.h"
 #include "Shalltear/Core/Asset/DataAsset.h"
+#include "Shalltear/Core/Asset/PakFormat.h"
 #include "Shalltear/Core/Frame/FrameStages.h"
 #include "Shalltear/Core/Graphics/RenderSystem.h"
 #include "Shalltear/Core/Graphics/RHIDevice.h"
@@ -237,6 +238,30 @@ TEST_F(CSharpRuntimeFixture, DetachEndsLoadedDataAssets) {
 	EXPECT_EQ(ObjectRegistry::Resolve(id), nullptr);
 	assets.reset();
 	EXPECT_EQ(_log.Delivered().CountAtLeast(LogLevel::Error), 0u) << _log.Delivered().Joined();
+}
+
+TEST_F(CSharpRuntimeFixture, DataAssetCookNotesReferences) {
+	SceneSystem::Initialize();
+	ASSERT_TRUE(Attach()) << _error;
+	ASSERT_TRUE(LoadConformance()) << _log.Delivered().Joined();
+	std::optional<CSharpConformance::StagedAssets> assets(std::in_place);
+	ASSERT_TRUE(assets->IsStaged());
+	Asset* soup = AssetDatabase::LoadAsset(Path("project://Assets/Soup.recipe"));
+	ASSERT_NE(soup, nullptr);
+
+	PakStringPool strings;
+	Vector<u8> descriptorBytes{GetMemoryResource(MemTag::Debug)};
+	Vector<u8> payloadBytes{GetMemoryResource(MemTag::Debug)};
+	CookWriter descriptor(descriptorBytes, strings);
+	CookWriter payload(payloadBytes, strings);
+	ASSERT_TRUE(soup->Cook(descriptor, payload));
+	ASSERT_EQ(descriptor.GetReferences().size(), 1u);
+	EXPECT_EQ(descriptor.GetReferences()[0], AssetDatabase::LookupGuid(Path("project://Assets/Glow.mat")));
+
+	AssetDatabase::UnloadAsset(soup);
+	SceneSystem::Terminate();
+	_hooks->detach();
+	assets.reset();
 }
 
 TEST_F(CSharpRuntimeFixture, ConformanceSuitePasses) {

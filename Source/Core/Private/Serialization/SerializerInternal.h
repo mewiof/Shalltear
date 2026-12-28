@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Shalltear/Core/Containers.h"
+#include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Reflection/TypeInfo.h"
 #include "Shalltear/Core/Serialization/JSON.h"
 #include "Shalltear/Core/StringHash.h"
@@ -76,12 +78,23 @@ namespace Shalltear {
 		// host byte order
 		class BinaryWriter {
 		public:
+			explicit BinaryWriter(Vector<Guid>* handleGuids = nullptr) : _handleGuids(handleGuids) {}
+
 			void WriteU8(u8 v) { Append(&v, sizeof(v)); }
 			void WriteU16(u16 v) { Append(&v, sizeof(v)); }
 			void WriteU32(u32 v) { Append(&v, sizeof(v)); }
 			void WriteU64(u64 v) { Append(&v, sizeof(v)); }
 
 			void WriteBytes(const void* p, size_t n) { Append(p, n); }
+
+			void WriteHandle(StringHash pointeeType, const Guid& guid) {
+				WriteU64(pointeeType.GetValue());
+				WriteU64(guid.low);
+				WriteU64(guid.high);
+				if (_handleGuids) {
+					_handleGuids->push_back(guid);
+				}
+			}
 
 			size_t BeginPatch() {
 				size_t offset = _data.size();
@@ -107,6 +120,7 @@ namespace Shalltear {
 			}
 
 			std::vector<u8> _data;
+			Vector<Guid>* _handleGuids;
 		};
 
 		class BinaryReader {
@@ -163,6 +177,9 @@ namespace Shalltear {
 		};
 
 		bool BinaryWriteObject(BinaryWriter& writer, const void* instance, const TypeInfo* type, u32 depth);
+
+		// handleGuids: 1 per handle written, invalid if empty
+		Buffer BinaryWriteBlob(const void* instance, const TypeInfo* type, Vector<Guid>* handleGuids);
 
 		bool BinaryReadObject(BinaryReader& reader, void* instance, const TypeInfo* type, u32 depth, std::vector<HandleFixupJob>& fixups);
 

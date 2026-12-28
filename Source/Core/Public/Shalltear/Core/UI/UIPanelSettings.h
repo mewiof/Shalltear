@@ -68,7 +68,6 @@ namespace Shalltear {
 
 		bool Import(const Path& sourcePath) override;
 		bool Export(const Path& destPath) const override;
-		bool Cook(CookWriter& descriptor, CookWriter& payload) const override;
 
 		UIPanelScaleMode scaleMode = UIPanelScaleMode::ConstantPhysicalSize;
 		f32 scale = 1.0f;

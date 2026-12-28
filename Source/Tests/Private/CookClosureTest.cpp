@@ -4,6 +4,7 @@
 
 #include "Shalltear/Core/Asset/Asset.h"
 #include "Shalltear/Core/Asset/AssetDatabase.h"
+#include "Shalltear/Core/Asset/DataAsset.h"
 #include "Shalltear/Core/Asset/PakFormat.h"
 #include "Shalltear/Core/Asset/TextAsset.h"
 #include "Shalltear/Core/FileSystem.h"
@@ -39,15 +40,45 @@ using namespace Shalltear;
 
 namespace {
 
+	struct ClDataRow {
+		Handle<TextAsset> text;
+
+		SLT_REFLECT_VALUE(ClDataRow)
+		SLT_REFLECT_FIELD(text)
+		SLT_END_REFLECT()
+	};
+
+	class ClDataAsset : public DataAsset {
+	public:
+		SLT_REFLECT_CLASS(ClDataAsset)
+		SLT_REFLECT_PARENT(DataAsset)
+		SLT_CREATE_ASSET_MENU("Closure Data", ".cldata")
+		SLT_REFLECT_FIELD(one)
+		SLT_REFLECT_FIELD(empty)
+		SLT_REFLECT_ARRAY(list)
+		SLT_REFLECT_SUBOBJECT(row)
+		SLT_REFLECT_ARRAY(rows)
+		SLT_END_REFLECT()
+
+		Handle<TextAsset> one;
+		Handle<TextAsset> empty;
+		Vector<Handle<TextAsset>> list{GetMemoryResource(MemTag::Asset)};
+		ClDataRow row;
+		Vector<ClDataRow> rows{GetMemoryResource(MemTag::Asset)};
+	};
+	SLT_REGISTER_TYPE(ClDataAsset)
+
 	class ClProbeComponent : public Component {
 	public:
 		SLT_REFLECT_COMPONENT(ClProbeComponent, Component)
 		SLT_REFLECT_FIELD(material)
 		SLT_REFLECT_FIELD(other)
+		SLT_REFLECT_FIELD(data)
 		SLT_END_REFLECT()
 
 		Handle<MaterialAsset> material;
 		Handle<SceneAsset> other;
+		Handle<ClDataAsset> data;
 	};
 	SLT_REGISTER_TYPE(ClProbeComponent)
 
@@ -104,11 +135,13 @@ namespace {
 			AssetDatabase::Initialize();
 			SceneSystem::Initialize();
 			AssetImporterRegistry::RegisterExtension(".clprobe", &_productImporter);
+			AssetImporterRegistry::RegisterDeclared(ClDataAsset::GetReflectType(), this);
 		}
 
 		void TearDown() override {
 			UI::WidgetRegistry::UnregisterOwnedBy(&CL_WIDGET_OWNER);
 			AssetImporterRegistry::Unregister(&_productImporter);
+			AssetImporterRegistry::UnregisterOwnedBy(this);
 			SceneSystem::Terminate();
 			AssetDatabase::Terminate();
 			FileSystem::Unmount("engine");
@@ -195,6 +228,10 @@ namespace {
 						   shader.ToString(), texture.ToString());
 	}
 
+	str TextHandleJSON(const Guid& text) {
+		return std::format(R"({{"_handle": true, "pointeeType": "TextAsset", "assetId": "{}"}})", text.ToString());
+	}
+
 } // namespace
 
 TEST_F(CookClosureFixture, ASceneDocumentsReferenceIsAnEdge) {
@@ -268,6 +305,56 @@ TEST_F(CookClosureFixture, MaterialLoadsAreTransitiveEdges) {
 	ASSERT_NE(edges, nullptr);
 	EXPECT_NE(std::find(edges->begin(), edges->end(), shaderish), edges->end());
 	EXPECT_NE(std::find(edges->begin(), edges->end(), textureish), edges->end());
+}
+
+TEST_F(CookClosureFixture, OpenSceneKeepsDataAssetReferences) {
+	Vector<Guid> texts{GetMemoryResource(MemTag::Editor)};
+	for (const char* name : {"One", "Listed", "Row", "Rows"}) {
+		StageText(std::format("Assets/{}.txt", name).c_str(), name);
+		Rescan();
+		texts.push_back(GuidOf(std::format("project://Assets/{}.txt", name).c_str()));
+		ASSERT_TRUE(texts.back().IsValid());
+	}
+	StageText("Assets/Loot.cldata",
+			  std::format(R"({{"one": {}, "list": [{}], "row": {{"text": {}}}, "rows": [{{"text": {}}}]}})", TextHandleJSON(texts[0]),
+						  TextHandleJSON(texts[1]), TextHandleJSON(texts[2]), TextHandleJSON(texts[3])));
+	Rescan();
+	const Guid dataGuid = GuidOf("project://Assets/Loot.cldata");
+
+	const Path scenePath("project://Assets/Level.scene");
+	Handle<Scene> scene = SceneSystem::CreateScene("Level");
+	Asset* data = AssetDatabase::LoadAssetByGuid(dataGuid);
+	ASSERT_NE(data, nullptr);
+	SceneSystem::CreateObject("Root", scene)->AddComponent<ClProbeComponent>()->data = Handle<ClDataAsset>(static_cast<ClDataAsset*>(data));
+	ASSERT_TRUE(SceneSystem::SaveScene(scene, scenePath, false));
+	AssetDatabase::UnloadAsset(data);
+	SceneSystem::UnloadScene(scene);
+	SceneSystem::EndFrame();
+	Rescan();
+	const Guid sceneGuid = GuidOf("project://Assets/Level.scene");
+
+	AssetDatabase::CollectGarbage();
+	ASSERT_EQ(AssetDatabase::FindLoadedByGuid(dataGuid), nullptr);
+	CookOps::CookClosure closed;
+	str error;
+	ASSERT_TRUE(CookOps::ComputeClosure(Roots({sceneGuid}), closed, error)) << error;
+
+	scene = SceneSystem::LoadScene(scenePath);
+	ASSERT_TRUE(scene.IsValid());
+	AssetDatabase::CollectGarbage();
+	ASSERT_NE(AssetDatabase::FindLoadedByGuid(dataGuid), nullptr);
+	CookOps::CookClosure open;
+	ASSERT_TRUE(CookOps::ComputeClosure(Roots({sceneGuid}), open, error)) << error;
+
+	const Vector<Guid>* edges = EdgesOf(open, dataGuid);
+	ASSERT_NE(edges, nullptr);
+	EXPECT_EQ(edges->size(), texts.size());
+	for (const Guid& text : texts) {
+		EXPECT_TRUE(Holds(open, text));
+		EXPECT_NE(std::find(edges->begin(), edges->end(), text), edges->end());
+	}
+	EXPECT_EQ(open.assets, closed.assets);
+	EXPECT_EQ(open.dependencies, closed.dependencies);
 }
 
 TEST_F(CookClosureFixture, APrefabInstanceRowIsAnEdge) {

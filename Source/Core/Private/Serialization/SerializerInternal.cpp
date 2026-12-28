@@ -548,9 +548,7 @@ namespace Shalltear {
 					Guid guid{};
 					StringHash pointee{};
 					HandleResolver::ToGuid(instanceId, &guid, &pointee);
-					writer.WriteU64(pointee.GetValue());
-					writer.WriteU64(guid.low);
-					writer.WriteU64(guid.high);
+					writer.WriteHandle(pointee, guid);
 					return true;
 				}
 				case FieldCategory::Subobject:

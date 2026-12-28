@@ -1,6 +1,5 @@
 #include "Shalltear/Core/UI/UIPanelSettings.h"
 
-#include "Shalltear/Core/Asset/PakFormat.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/Memory.h"
@@ -72,16 +71,6 @@ namespace Shalltear {
 
 	bool UIPanelSettings::Export(const Path& destPath) const {
 		return FileSystem::WriteTextFile(destPath, TextSerializer::Serialize(this, GetReflectType()));
-	}
-
-	bool UIPanelSettings::Cook(CookWriter& descriptor, CookWriter& payload) const {
-		if (!Asset::Cook(descriptor, payload)) {
-			return false;
-		}
-		if (const FontAsset* face = font.Get(); face && face->assetId.IsValid()) {
-			descriptor.NoteAssetRef(face->assetId);
-		}
-		return true;
 	}
 
 	Asset* UIPanelSettingsImporter::Import(const Path& sourcePath) {

@@ -5,7 +5,6 @@
 #include "Shalltear/Core/Log.h"
 #include "Shalltear/Core/StringUtil.h"
 
-#include <atomic>
 #include <filesystem>
 #include <thread>
 #include <vector>
@@ -95,9 +94,9 @@ namespace Shalltear::Platform {
 
 		Path directory;
 		FileWatcher::Callback onEvent;
-		std::atomic<bool> running{false};
 		std::thread workerThread;
 		HANDLE hDirectory = INVALID_HANDLE_VALUE;
+		HANDLE hStop = NULL;
 
 		DirectoryWatcher(const Path& dir, FileWatcher::Callback cb) : directory(dir), onEvent(cb) {
 			Start();
@@ -124,22 +123,16 @@ namespace Shalltear::Platform {
 				return;
 			}
 
-			running = true;
+			hStop = ::CreateEventW(NULL, TRUE, FALSE, NULL);
 			workerThread = std::thread(&DirectoryWatcher::WorkerLoop, this);
 		}
 
 		void Stop() {
-			if (running.exchange(false)) {
-				if (hDirectory != INVALID_HANDLE_VALUE) {
-					::CancelIoEx(hDirectory, NULL);
-				}
-				if (workerThread.joinable()) {
-					workerThread.join();
-				}
-				if (hDirectory != INVALID_HANDLE_VALUE) {
-					::CloseHandle(hDirectory);
-					hDirectory = INVALID_HANDLE_VALUE;
-				}
+			if (workerThread.joinable()) {
+				::SetEvent(hStop);
+				workerThread.join();
+				::CloseHandle(hStop);
+				::CloseHandle(hDirectory);
 			}
 		}
 
@@ -147,38 +140,34 @@ namespace Shalltear::Platform {
 			std::vector<u8> buffer(WATCH_BUFFER_SIZE);
 			OVERLAPPED overlapped = {};
 			overlapped.hEvent = ::CreateEventW(NULL, TRUE, FALSE, NULL);
+			const HANDLE events[] = {hStop, overlapped.hEvent};
 
-			bool pending = false;
+			while (true) {
+				::ResetEvent(overlapped.hEvent);
+				BOOL result = ::ReadDirectoryChangesW(
+					hDirectory,
+					buffer.data(),
+					static_cast<DWORD>(buffer.size()),
+					TRUE,
+					FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION,
+					NULL,
+					&overlapped,
+					NULL);
 
-			while (running) {
-				if (!pending) {
-					::ResetEvent(overlapped.hEvent);
-					BOOL result = ::ReadDirectoryChangesW(
-						hDirectory,
-						buffer.data(),
-						static_cast<DWORD>(buffer.size()),
-						TRUE,
-						FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_ATTRIBUTES | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_CREATION,
-						NULL,
-						&overlapped,
-						NULL);
-
-					if (!result) {
-						break;
-					}
-					pending = true;
-				}
-
-				DWORD waitResult = ::WaitForSingleObject(overlapped.hEvent, 100);
-				if (waitResult != WAIT_OBJECT_0) {
-					continue;
-				}
-
-				DWORD bytesReturned = 0;
-				if (!::GetOverlappedResult(hDirectory, &overlapped, &bytesReturned, FALSE)) {
+				if (!result) {
 					break;
 				}
-				pending = false;
+
+				const bool stopping = ::WaitForMultipleObjects(2, events, FALSE, INFINITE) != WAIT_OBJECT_0 + 1;
+				if (stopping) {
+					::CancelIoEx(hDirectory, &overlapped);
+				}
+
+				// buffer + overlapped written by damn kernel until read ends
+				DWORD bytesReturned = 0;
+				if (!::GetOverlappedResult(hDirectory, &overlapped, &bytesReturned, TRUE) || stopping) {
+					break;
+				}
 
 				if (bytesReturned == 0) {
 					SLT_LOG_WARN("FileSystem", "FileWatcher: notification overflow, events were dropped ({})", directory.ToString());

@@ -7,7 +7,7 @@
 	],
 	"class": "Shalltear.ObjectPass",
 	"instance": "ObjectPass",
-	"types": [{ "name": "ObjectPass", "cpp": "::Shalltear::ObjectPass", "engine": "ObjectPass", "base": "Asset" }],
+	"types": [{ "name": "ObjectPass", "cpp": "::Shalltear::ObjectPass", "engine": "ObjectPass", "base": "RenderPass" }],
 	"functions": [
 		{
 			"id": "GetRenderingLayerMask",

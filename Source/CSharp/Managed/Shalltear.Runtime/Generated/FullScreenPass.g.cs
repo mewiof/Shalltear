@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class FullScreenPass : Asset {
-	internal const string ENGINE_TYPE = "FullScreenPass";
+public sealed partial class FullScreenPass : RenderPass {
+	internal new const string ENGINE_TYPE = "FullScreenPass";
 
 	internal FullScreenPass(ulong id) {
 		_id = id;

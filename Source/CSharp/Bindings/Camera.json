@@ -5,7 +5,14 @@
 	"instance": "Camera",
 	"types": [
 		{ "name": "Camera", "cpp": "::Shalltear::Camera", "engine": "Camera", "base": "Component", "doc": "Renders the scene from its object." },
-		{ "name": "RenderPass", "cpp": "::Shalltear::RenderPass", "engine": "RenderPass", "base": "Asset", "doc": "Render pass asset recorded by a camera." }
+		{
+			"name": "RenderPass",
+			"cpp": "::Shalltear::RenderPass",
+			"engine": "RenderPass",
+			"base": "Asset",
+			"doc": "Render pass asset recorded by a camera.",
+			"abstract": true
+		}
 	],
 	"enums": [
 		{

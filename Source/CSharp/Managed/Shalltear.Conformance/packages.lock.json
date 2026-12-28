@@ -20,6 +20,12 @@
           "Shalltear.Runtime": "[1.0.0, )"
         }
       },
+      "shalltear.postprocessing": {
+        "type": "Project",
+        "dependencies": {
+          "Shalltear.Runtime": "[1.0.0, )"
+        }
+      },
       "shalltear.runtime": {
         "type": "Project"
       },

@@ -7,7 +7,7 @@
 	"class": "Shalltear.AmbientOcclusionPass",
 	"instance": "AmbientOcclusionPass",
 	"types": [
-		{ "name": "AmbientOcclusionPass", "cpp": "::Shalltear::AmbientOcclusionPass", "engine": "AmbientOcclusionPass", "base": "Asset" }
+		{ "name": "AmbientOcclusionPass", "cpp": "::Shalltear::AmbientOcclusionPass", "engine": "AmbientOcclusionPass", "base": "RenderPass" }
 	],
 	"functions": [
 		{

@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class ObjectPass : Asset {
-	internal const string ENGINE_TYPE = "ObjectPass";
+public sealed partial class ObjectPass : RenderPass {
+	internal new const string ENGINE_TYPE = "ObjectPass";
 
 	internal ObjectPass(ulong id) {
 		_id = id;

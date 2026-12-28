@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class AmbientOcclusionPass : Asset {
-	internal const string ENGINE_TYPE = "AmbientOcclusionPass";
+public sealed partial class AmbientOcclusionPass : RenderPass {
+	internal new const string ENGINE_TYPE = "AmbientOcclusionPass";
 
 	internal AmbientOcclusionPass(ulong id) {
 		_id = id;

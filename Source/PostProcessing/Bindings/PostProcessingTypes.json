@@ -7,8 +7,8 @@
 	],
 	"class": "Shalltear.PostProcessingTypes",
 	"types": [
-		{ "name": "LensFlarePass", "cpp": "::Shalltear::LensFlarePass", "engine": "LensFlarePass", "base": "Asset" },
-		{ "name": "PostProcessPass", "cpp": "::Shalltear::PostProcessPass", "engine": "PostProcessPass", "base": "Asset" }
+		{ "name": "LensFlarePass", "cpp": "::Shalltear::LensFlarePass", "engine": "LensFlarePass", "base": "RenderPass" },
+		{ "name": "PostProcessPass", "cpp": "::Shalltear::PostProcessPass", "engine": "PostProcessPass", "base": "RenderPass" }
 	],
 	"functions": []
 }

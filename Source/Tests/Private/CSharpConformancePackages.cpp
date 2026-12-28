@@ -16,13 +16,16 @@ SLT_DECLARE_LINKED_PACKAGE(Terrain)
 SLT_DECLARE_LINKED_PACKAGE(TerrainCSharp)
 SLT_DECLARE_LINKED_PACKAGE(TerrainPhysics3D)
 SLT_DECLARE_LINKED_PACKAGE(TerrainPhysics3DCSharp)
+SLT_DECLARE_LINKED_PACKAGE(PostProcessing)
+SLT_DECLARE_LINKED_PACKAGE(PostProcessingCSharp)
 #endif
 
 namespace Shalltear::CSharpConformance {
 
 #ifdef SHALLTEAR_SHARED
 	namespace {
-		constexpr std::array<const char*, 8> Packages{"Physics3D", "Physics3DCSharp", "Animation", "AnimationCSharp", "Terrain", "TerrainCSharp", "TerrainPhysics3D", "TerrainPhysics3DCSharp"};
+		constexpr std::array<const char*, 10> Packages{"Physics3D", "Physics3DCSharp", "Animation", "AnimationCSharp", "Terrain", "TerrainCSharp",
+													   "TerrainPhysics3D", "TerrainPhysics3DCSharp", "PostProcessing", "PostProcessingCSharp"};
 
 		std::array<ModuleHandle, Packages.size()> _loaded;
 		ModuleHandle _editorBridge;
@@ -49,6 +52,8 @@ namespace Shalltear::CSharpConformance {
 		SLT_CALL_LINKED_PACKAGE(TerrainCSharp, owner);
 		SLT_CALL_LINKED_PACKAGE(TerrainPhysics3D, owner);
 		SLT_CALL_LINKED_PACKAGE(TerrainPhysics3DCSharp, owner);
+		SLT_CALL_LINKED_PACKAGE(PostProcessing, owner);
+		SLT_CALL_LINKED_PACKAGE(PostProcessingCSharp, owner);
 		return true;
 #endif
 	}

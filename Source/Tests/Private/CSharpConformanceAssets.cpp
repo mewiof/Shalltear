@@ -45,6 +45,8 @@ namespace Shalltear::CSharpConformance {
 
 		constexpr const char* GLOW = R"({"shader": "0000000000000000-0000000000000000", "floats": {}, "colors": {}, "textures": {}})";
 
+		constexpr const char* GRADE = R"({"_type": "PostProcessPass"})";
+
 		str Recipe(const Guid& plate) {
 			return std::format(R"({{"_type": "Shalltear.Conformance.Recipe", "servings": 4, "title": "Stew", "weight": 2.5, "steps": ["chop", "boil"],
 "plate": {{"_handle": true, "pointeeType": "MaterialAsset", "assetId": "{}"}}}})",
@@ -165,6 +167,9 @@ namespace Shalltear::CSharpConformance {
 		}
 		if (AssetImporterRegistry::FindByExtension(".mat")) {
 			_staged = FileSystem::WriteTextFile(Path("project://Assets/Glow.mat"), GLOW) && _staged;
+		}
+		if (AssetImporterRegistry::FindByExtension(".slpass")) {
+			_staged = FileSystem::WriteTextFile(Path("project://Assets/Grade.slpass"), GRADE) && _staged;
 		}
 #ifdef SHALLTEAR_SHARED
 		if (AssetImporterRegistry::FindByExtension(".png")) {

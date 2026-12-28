@@ -9,7 +9,7 @@
 	"class": "Shalltear.FullScreenPass",
 	"instance": "FullScreenPass",
 	"types": [
-		{ "name": "FullScreenPass", "cpp": "::Shalltear::FullScreenPass", "engine": "FullScreenPass", "base": "Asset" }
+		{ "name": "FullScreenPass", "cpp": "::Shalltear::FullScreenPass", "engine": "FullScreenPass", "base": "RenderPass" }
 	],
 	"functions": [
 		{

@@ -10,8 +10,8 @@ using Shalltear.Interop;
 namespace Shalltear;
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class LensFlarePass : Asset {
-	internal const string ENGINE_TYPE = "LensFlarePass";
+public sealed partial class LensFlarePass : RenderPass {
+	internal new const string ENGINE_TYPE = "LensFlarePass";
 
 	internal LensFlarePass(ulong id) {
 		_id = id;
@@ -19,8 +19,8 @@ public sealed partial class LensFlarePass : Asset {
 }
 
 [EngineType(ENGINE_TYPE)]
-public sealed partial class PostProcessPass : Asset {
-	internal const string ENGINE_TYPE = "PostProcessPass";
+public sealed partial class PostProcessPass : RenderPass {
+	internal new const string ENGINE_TYPE = "PostProcessPass";
 
 	internal PostProcessPass(ulong id) {
 		_id = id;

@@ -28,10 +28,14 @@ public sealed partial class Camera : Component {
 
 /// <summary>Render pass asset recorded by a camera.</summary>
 [EngineType(ENGINE_TYPE)]
-public sealed partial class RenderPass : Asset {
+public abstract partial class RenderPass : Asset {
 	internal const string ENGINE_TYPE = "RenderPass";
 
-	internal RenderPass(ulong id) {
+	private protected RenderPass() {}
+}
+
+internal sealed class OpaqueRenderPass : RenderPass {
+	internal OpaqueRenderPass(ulong id) {
 		_id = id;
 	}
 }

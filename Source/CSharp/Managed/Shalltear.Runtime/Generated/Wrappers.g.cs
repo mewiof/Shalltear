@@ -7,7 +7,7 @@ namespace Shalltear.Interop;
 internal static partial class ObjectCache {
 	static void WrapGenerated() {
 		Wrap(Camera.ENGINE_TYPE, static id => new Camera(id));
-		Wrap(RenderPass.ENGINE_TYPE, static id => new RenderPass(id));
+		Wrap<RenderPass>(RenderPass.ENGINE_TYPE, static id => new OpaqueRenderPass(id));
 		Wrap(Decal.ENGINE_TYPE, static id => new Decal(id));
 		Wrap(EngineEnvironment.ENGINE_TYPE, static id => new EngineEnvironment(id));
 		Wrap(FullScreenPass.ENGINE_TYPE, static id => new FullScreenPass(id));

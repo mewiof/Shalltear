@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 using Shalltear.Interop;
 
@@ -594,6 +595,54 @@ static class AudioTests {
 		Check.Equal(0.75f, AudioProbe.RunGenerator(instance.Base, 48, 10));
 		Check.Equal(10, offMain);
 		Check.Equal(432UL, lastFrom);
+	}
+
+	[ConformanceTest]
+	internal static void SourcePlaysScriptGenerator() {
+		int made = 0;
+		int blocks = 0;
+		int released = 0;
+		TypeInfo type = AudioGeneratorProxy.Register(
+			"Conformance.Hum",
+			generator => generator.SetCreateInstance((suggested, chosen) => {
+				++made;
+				chosen.Value = suggested;
+				AudioGeneratorInstanceProxy instance = new();
+				instance.SetProcess((block, fromFrame) => {
+					for (int channel = 0; channel < block.channels; ++channel) {
+						block.Channel(channel).Fill(0.25f);
+					}
+					Interlocked.Increment(ref blocks);
+					return block.frames;
+				});
+				instance.SetRelease(() => Interlocked.Increment(ref released));
+				return instance.Base;
+			}),
+			null)!;
+		AudioGenerator hum = (AudioGenerator)TypeRegistry.CreateObjectInstance(type, MemTag.Scripting)!;
+		SceneObject speaker = SceneSystem.CreateObject("Hummer");
+		AudioSource source = speaker.AddComponent<AudioSource>();
+		source.PlayOnAwake = false;
+		source.Resource = hum;
+		Check.Same<AudioResource>(hum, source.Resource);
+
+		source.Play();
+		for (int wait = 0; wait < 5000 && Volatile.Read(ref blocks) == 0; ++wait) {
+			Frames(1);
+			Thread.Sleep(1);
+		}
+		Check.True(source.IsPlaying && Volatile.Read(ref blocks) > 0, "generator heard");
+		Check.Equal(1, made);
+		source.Stop();
+		for (int wait = 0; wait < 5000 && Volatile.Read(ref released) == 0; ++wait) {
+			Frames(1);
+			Thread.Sleep(1);
+		}
+		Check.Equal(1, Volatile.Read(ref released));
+		source.Resource = null;
+		Retire(speaker);
+		Frames(1);
+		TypeRegistry.DestroyObjectInstance(hum);
 	}
 
 	[ConformanceTest]

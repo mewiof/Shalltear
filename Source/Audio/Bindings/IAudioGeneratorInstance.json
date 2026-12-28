@@ -8,7 +8,7 @@
 	"class": "Shalltear.IAudioGeneratorInstance",
 	"instance": "IAudioGeneratorInstance",
 	"types": [
-		{ "name": "AudioGenerator", "cpp": "::Shalltear::AudioGenerator", "engine": "AudioGenerator", "base": "Asset", "abstract": true }
+		{ "name": "AudioGenerator", "cpp": "::Shalltear::AudioGenerator", "engine": "AudioGenerator", "base": "AudioResource", "abstract": true }
 	],
 	"structs": [
 		{

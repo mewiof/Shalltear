@@ -18,8 +18,8 @@ public partial struct AudioGeneratorFormat {
 }
 
 [EngineType(ENGINE_TYPE)]
-public abstract partial class AudioGenerator : Asset {
-	internal const string ENGINE_TYPE = "AudioGenerator";
+public abstract partial class AudioGenerator : AudioResource {
+	internal new const string ENGINE_TYPE = "AudioGenerator";
 
 	private protected AudioGenerator() {}
 }

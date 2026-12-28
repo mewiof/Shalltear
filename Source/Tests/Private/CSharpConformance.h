@@ -80,7 +80,7 @@ namespace Shalltear::CSharpConformance {
 	using DriverFn = i32 (*)(i32 op, i32 first, i32 second);
 	using AssetFinderFn = u64 (*)(std::string_view path);
 
-	inline constexpr int32_t AUDIO_CASES = 15;
+	inline constexpr int32_t AUDIO_CASES = 16;
 
 	class AudioStore {
 	public:

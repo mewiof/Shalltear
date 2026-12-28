@@ -2872,7 +2872,7 @@ namespace Shalltear {
 			struct CasterSlot {
 				const MaterialAsset* material = nullptr;
 				u64 key = 0;
-				bool looseBounds = false;
+				f32 margin = 0.0f;
 				bool known = false;
 			};
 
@@ -2887,10 +2887,12 @@ namespace Shalltear {
 				CasterSlot& slot = _casterSlots[SlotOf(material)];
 				if (!slot.known || slot.material != material) {
 					DrawMaterial* resolved = _arena.Construct<DrawMaterial>();
-					slot = CasterSlot{material, 0, false, true};
+					slot = CasterSlot{material, 0, 0.0f, true};
 					if (Resolve(material, *resolved)) {
 						slot.key = DepthMaterialKey(*resolved, device, frame, &ShaderVariant::casterInputs);
-						slot.looseBounds = slot.key != 0 && HasFlag(resolved->shader->GetVariant(resolved->variant)->casterInputs, ShaderCasterInputs::MovedVertices);
+						if (slot.key != 0 && HasFlag(resolved->shader->GetVariant(resolved->variant)->casterInputs, ShaderCasterInputs::MovedVertices)) {
+							slot.margin = resolved->shader->boundsMargin;
+						}
 					}
 				}
 				_lastCaster = slot;
@@ -3221,16 +3223,21 @@ namespace Shalltear {
 			return local.IsValid() ? local.Transformed(world) : AABB::Empty();
 		}
 
-		u64 ReachedVolumes(const DrawWalk& walk, u32 renderingLayerMask, const AABB& bounds, bool looseBounds = false) {
+		u64 ReachedVolumes(const DrawWalk& walk, u32 renderingLayerMask, const AABB& bounds, f32 margin = 0.0f) {
 			const bool bounded = bounds.IsValid();
+			AABB reach = bounds;
+			if (margin > 0.0f) {
+				reach.Expand(margin);
+			}
 			u64 reached = 0;
 			for (const VolumeGroup& group : walk.groups) {
 				if ((group.within != 0 && (reached & group.within) == 0) || (bounded && group.reach.radius > 0.0f && !bounds.Intersects(group.reach))) {
 					continue;
 				}
 				for (u32 volume = group.first; volume < group.first + group.count; ++volume) {
-					if ((renderingLayerMask & walk.volumes[volume].layerMask) != 0 &&
-						(!bounded || (looseBounds && walk.volumes[volume].partial) || walk.volumes[volume].Intersects(bounds))) {
+					const GraphicsInternal::CullVolume& tested = walk.volumes[volume];
+					if ((renderingLayerMask & tested.layerMask) != 0 &&
+						(!bounded || (margin < 0.0f && tested.partial) || tested.Intersects(tested.partial ? reach : bounds))) {
 						reached |= 1ull << volume;
 					}
 				}
@@ -3260,8 +3267,8 @@ namespace Shalltear {
 					return;
 				}
 				GraphicsInternal::KeyMixer key;
-				bool looseBounds = false;
-				if (!AddMesh(key, *walked.mesh, materialForSlot, looseBounds)) {
+				f32 margin = 0.0f;
+				if (!AddMesh(key, *walked.mesh, materialForSlot, margin)) {
 					return;
 				}
 				AddDraw(key, walked.renderingLayerMask, walked.castShadows, walked.receiveShadows, walked.lodFade, walked.lodFadeAbove, objectMap);
@@ -3269,7 +3276,7 @@ namespace Shalltear {
 				if (walked.deformed) {
 					key.Add(_walk.frame);
 				}
-				_walk.tracking.tracker->Slot(list, slot) = {walked.id, key.Get(), worldBounds, walked.renderingLayerMask, MapsOf(objectMap), looseBounds};
+				_walk.tracking.tracker->Slot(list, slot) = {walked.id, key.Get(), worldBounds, walked.renderingLayerMask, margin, MapsOf(objectMap)};
 			}
 
 			void Track(u32 slot, const WalkedBatch& walked, const AABB& worldBounds) {
@@ -3279,14 +3286,14 @@ namespace Shalltear {
 					return;
 				}
 				GraphicsInternal::KeyMixer key;
-				bool looseBounds = false;
-				if (!AddMesh(key, *walked.mesh, [&](u32 material) { return batch.GetMaterial(material).Get(); }, looseBounds)) {
+				f32 margin = 0.0f;
+				if (!AddMesh(key, *walked.mesh, [&](u32 material) { return batch.GetMaterial(material).Get(); }, margin)) {
 					return;
 				}
 				AddDraw(key, batch.GetRenderingLayerMask(), batch.GetCastShadows(), batch.GetReceiveShadows(), walked.lodFade, walked.lodFadeAbove, objectMap);
 				key.Add(walked.cache->revision);
 				_walk.tracking.tracker->Slot(GraphicsInternal::CasterList::Batches, slot) = {reinterpret_cast<uintptr_t>(&batch), key.Get(), worldBounds,
-																							 batch.GetRenderingLayerMask(), MapsOf(objectMap), looseBounds};
+																							 batch.GetRenderingLayerMask(), margin, MapsOf(objectMap)};
 			}
 		private:
 			static constexpr u32 MESH_BITS = 7;
@@ -3313,15 +3320,15 @@ namespace Shalltear {
 			}
 
 			template <typename MaterialForSlot>
-			bool AddMesh(GraphicsInternal::KeyMixer& key, const MeshAsset& mesh, MaterialForSlot&& materialForSlot, bool& looseBounds) {
+			bool AddMesh(GraphicsInternal::KeyMixer& key, const MeshAsset& mesh, MaterialForSlot&& materialForSlot, f32& margin) {
 				bool casts = false;
 				// bounds never set
-				looseBounds = mesh.bounds.min == mesh.bounds.max;
+				margin = mesh.bounds.min == mesh.bounds.max ? -1.0f : 0.0f;
 				for (const SubMesh& submesh : mesh.submeshes) {
 					const DrawMaterials::CasterSlot& material = _materials.CasterOf(materialForSlot(submesh.materialSlot), *_walk.device, _walk.frame);
 					if (material.key != 0) {
 						casts = true;
-						looseBounds = looseBounds || material.looseBounds;
+						margin = margin < 0.0f || material.margin < 0.0f ? -1.0f : Math::Max(margin, material.margin);
 						key.Add(material.key);
 						key.Add((static_cast<u64>(submesh.firstIndex) << 32) | submesh.indexCount);
 					}
@@ -3388,7 +3395,7 @@ namespace Shalltear {
 					return true;
 				}
 				tracked = walk.tracked->Last(list, slot);
-				trackedVolumes = tracked && tracked->key != 0 ? ReachedVolumes(walk, tracked->layers, tracked->bounds, tracked->looseBounds) : 0;
+				trackedVolumes = tracked && tracked->key != 0 ? ReachedVolumes(walk, tracked->layers, tracked->bounds, tracked->margin) : 0;
 				return trackedVolumes != 0;
 			};
 			auto volumesOf = [&](u32 renderingLayerMask, const AABB& worldBounds, u64 renderer) {
@@ -3752,7 +3759,7 @@ namespace Shalltear {
 				caster.bounds = declared.bounded ? declared.bounds : AABB::Empty();
 				caster.layers = declared.renderingLayerMask;
 				caster.maps = kind.maps;
-				caster.looseBounds = revision == 0;
+				caster.margin = revision != 0 ? 0.0f : -1.0f;
 				GraphicsInternal::KeyMixer key;
 				key.Add(revision);
 				if (revision == 0) {

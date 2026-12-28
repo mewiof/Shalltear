@@ -80,7 +80,9 @@ namespace Shalltear::GraphicsInternal {
 
 	void CasterTracker::Changed(const TrackedCaster& caster) {
 		if (caster.key != 0) {
-			_changes.push_back({caster.bounds, caster.maps, caster.looseBounds});
+			AABB reach = caster.bounds;
+			reach.Expand(std::max(caster.margin, 0.0f));
+			_changes.push_back({reach, caster.maps, caster.margin < 0.0f});
 		}
 	}
 

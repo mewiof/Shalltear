@@ -122,6 +122,23 @@ TEST(CasterTrackerTest, MovedCasterReportsOldAndNewBounds) {
 	EXPECT_TRUE(Track(tracker, {CasterAt(1, 0.0f), CasterAt(2, 30.0f, 5)}).empty());
 }
 
+TEST(CasterTrackerTest, MarginsGrowChangedBounds) {
+	CasterTracker tracker;
+	TrackedCaster caster = CasterAt(1, 0.0f);
+	caster.margin = 0.25f;
+	Track(tracker, {caster});
+	caster.key = 2;
+	caster.margin = -1.0f;
+	Track(tracker, {caster});
+	ASSERT_EQ(tracker.Changes().size(), 2u);
+	EXPECT_EQ(tracker.Changes()[0].bounds.min, Vec3(-0.75f, -0.75f, -0.75f));
+	EXPECT_EQ(tracker.Changes()[0].bounds.max, Vec3(0.75f, 0.75f, 0.75f));
+	EXPECT_FALSE(tracker.Changes()[0].looseBounds);
+	EXPECT_EQ(tracker.Changes()[1].bounds.min, caster.bounds.min);
+	EXPECT_EQ(tracker.Changes()[1].bounds.max, caster.bounds.max);
+	EXPECT_TRUE(tracker.Changes()[1].looseBounds);
+}
+
 TEST(CasterTrackerTest, RemovalReportsOnlyRemovedCaster) {
 	const std::vector<TrackedCaster> all{CasterAt(1, 0.0f), CasterAt(2, 10.0f), CasterAt(3, 20.0f), CasterAt(4, 30.0f)};
 	for (const std::vector<TrackedCaster>& after : {std::vector<TrackedCaster>{all[0], all[3], all[2]}, std::vector<TrackedCaster>{all[0], all[2], all[3]}}) {
@@ -679,6 +696,14 @@ namespace {
 										   "}\n"
 										   "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n";
 
+	constexpr const char* ASIDE_SHADER = "#define SHALLTEAR_VERTEX_FUNCTION\n"
+										 "#pragma shalltear_template lit\n"
+										 "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; float4 aside; };\n"
+										 "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n"
+										 "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
+										 "\tvertex.positionOS = input.positionOS + aside.xyz;\n"
+										 "}\n";
+
 	constexpr const char* GHOST_SHADER = "#pragma shalltear_template lit\n"
 										 "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; };\n"
 										 "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {\n"
@@ -859,7 +884,7 @@ namespace {
 			return desc;
 		}
 
-		MaterialAsset* ShaderMaterial(const str& name, const char* source, const str& more = "") {
+		MaterialAsset* ShaderMaterial(const str& name, const str& source, const str& more = "") {
 			WriteProjectFile((name + ".hlsl").c_str(), source);
 			const Asset* shader = AssetDatabase::LoadAsset(Path("project://" + name + ".hlsl"));
 			return shader ? LoadMaterial((name + ".mat").c_str(), shader->assetId, more) : nullptr;
@@ -1358,7 +1383,10 @@ TEST_F(ShadowReuseFixture, RepairsSkipCastersOutOfReach) {
 	}
 	const Handle<MaterialAsset> resting(ShaderMaterial("Resting", RESTING_SHADER));
 	const Handle<MaterialAsset> plain(static_cast<MaterialAsset*>(AssetDatabase::LoadAsset(Path("engine://Materials/Default.mat"))));
-	ASSERT_TRUE(resting && plain);
+	const str raised = "\t\"colors\": { \"aside\": [0, 0.25, 0, 0] }";
+	const Handle<MaterialAsset> bounded(ShaderMaterial("Bounded", str("#pragma shalltear_bounds_margin 0.25\n") + ASIDE_SHADER, raised));
+	const Handle<MaterialAsset> unbounded(ShaderMaterial("Unbounded", ASIDE_SHADER, raised));
+	ASSERT_TRUE(resting && plain && bounded && unbounded);
 	std::vector<Handle<MeshRenderer>> trees;
 	for (i32 i = 0; i < 6; ++i) {
 		trees.push_back(AddProp(_cube, Vec3(2.0f * static_cast<f32>(i) - 5.0f, 1.0f, 4.0f), Vec3(1.0f, 2.0f, 1.0f)));
@@ -1371,7 +1399,7 @@ TEST_F(ShadowReuseFixture, RepairsSkipCastersOutOfReach) {
 		u32 repairs = 0;
 		u32 draws = 0;
 	};
-	Row rows[] = {{plain}, {resting}};
+	Row rows[] = {{plain}, {resting}, {bounded}, {unbounded}};
 	for (Row& row : rows) {
 		for (const Handle<MeshRenderer>& tree : trees) {
 			tree->SetMaterial(0, row.material);
@@ -1386,8 +1414,12 @@ TEST_F(ShadowReuseFixture, RepairsSkipCastersOutOfReach) {
 		}
 	}
 	EXPECT_GT(rows[0].repairs, 0u);
-	EXPECT_EQ(rows[1].repairs, rows[0].repairs);
+	for (const Row& row : rows) {
+		EXPECT_EQ(row.repairs, rows[0].repairs);
+	}
 	EXPECT_EQ(rows[1].draws, rows[0].draws);
+	EXPECT_EQ(rows[2].draws, rows[0].draws);
+	EXPECT_GT(rows[3].draws, rows[0].draws);
 }
 
 TEST_F(ShadowReuseFixture, ProceduralCasterRestsInItsMaps) {
@@ -1752,7 +1784,7 @@ TEST_F(ShadowReuseFixture, SlowSunReusesCascades) {
 	EXPECT_EQ(fast.drawn, fast.fresh);
 }
 
-TEST_F(ShadowReuseFixture, MovedVerticesNeverRepairMaps) {
+TEST_F(ShadowReuseFixture, MovedVerticesMatchFreshMaps) {
 	BuildRoom();
 	if (IsSkipped() || HasFatalFailure()) {
 		return;
@@ -1760,34 +1792,60 @@ TEST_F(ShadowReuseFixture, MovedVerticesNeverRepairMaps) {
 	if (!CompilerAvailable()) {
 		GTEST_SKIP() << "dxcompiler.dll unavailable";
 	}
-	WriteProjectFile("Aside.hlsl", "#define SHALLTEAR_VERTEX_FUNCTION\n"
-								   "#pragma shalltear_template lit\n"
-								   "[[vk::binding(0, 1)]] cbuffer ShalltearMaterial { float4 baseColor; float4 aside; };\n"
-								   "void ShalltearSurfaceFunction(ShalltearSurfaceInput input, inout ShalltearSurface surface) {}\n"
-								   "void ShalltearVertexFunction(ShalltearVertexInput input, inout ShalltearVertexOutput vertex) {\n"
-								   "\tvertex.positionOS = input.positionOS + aside.xyz;\n}\n");
-	Asset* shader = AssetDatabase::LoadAsset(Path("project://Aside.hlsl"));
-	ASSERT_NE(shader, nullptr);
-	MaterialAsset* aside = LoadMaterial("Aside.mat", shader->assetId, "\t\"colors\": { \"aside\": [-2, 0, 0, 0] }");
-	ASSERT_NE(aside, nullptr);
-	const Handle<MeshRenderer> shifted = AddProp(_cube, Vec3(1.5f, 1.5f, 0.0f));
-	shifted->SetMaterial(0, Handle<MaterialAsset>(aside));
+	const str aside = "\t\"colors\": { \"aside\": [-2, 0, 0, 0] }";
+	const Handle<MaterialAsset> unbounded(ShaderMaterial("Unbounded", ASIDE_SHADER, aside));
+	const Handle<MaterialAsset> bounded(ShaderMaterial("Bounded", str("#pragma shalltear_bounds_margin 2\n") + ASIDE_SHADER, aside));
+	const Handle<MaterialAsset> tight(ShaderMaterial("Tight", str("#pragma shalltear_bounds_margin 0.25\n") + ASIDE_SHADER));
+	ASSERT_TRUE(unbounded && bounded && tight);
+	const Handle<MeshAsset> twice(MakeBoard(false));
+	SubMesh second = twice->submeshes[0];
+	second.materialSlot = 1;
+	twice->submeshes.push_back(second);
+	const Handle<MeshRenderer> shifted = AddProp(_cube, Vec3::Zero());
+	const Handle<InstancedMeshRenderer> batch = SceneSystem::CreateObject("Batch", _scene)->AddComponent<InstancedMeshRenderer>();
+	batch->AddInstance(MeshInstance{});
 	const Handle<MeshRenderer> walker = AddProp(_sphere, Vec3(-1.0f, 1.0f, 0.0f), Vec3(0.5f, 1.5f, 0.5f));
 	const Handle<Light> sun = AddLamp(LightType::Directional, Vec3::Zero(), Vec3(0.4f, -1.0f, 0.3f));
 	const Handle<Light> lamp = AddLamp(LightType::Spot, Vec3(-0.5f, 6.0f, 0.0f));
-	for (const bool sunny : {true, false}) {
-		SCOPED_TRACE(sunny);
-		sun->SetEnabled(sunny);
-		lamp->SetEnabled(!sunny);
-		WalkCamera(0);
-		const auto walkerMoves = [&](u32 frame) {
-			walker->GetOwner()->SetLocalPosition(Vec3(-1.5f + 0.1f * static_cast<f32>(frame), 1.0f, 0.0f));
-			shifted->GetOwner()->SetLocalPosition(Vec3(1.5f, 1.5f, 0.0f));
-		};
-		ExpectSameFrames(20, walkerMoves, 10);
-		const auto shiftedMoves = [&](u32 frame) { shifted->GetOwner()->SetLocalPosition(Vec3(1.5f, 1.5f, 0.1f * static_cast<f32>(frame))); };
-		ExpectSameFrames(20, shiftedMoves, 10);
+	const auto place = [&](f32 z) {
+		shifted->GetOwner()->SetLocalPosition(Vec3(1.5f, 1.5f, z));
+		batch->GetOwner()->SetLocalPosition(Vec3(1.5f, 1.5f, z));
+	};
+	struct Case {
+		const char* name;
+		Handle<MeshAsset> mesh;
+		Handle<MaterialAsset> materials[2];
+		bool batched;
+	};
+	for (const Case& each : {Case{"no margin", _cube, {unbounded}, false}, Case{"margin", _cube, {bounded}, false}, Case{"batch", _cube, {bounded}, true},
+							 Case{"2 margins", twice, {bounded, tight}, false}, Case{"1 margin of 2", twice, {unbounded, tight}, false}}) {
+		shifted->SetEnabled(!each.batched);
+		shifted->SetMesh(each.mesh);
+		shifted->SetMaterial(0, each.materials[0]);
+		shifted->SetMaterial(1, each.materials[1]);
+		batch->SetEnabled(each.batched);
+		batch->SetMesh(each.mesh);
+		batch->SetMaterial(0, each.materials[0]);
+		for (const bool sunny : {true, false}) {
+			SCOPED_TRACE(str(each.name) + (sunny ? " in the sun" : " under a lamp"));
+			sun->SetEnabled(sunny);
+			lamp->SetEnabled(!sunny);
+			WalkCamera(0);
+			const auto walkerMoves = [&](u32 frame) {
+				walker->GetOwner()->SetLocalPosition(Vec3(-1.5f + 0.1f * static_cast<f32>(frame), 1.0f, 0.0f));
+				place(0.0f);
+			};
+			ExpectSameFrames(20, walkerMoves, 10);
+			ExpectSameFrames(20, [&](u32 frame) { place(0.1f * static_cast<f32>(frame)); }, 10);
+		}
 	}
+	lamp->SetSpotAngleDeg(60.0f);
+	walker->SetEnabled(false);
+	shifted->SetMesh(_cube);
+	shifted->SetMaterial(0, bounded);
+	shifted->GetOwner()->SetLocalPosition(Vec3(3.0f, 1.5f, 0.0f));
+	const Shot kept = Settle();
+	EXPECT_EQ(Differing(DrawEachMap(), kept), 0u);
 }
 
 TEST_F(ShadowReuseFixture, LooseBoundsNeverRepairMaps) {

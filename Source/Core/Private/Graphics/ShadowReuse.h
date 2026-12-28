@@ -43,14 +43,15 @@ namespace Shalltear::GraphicsInternal {
 		u64 key = 0;
 		AABB bounds;
 		u32 layers = 0;
+		// reach past bounds, negative when unknown
+		f32 margin = 0.0f;
 		u8 maps = ALL_MAPS;
-		// may be drawn outside bounds
-		bool looseBounds = false;
 	};
 
 	struct CasterChange {
 		AABB bounds;
 		u8 maps = ALL_MAPS;
+		// may be drawn outside bounds
 		bool looseBounds = false;
 	};
 

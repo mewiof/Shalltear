@@ -847,6 +847,36 @@ TEST_F(ScriptCompileIntegrationTest, ForeignEnginePackageRefused) {
 	EXPECT_NE(packageDirectory, staleRoot);
 }
 
+TEST_F(ScriptCompileIntegrationTest, EngineUpdatedInPlaceRecompilesScripts) {
+	Config projectFile;
+	projectFile.SetString("Project", "name", "UpdatedSDKProbe");
+	ASSERT_TRUE(projectFile.Save(Path(Root() + "/Project.ini")));
+
+	ScriptProjectOps::ScaffoldOptions options;
+	options.moduleName = "UpdatedSDKProbe";
+	options.sdkRoot = SDKRoot();
+	ScriptProjectOps::ScaffoldResult scaffolded;
+	ASSERT_TRUE(ScriptProjectOps::ScaffoldScriptProject(Root(), options, scaffolded));
+
+	const str version = CppToolchain::GetEngineIdentity().substr(0, CppToolchain::GetEngineIdentity().find('|') + 1);
+	const str tree = "\"" + Root() + "/Library/Compile/Updated\"";
+	auto compile = [&](const char* commit) {
+		str packageDirectory;
+		const str root = FabricateStaleSDK(commit, packageDirectory);
+		const str configured = RunCMake("-S \"" + Root() + "\" -B " + tree + " -G Ninja -DCMAKE_BUILD_TYPE=" + _config + " -DCMAKE_CXX_COMPILER=\"" + CompilerPath() +
+										"\" -DCMAKE_MAKE_PROGRAM=\"" + NinjaPath() + "\"" + ToolchainFileArgument() + " -DShalltear_ROOT=\"" + root +
+										"\" -DSHALLTEAR_EXPECT_ENGINE_IDENTITY=\"" + version + commit + "\"");
+		EXPECT_NE(configured.find("Build files have been written"), str::npos) << configured;
+		return RunCMake("--build " + tree);
+	};
+	const str first = compile("0bad0bad0bad");
+	ASSERT_NE(first.find("ExampleComponent.cpp"), str::npos) << first;
+	const str same = compile("0bad0bad0bad");
+	EXPECT_EQ(same.find("ExampleComponent.cpp"), str::npos) << same;
+	const str updated = compile("1bad1bad1bad");
+	EXPECT_NE(updated.find("ExampleComponent.cpp"), str::npos) << updated;
+}
+
 TEST_F(ScriptCompileIntegrationTest, ForeignAbiSdkRefused) {
 	Config projectFile;
 	projectFile.SetString("Project", "name", "TargetABIProbe");

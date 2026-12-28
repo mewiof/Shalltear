@@ -125,6 +125,22 @@ namespace {
 			return object;
 		}
 
+		static Vec3 TipInOwner(Handle<SpringBone> spring) {
+			Skeleton* rig = spring->GetOwner()->GetComponent<Skeleton>().Get();
+			rig->UpdatePose();
+			return rig->GetModelPose()[TAILS].TransformPoint(Vec3{});
+		}
+
+		Handle<SpringBoneCollider> MakeWall(Handle<SpringBone> spring, const Vec3& at) {
+			Handle<SceneObject> wall = SceneSystem::CreateObject("wall", _scene, spring->GetOwner());
+			wall->SetLocalPosition(at);
+			Handle<SpringBoneCollider> collider = wall->AddComponent<SpringBoneCollider>();
+			collider->SetShape(SpringBoneColliderShape::Capsule);
+			collider->SetRadius(0.12f);
+			collider->SetHeight(4.0f);
+			return collider;
+		}
+
 		static void Run(Handle<SpringBone> spring, f32 seconds, f32 delta = 1.0f / 60.0f) {
 			const u32 frames = static_cast<u32>(std::lround(seconds / delta));
 			for (u32 frame = 0; frame < frames; ++frame) {
@@ -506,6 +522,33 @@ TEST_F(SpringBoneFixture, GustsDifferByPlace) {
 		ASSERT_EQ(BoneWorld(here, TAILS).z, BoneWorld(same, TAILS).z) << frame;
 	}
 	EXPECT_GT(apart, 0.01f);
+}
+
+TEST_F(SpringBoneFixture, FarChainMatchesChainAtOrigin) {
+	constexpr f32 FAR_AWAY = 2048.0f;
+	SkeletonAsset* skeleton = MakeChain();
+	Handle<SpringBone> close = MakeTail(skeleton, "close");
+	Handle<SpringBone> far = MakeTail(skeleton, "far");
+	for (Handle<SpringBone> spring : {close, far}) {
+		spring->SetGravity(Vec3(0.0f, -4.0f, 0.0f));
+		spring->SetStepRate(64.0f);
+		spring->AddCollider(MakeWall(spring, Vec3(0.625f, 0.0f, -0.125f)));
+	}
+	f32 apart = 0.0f;
+	f32 swung = 0.0f;
+	for (u32 frame = 0; frame <= 640; ++frame) {
+		const f32 time = static_cast<f32>(frame) / 64.0f;
+		const Vec3 at(0.0f, std::round(64.0f * std::sin(time * 9.0f)) / 1024.0f, time * 4.0f);
+		close->GetOwner()->SetWorldPosition(at);
+		far->GetOwner()->SetWorldPosition(at + Vec3(FAR_AWAY, FAR_AWAY, FAR_AWAY));
+		for (Handle<SpringBone> spring : {close, far}) {
+			spring->Simulate(frame == 0 ? 0.0f : 1.0f / 64.0f);
+		}
+		apart = Math::Max(apart, Vec3::Distance(TipInOwner(close), TipInOwner(far)));
+		swung = Math::Max(swung, Vec3::Distance(TipInOwner(close), Vec3(SEGMENT * TAILS, 0.0f, 0.0f)));
+	}
+	EXPECT_LT(apart, 1e-4f);
+	EXPECT_GT(swung, 0.1f);
 }
 
 #endif

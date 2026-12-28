@@ -67,7 +67,7 @@ namespace Shalltear {
 			return Math::Lerp(GustLattice(index), GustLattice(index + 1), blend);
 		}
 
-		Vec3 PushOut(Vec3 point, const SpringBoneCollider& collider, f32 boneRadius) {
+		Vec3 PushOut(Vec3 point, const SpringBoneCollider& collider, f32 boneRadius, const Vec3& root) {
 			const SceneObject* owner = collider.GetOwner().Get();
 			if (!owner) {
 				return point;
@@ -75,7 +75,7 @@ namespace Shalltear {
 			const Vec3 scale = owner->GetLossyScale();
 			const f32 widest = Math::Max(Math::Abs(scale.x), Math::Max(Math::Abs(scale.y), Math::Abs(scale.z)));
 			const f32 reach = collider.GetRadius() * widest + boneRadius;
-			const Vec3 center = owner->TransformPoint(collider.GetCenter());
+			const Vec3 center = owner->GetWorldMatrix().TransformPoint(collider.GetCenter()) - root;
 			Vec3 nearest = center;
 			if (collider.GetShape() == SpringBoneColliderShape::Capsule) {
 				const f32 half = Math::Max(collider.GetHeight() * 0.5f - collider.GetRadius(), 0.0f);
@@ -279,9 +279,15 @@ namespace Shalltear {
 		animated.resize(count);
 		Vector<Vec3> positions{GetMemoryResource(MemTag::Scene)};
 		positions.resize(count);
+		Vec3 root{};
 		for (size_t j = 0; j < count; ++j) {
 			const Mat4& parent = _joints[j].parent >= 0 ? animated[static_cast<size_t>(_joints[j].parent)] : above;
 			animated[j] = parent * _joints[j].base.ToMatrix();
+			if (j == 0) {
+				// root at 0, world f32 too coarse far from origin
+				root = animated[0].TransformPoint(Vec3{});
+				animated[0].SetColumn(3, Vec4(Vec3{}, 1.0f));
+			}
 			positions[j] = animated[j].TransformPoint(Vec3{});
 		}
 		Vec3 ignoredPosition;
@@ -294,7 +300,7 @@ namespace Shalltear {
 		_offsets.resize(count);
 		const Quat toRoot = rootRotation.Inverse();
 		for (size_t j = 0; j < count; ++j) {
-			_offsets[j] = toRoot * (positions[j] - positions[0]);
+			_offsets[j] = toRoot * positions[j];
 		}
 
 		if (!_primed) {
@@ -305,8 +311,9 @@ namespace Shalltear {
 			}
 			_accumulator = 0.0f;
 			_gustClock = 0.0;
-			_rootFrom = positions[0];
+			_rootFrom = root;
 			_rootRotationFrom = rootRotation;
+			_movedSinceStep = Vec3{};
 			_primed = true;
 		}
 
@@ -330,19 +337,20 @@ namespace Shalltear {
 		const bool hinged = _hingeAxis != SpringBoneHingeAxis::None;
 		const Vec3 hingeLocal(_hingeAxis == SpringBoneHingeAxis::X ? 1.0f : 0.0f, _hingeAxis == SpringBoneHingeAxis::Y ? 1.0f : 0.0f,
 							  _hingeAxis == SpringBoneHingeAxis::Z ? 1.0f : 0.0f);
+		const Vec3 travel = root - _rootFrom;
 		Vector<Vec3> rest{GetMemoryResource(MemTag::Scene)};
 		rest.resize(count);
 		for (u32 s = 0; s < steps; ++s) {
 			const f32 t = static_cast<f32>(s + 1) / static_cast<f32>(steps);
-			const Vec3 rootAt = Vec3::Lerp(_rootFrom, positions[0], t);
+			const Vec3 rootAt = _rootFrom + travel * t;
+			const Vec3 moved = _movedSinceStep + travel * t;
+			_movedSinceStep = travel * -t;
 			const Quat turnAt = Quat::Slerp(_rootRotationFrom, rootRotation, t);
 			const Vec3 hinge = turnAt * hingeLocal;
 			_gustClock += static_cast<f64>(step);
 			for (size_t j = 0; j < count; ++j) {
-				rest[j] = rootAt + turnAt * _offsets[j];
+				rest[j] = turnAt * _offsets[j];
 			}
-			_joints[0].previous = _joints[0].position;
-			_joints[0].position = rootAt;
 			for (size_t j = 1; j < count; ++j) {
 				Joint& joint = _joints[j];
 				const Joint& parent = _joints[static_cast<size_t>(joint.parent)];
@@ -350,9 +358,10 @@ namespace Shalltear {
 				const f32 length = offset.Length();
 				const Quat inherited = parent.parent >= 0 ? _joints[static_cast<size_t>(parent.parent)].swing : Quat::Identity();
 				const Vec3 goal = parent.position + inherited * offset;
-				Vec3 next = joint.position + (joint.position - joint.previous) * keep + (goal - joint.position) * stiffness + fall;
+				const Vec3 current = joint.position - moved;
+				Vec3 next = current + (joint.position - joint.previous) * keep + (goal - current) * stiffness + fall;
 				if (gusty) {
-					const Vec3& place = rest[j];
+					const Vec3 place = rootAt + rest[j];
 					next += gust * GustNoise(_gustClock * gustRate + static_cast<f64>(place.x * 0.31f + place.y * 0.17f + place.z * 0.23f));
 				}
 
@@ -381,14 +390,14 @@ namespace Shalltear {
 				next = parent.position + direction.Normalized() * length;
 				for (const Handle<SpringBoneCollider>& handle : _colliders) {
 					if (const SpringBoneCollider* collider = handle.Get()) {
-						next = PushOut(next, *collider, _radius);
+						next = PushOut(next, *collider, _radius, rootAt);
 					}
 				}
 				const Vec3 settled = next - parent.position;
 				if (settled.LengthSquared() > 1e-12f) {
 					next = parent.position + settled.Normalized() * length;
 				}
-				joint.previous = joint.position;
+				joint.previous = current;
 				joint.position = next;
 			}
 			for (size_t j = 0; j < count; ++j) {
@@ -403,8 +412,9 @@ namespace Shalltear {
 				joint.swing = RotationBetween(animatedDirection, _joints[child].position - joint.position) * inherited;
 			}
 		}
-		_rootFrom = positions[0];
+		_rootFrom = root;
 		_rootRotationFrom = rootRotation;
+		_movedSinceStep += travel;
 
 		const f32 weight = Math::Clamp01(_weight);
 		if (weight <= 0.0f) {
@@ -422,9 +432,8 @@ namespace Shalltear {
 		const f32 alpha = Math::Clamp01(_accumulator / step);
 		Vector<Vec3> drawn{GetMemoryResource(MemTag::Scene)};
 		drawn.resize(count);
-		drawn[0] = positions[0];
 		for (size_t j = 1; j < count; ++j) {
-			const Vec3 simulated = Vec3::Lerp(_joints[j].previous, _joints[j].position, alpha);
+			const Vec3 simulated = Vec3::Lerp(_joints[j].previous, _joints[j].position, alpha) - _movedSinceStep;
 			drawn[j] = Vec3::Lerp(positions[j], simulated, weight);
 		}
 

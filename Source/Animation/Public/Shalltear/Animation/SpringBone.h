@@ -156,6 +156,7 @@ namespace Shalltear {
 			u32 children = 0;
 			i32 parent = -1;
 			i32 firstChild = -1;
+			// from chain root at last step
 			Vec3 position{};
 			Vec3 previous{};
 			Quat swing = Quat::Identity();
@@ -189,6 +190,7 @@ namespace Shalltear {
 		bool _warnedRoot = false;
 		Vec3 _rootFrom{};
 		Quat _rootRotationFrom = Quat::Identity();
+		Vec3 _movedSinceStep{};
 	};
 
 } // namespace Shalltear

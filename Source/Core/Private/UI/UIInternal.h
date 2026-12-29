@@ -75,6 +75,17 @@ namespace Shalltear::UI {
 		return {x0, y0, x1 - x0, y1 - y0};
 	}
 
+	[[nodiscard]] inline Rect RotatedBounds(const Rect& rect, f32 rotation) {
+		if (rotation == 0.0f) {
+			return rect;
+		}
+		const f32 absCos = std::abs(std::cos(rotation));
+		const f32 absSin = std::abs(std::sin(rotation));
+		const f32 width = rect.w * absCos + rect.h * absSin;
+		const f32 height = rect.w * absSin + rect.h * absCos;
+		return {rect.x + (rect.w - width) * 0.5f, rect.y + (rect.h - height) * 0.5f, width, height};
+	}
+
 	// rads clockwise (+y down) about pivot, in parent's layout space
 	struct ElementTurn {
 		Vec2 pivot{};

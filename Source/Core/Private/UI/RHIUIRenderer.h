@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UI/DrawPlan.h"
 #include "UI/UIInternal.h"
 
 #include "Shalltear/Core/Graphics/RHITypes.h"
@@ -23,6 +24,9 @@ namespace Shalltear::UI {
 
 		void Submit(const RenderList& list, const SubmitInfo& info) override;
 
+		// all lists in 1 pass, from back to front
+		void SubmitLists(std::span<const RenderList* const> lists, const SubmitInfo& info, RHI::LoadOp load);
+
 		RHI::TextureHandle CreateAtlas(Vec2I size, AtlasFormat format) override;
 		void UpdateAtlas(RHI::TextureHandle atlas, RectI region, std::span<const u8> pixels) override;
 		void DestroyAtlas(RHI::TextureHandle atlas) override;
@@ -36,6 +40,13 @@ namespace Shalltear::UI {
 		void ClearAtlas(RHI::TextureHandle atlas);
 		void FillWhiteTexture();
 		RHI::TextureHandle AcquireTarget(Vec2I size, RHI::Format format, const char* debugName);
+		// free for later passes of this submit
+		void ReuseTarget(RHI::TextureHandle texture);
+		void ExpireTargets();
+		bool AcquirePages(const SubmitInfo& info);
+		void DrawPlanTarget(RHI::CommandList& cmd, u32 index, RHI::LoadOp load);
+		// invalid without casters
+		RHI::TextureHandle DrawShadows(RHI::CommandList& cmd, const RenderList& list);
 		RHI::TextureHandle DrawShadowMasks(RHI::CommandList& cmd, const RenderList& list, u64 quadsAddress,
 										   u64 blurQuadsAddress, u32 blurQuadCount);
 
@@ -65,6 +76,14 @@ namespace Shalltear::UI {
 		static constexpr size_t MAX_POOLED_TARGETS = 32;
 		Vector<PooledTarget> _targetPool{GetMemoryResource(MemTag::UI)};
 		u64 _submitIndex = 0;
+
+		DrawPlan _plan;
+		struct PlanTarget {
+			RHI::TextureHandle texture;
+			u64 quadAddress = 0;
+		};
+		Vector<PlanTarget> _planTargets{GetMemoryResource(MemTag::UI)};
+		Vector<RHI::TextureHandle> _shadowMasks{GetMemoryResource(MemTag::UI)};
 
 		Vector<RHI::TextureHandle> _atlases{GetMemoryResource(MemTag::UI)};
 

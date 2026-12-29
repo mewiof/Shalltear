@@ -40,6 +40,8 @@ struct UIQuad {
 #define UI_PASS_COVERAGE 1u
 #define UI_PASS_BLUR_X 2u
 #define UI_PASS_BLUR_Y 3u
+// quads without edges (DrawPlan)
+#define UI_PASS_PLAIN 4u
 
 struct UIPush {
 	float2 viewportSize;
@@ -98,6 +100,13 @@ VSOutput VSMain(uint vertexId : SV_VertexID) {
 		float2 offset = (corner - 0.5) * quad.rect.zw;
 		positionPx = centre + float2(offset.x * cosSin.x - offset.y * cosSin.y,
 									 offset.x * cosSin.y + offset.y * cosSin.x);
+	} else {
+		float2 low = floor(quad.clipRect.xy);
+		float2 kept = clamp(positionPx, low, max(low, ceil(quad.clipRect.xy + quad.clipRect.zw)));
+		if (any(kept != positionPx)) {
+			corner = (kept - quad.rect.xy) / max(quad.rect.zw, 1e-4);
+			positionPx = kept;
+		}
 	}
 
 	VSOutput output;
@@ -234,6 +243,24 @@ float DitherNoise(float2 p) {
 	return frac(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453123);
 }
 
+float4 Dithered(float4 color, float2 contextPos, uint flags) {
+	if ((flags & UI_FLAG_DITHER) != 0u) {
+		color.rgb += (DitherNoise(contextPos) - 0.5) * (1.0 / 255.0);
+	}
+	return color;
+}
+
+float4 SampleTexel(float2 uv, uint flags) {
+	float4 texel = sltUITexture.Sample(sltUISampler, uv);
+	if ((gPush.textureFlags & UI_TEXTURE_DECODES) != 0u) {
+		texel.rgb = ShalltearLinearToSrgb(texel.rgb);
+	}
+	if ((flags & UI_FLAG_PREMULTIPLIED) != 0u && texel.a > 0.0) {
+		texel.rgb /= texel.a;
+	}
+	return texel;
+}
+
 float ShadowBlur(VSOutput input, float2 axis) {
 	const float halfWidth = 0.5 * (1.0 + input.softness);
 	const int reach = (int)ceil(halfWidth);
@@ -259,6 +286,9 @@ float4 PSMain(VSOutput input) : SV_Target {
 	}
 
 	float2 contextPos = input.positionCS.xy + gPush.originPx;
+	if (gPush.passMode == UI_PASS_PLAIN) {
+		return Dithered(input.color * SampleTexel(input.uv, input.flags), contextPos, input.flags);
+	}
 
 	float clipSupport;
 	float clipDist = RoundedBoxSDF(contextPos, input.clipRect, input.clipRadii, false, float2(1.0, 0.0), clipSupport);
@@ -286,10 +316,7 @@ float4 PSMain(VSOutput input) : SV_Target {
 	}
 
 	float4 color = input.color;
-	float4 texel = sltUITexture.Sample(sltUISampler, uv);
-	if ((gPush.textureFlags & UI_TEXTURE_DECODES) != 0u) {
-		texel.rgb = ShalltearLinearToSrgb(texel.rgb);
-	}
+	float4 texel = SampleTexel(uv, input.flags);
 
 	if ((input.flags & UI_FLAG_GLYPH) != 0u) {
 		float edge = clipMask;
@@ -302,9 +329,6 @@ float4 PSMain(VSOutput input) : SV_Target {
 		}
 		color.a *= texel.r * edge;
 	} else {
-		if ((input.flags & UI_FLAG_PREMULTIPLIED) != 0u && texel.a > 0.0) {
-			texel.rgb /= texel.a;
-		}
 		color *= texel;
 		float coverage;
 		if (square) {
@@ -328,9 +352,7 @@ float4 PSMain(VSOutput input) : SV_Target {
 		color.a *= coverage;
 	}
 
-	if ((input.flags & UI_FLAG_DITHER) != 0u) {
-		color.rgb += (DitherNoise(contextPos) - 0.5) * (1.0 / 255.0);
-	}
+	color = Dithered(color, contextPos, input.flags);
 
 	if (color.a <= 0.0) {
 		discard;

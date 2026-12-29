@@ -223,17 +223,6 @@ namespace Shalltear::UI {
 			const Vec4* radialFill = nullptr;
 		};
 
-		Rect RotatedBounds(const Rect& rect, f32 rotation) {
-			if (rotation == 0.0f) {
-				return rect;
-			}
-			const f32 absCos = std::abs(std::cos(rotation));
-			const f32 absSin = std::abs(std::sin(rotation));
-			const f32 width = rect.w * absCos + rect.h * absSin;
-			const f32 height = rect.w * absSin + rect.h * absCos;
-			return {rect.x + (rect.w - width) * 0.5f, rect.y + (rect.h - height) * 0.5f, width, height};
-		}
-
 		void EmitRect(RenderList& list, Rect& ink, const EmitParams& params, f32 opacity, i32 z,
 					  const Rect& clipRect, const Radii& clipRadii) {
 			UIQuad quad;

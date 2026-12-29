@@ -1,7 +1,6 @@
 #include "UI/RHIUIRenderer.h"
 
 #include "Asset/EngineBuiltins.h"
-#include "UI/LayerPassStack.h"
 
 #include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Graphics/RHICommandList.h"
@@ -33,6 +32,7 @@ namespace Shalltear::UI {
 		constexpr u32 UI_PASS_COVERAGE = 1u;
 		constexpr u32 UI_PASS_BLUR_X = 2u;
 		constexpr u32 UI_PASS_BLUR_Y = 3u;
+		constexpr u32 UI_PASS_PLAIN = 4u;
 
 		u32 TextureFlagsFor(RHI::Format format) {
 			return RHI::IsSRGB(format) ? UI_TEXTURE_DECODES : 0u;
@@ -223,6 +223,12 @@ namespace Shalltear::UI {
 		return texture;
 	}
 
+	void RHIUIRenderer::ReuseTarget(RHI::TextureHandle texture) {
+		for (PooledTarget& target : _targetPool) {
+			target.usedThisSubmit = target.usedThisSubmit && !(target.texture == texture);
+		}
+	}
+
 	RHI::TextureHandle RHIUIRenderer::DrawShadowMasks(RHI::CommandList& cmd, const RenderList& list, u64 quadsAddress,
 													  u64 blurQuadsAddress, u32 blurQuadCount) {
 		RHI::Device& device = *_device;
@@ -377,22 +383,169 @@ namespace Shalltear::UI {
 		draw(maskTarget, blurQuadsAddress, {0.0f, 0.0f}, UI_PASS_BLUR_Y, blurQuadCount);
 		cmd.EndRenderPass();
 		cmd.TransitionTexture(mask, RHI::ResourceState::ShaderResource);
+		ReuseTarget(blurred);
 		return mask;
 	}
 
+	void RHIUIRenderer::ExpireTargets() {
+		++_submitIndex;
+		for (size_t i = _targetPool.size(); i-- > 0;) {
+			PooledTarget& target = _targetPool[i];
+			target.usedThisSubmit = false;
+			if (target.lastUsedSubmit + RETENTION_SUBMITS >= _submitIndex) {
+				continue;
+			}
+			if (target.texture.IsValid()) {
+				_device->DestroyResource(target.texture);
+			}
+			_targetPool.erase(_targetPool.begin() + static_cast<i64>(i));
+		}
+		while (_targetPool.size() > MAX_POOLED_TARGETS) {
+			size_t oldest = 0;
+			for (size_t i = 1; i < _targetPool.size(); ++i) {
+				if (_targetPool[i].lastUsedSubmit < _targetPool[oldest].lastUsedSubmit) {
+					oldest = i;
+				}
+			}
+			if (_targetPool[oldest].texture.IsValid()) {
+				_device->DestroyResource(_targetPool[oldest].texture);
+			}
+			_targetPool.erase(_targetPool.begin() + static_cast<i64>(oldest));
+		}
+	}
+
+	bool RHIUIRenderer::AcquirePages(const SubmitInfo& info) {
+		_planTargets.clear();
+		_planTargets.push_back({info.target, 0});
+		if (_plan.GetTargetCount() > 1 && !GetOrCreatePipeline(RHI::Format::RGBA16Float).IsValid()) {
+			return false;
+		}
+		for (u32 page = 1; page < _plan.GetTargetCount(); ++page) {
+			_planTargets.push_back({AcquireTarget(_plan.GetTarget(page).sizePx, RHI::Format::RGBA16Float, "UILayer"), 0});
+			if (!_planTargets.back().texture.IsValid()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void RHIUIRenderer::DrawPlanTarget(RHI::CommandList& cmd, u32 index, RHI::LoadOp load) {
+		RHI::Device& device = *_device;
+		const DrawTarget& target = _plan.GetTarget(index);
+		const PlanTarget& into = _planTargets[index];
+		const RHI::PipelineHandle pipeline = GetOrCreatePipeline(device.GetTextureFormat(into.texture));
+
+		RHI::RenderPassDesc::Attachment attachment;
+		attachment.texture = into.texture;
+		attachment.load = load;
+		attachment.clearColor = Color::Clear();
+		RHI::RenderPassDesc pass;
+		pass.colorAttachments = {&attachment, 1};
+		cmd.BeginRenderPass(pass);
+		if (!target.batches.empty()) {
+			cmd.SetPipeline(pipeline);
+			cmd.SetViewportScissor(RectI{0, 0, target.sizePx.x, target.sizePx.y});
+		}
+
+		RHI::TextureHandle boundTexture{0xFFFFFFFEu, 0};
+		SamplerKind boundSampler = SamplerKind::Count;
+		u32 textureFlags = 0;
+		for (const DrawBatch& batch : target.batches) {
+			if (batch.quadCount == 0) {
+				continue;
+			}
+			RHI::TextureHandle texture = batch.page != 0 ? _planTargets[batch.page].texture : batch.texture;
+			if (texture == ShadowMaskTexture) {
+				texture = _shadowMasks[batch.shadowList];
+				if (!texture.IsValid()) {
+					continue;
+				}
+			}
+			if (!texture.IsValid() || !device.IsAlive(texture)) {
+				texture = _whiteTexture;
+			}
+			if (!(texture == boundTexture) || batch.sampler != boundSampler) {
+				SLT_PROFILE_ZONE("UI.Set");
+				RHI::TransientSet set = device.CreateTransientSet(pipeline, 1)
+											.WriteTexture(1, texture)
+											.WriteSampler(2, _samplers[static_cast<size_t>(batch.sampler)])
+											.Commit();
+				cmd.BindTransientSet(1, set);
+				boundTexture = texture;
+				boundSampler = batch.sampler;
+				textureFlags = TextureFlagsFor(device.GetTextureFormat(texture));
+			}
+
+			UIPushConstants push;
+			push.viewportSize[0] = static_cast<f32>(target.sizePx.x);
+			push.viewportSize[1] = static_cast<f32>(target.sizePx.y);
+			push.originPx[0] = 0.0f;
+			push.originPx[1] = 0.0f;
+			push.quadAddress = into.quadAddress + static_cast<u64>(batch.firstQuad) * sizeof(UIQuad);
+			push.textureFlags = textureFlags;
+			push.passMode = batch.plain ? UI_PASS_PLAIN : UI_PASS_COLOR;
+			cmd.PushConstants({reinterpret_cast<const u8*>(&push), sizeof(push)});
+			cmd.Draw(batch.quadCount * 6);
+			++_lastDrawCalls;
+			_lastQuads += batch.quadCount;
+		}
+		cmd.EndRenderPass();
+	}
+
+	RHI::TextureHandle RHIUIRenderer::DrawShadows(RHI::CommandList& cmd, const RenderList& list) {
+		u32 blurQuadCount = 0;
+		if (list.shadowAtlasSizePx.x > 0 && list.shadowAtlasSizePx.y > 0) {
+			for (const UIShadowCaster& caster : list.shadowCasters) {
+				blurQuadCount += caster.slot.size.x > 0 && caster.slot.size.y > 0 ? 1u : 0u;
+			}
+		}
+		if (blurQuadCount == 0) {
+			return {};
+		}
+		SLT_PROFILE_ZONE("UI.ShadowMasks");
+		// uncut quads for masks
+		const u64 quadBytes = list.quads.size() * sizeof(UIQuad);
+		const RHI::TransientAllocation allocation = _device->AllocateTransient(quadBytes + blurQuadCount * sizeof(UIQuad), 16);
+		if (!allocation.IsValid()) {
+			return {};
+		}
+		std::memcpy(allocation.cpu, list.quads.data(), quadBytes);
+		UIQuad* blurQuads = reinterpret_cast<UIQuad*>(static_cast<u8*>(allocation.cpu) + quadBytes);
+		for (const UIShadowCaster& caster : list.shadowCasters) {
+			if (caster.slot.size.x <= 0 || caster.slot.size.y <= 0) {
+				continue;
+			}
+			UIQuad quad;
+			quad.rect = {static_cast<f32>(caster.slot.position.x), static_cast<f32>(caster.slot.position.y),
+						 static_cast<f32>(caster.slot.size.x), static_cast<f32>(caster.slot.size.y)};
+			quad.color0 = Color::White();
+			quad.color1 = Color::White();
+			quad.clipRect = InfiniteClip;
+			quad.softness = caster.blurPx;
+			*blurQuads++ = quad;
+		}
+		const u64 address = _device->GetBufferDeviceAddress(allocation.buffer) + allocation.offset;
+		if (address == allocation.offset) {
+			return {};
+		}
+		return DrawShadowMasks(cmd, list, address, address + quadBytes, blurQuadCount);
+	}
+
 	void RHIUIRenderer::Submit(const RenderList& list, const SubmitInfo& info) {
+		const RenderList* only = &list;
+		SubmitLists({&only, 1}, info, RHI::LoadOp::Load);
+	}
+
+	void RHIUIRenderer::SubmitLists(std::span<const RenderList* const> lists, const SubmitInfo& info, RHI::LoadOp load) {
 		_lastDrawCalls = 0;
 		_lastQuads = 0;
-		if (!_device || !info.commandList || !info.target.IsValid() || list.commands.empty() || list.quads.empty()) {
+		if (!_device || !info.commandList || !info.target.IsValid()) {
 			return;
 		}
 		RHI::Device& device = *_device;
 		RHI::CommandList& cmd = *info.commandList;
-
-		RHI::Format targetFormat = device.GetTextureFormat(info.target);
-		RHI::PipelineHandle targetPipeline = GetOrCreatePipeline(targetFormat);
-		if (!targetPipeline.IsValid()) {
-			return;
+		if (!GetOrCreatePipeline(device.GetTextureFormat(info.target)).IsValid()) {
+			lists = {};
 		}
 
 		if (!_samplersCreated) {
@@ -426,216 +579,51 @@ namespace Shalltear::UI {
 			FillWhiteTexture();
 		}
 
-		u32 blurQuadCount = 0;
-		if (list.shadowAtlasSizePx.x > 0 && list.shadowAtlasSizePx.y > 0) {
-			for (const UIShadowCaster& caster : list.shadowCasters) {
-				blurQuadCount += caster.slot.size.x > 0 && caster.slot.size.y > 0 ? 1u : 0u;
-			}
-		}
-		const u64 quadBytes = list.quads.size() * sizeof(UIQuad);
-		RHI::TransientAllocation allocation = device.AllocateTransient(quadBytes + blurQuadCount * sizeof(UIQuad), 16);
-		if (!allocation.IsValid()) {
-			return;
-		}
-		std::memcpy(allocation.cpu, list.quads.data(), quadBytes);
-		if (blurQuadCount > 0) {
-			UIQuad* blurQuads = reinterpret_cast<UIQuad*>(static_cast<u8*>(allocation.cpu) + quadBytes);
-			for (const UIShadowCaster& caster : list.shadowCasters) {
-				if (caster.slot.size.x <= 0 || caster.slot.size.y <= 0) {
-					continue;
-				}
-				UIQuad quad;
-				quad.rect = {static_cast<f32>(caster.slot.position.x), static_cast<f32>(caster.slot.position.y),
-							 static_cast<f32>(caster.slot.size.x), static_cast<f32>(caster.slot.size.y)};
-				quad.color0 = Color::White();
-				quad.color1 = Color::White();
-				quad.clipRect = InfiniteClip;
-				quad.softness = caster.blurPx;
-				*blurQuads++ = quad;
-			}
-		}
-		const u64 baseAddress = device.GetBufferDeviceAddress(allocation.buffer) + allocation.offset;
-		if (baseAddress == allocation.offset) {
-			return;
+		ExpireTargets();
+		_plan.Build(lists, info.targetSizePx);
+		if (!AcquirePages(info)) {
+			_plan.Build(lists, info.targetSizePx, false);
+			_planTargets.resize(1);
 		}
 
-		++_submitIndex;
-		for (size_t i = _targetPool.size(); i-- > 0;) {
-			PooledTarget& target = _targetPool[i];
-			target.usedThisSubmit = false;
-			if (target.lastUsedSubmit + RETENTION_SUBMITS >= _submitIndex) {
-				continue;
-			}
-			if (target.texture.IsValid()) {
-				device.DestroyResource(target.texture);
-			}
-			_targetPool.erase(_targetPool.begin() + static_cast<i64>(i));
+		u64 bytes = 0;
+		for (u32 index = 0; index < _plan.GetTargetCount(); ++index) {
+			bytes += _plan.GetTarget(index).quads.size() * sizeof(UIQuad);
 		}
-		while (_targetPool.size() > MAX_POOLED_TARGETS) {
-			size_t oldest = 0;
-			for (size_t i = 1; i < _targetPool.size(); ++i) {
-				if (_targetPool[i].lastUsedSubmit < _targetPool[oldest].lastUsedSubmit) {
-					oldest = i;
-				}
+		if (bytes > 0) {
+			const RHI::TransientAllocation allocation = device.AllocateTransient(bytes, 16);
+			const u64 base = allocation.IsValid() ? device.GetBufferDeviceAddress(allocation.buffer) : 0;
+			if (base == 0) {
+				lists = {};
+				_plan.Build(lists, info.targetSizePx);
 			}
-			if (_targetPool[oldest].texture.IsValid()) {
-				device.DestroyResource(_targetPool[oldest].texture);
-			}
-			_targetPool.erase(_targetPool.begin() + static_cast<i64>(oldest));
-		}
-
-		RHI::TextureHandle shadowMask{};
-		if (blurQuadCount > 0) {
-			SLT_PROFILE_ZONE("UI.ShadowMasks");
-			shadowMask = DrawShadowMasks(cmd, list, baseAddress, baseAddress + quadBytes, blurQuadCount);
-		}
-
-		LayerPassStack passStack;
-		passStack.Reset(info.target, info.targetSizePx);
-
-		auto pipelineFor = [&](const LayerPass& entry) -> RHI::PipelineHandle {
-			RHI::Format format = device.GetTextureFormat(entry.target);
-			return GetOrCreatePipeline(format);
-		};
-
-		auto openPass = [&](const LayerPass& entry, bool clear) -> bool {
-			RHI::PipelineHandle pipeline = pipelineFor(entry);
-			if (!pipeline.IsValid()) {
-				return false;
-			}
-			RHI::RenderPassDesc::Attachment attachment;
-			attachment.texture = entry.target;
-			attachment.load = clear ? RHI::LoadOp::Clear : RHI::LoadOp::Load;
-			attachment.clearColor = Color::Clear();
-			RHI::RenderPassDesc pass;
-			pass.colorAttachments = {&attachment, 1};
-			cmd.BeginRenderPass(pass);
-			cmd.SetPipeline(pipeline);
-			cmd.SetViewportScissor(RectI{0, 0, entry.sizePx.x, entry.sizePx.y});
-			return true;
-		};
-
-		RHI::TextureHandle boundTexture{0xFFFFFFFEu, 0};
-		SamplerKind boundSampler = SamplerKind::Count;
-		u32 boundTextureFlags = 0;
-		u64 pushedAddress = ~0ull;
-		u32 pushedTextureFlags = ~0u;
-
-		auto resetBindings = [&] {
-			boundTexture = RHI::TextureHandle{0xFFFFFFFEu, 0};
-			boundSampler = SamplerKind::Count;
-			pushedAddress = ~0ull;
-			pushedTextureFlags = ~0u;
-		};
-
-		if (!openPass(passStack.Top(), false)) {
-			return;
-		}
-
-		for (const UICommand& command : list.commands) {
-			switch (command.kind) {
-			case UICommandKind::PushLayer: {
-				cmd.EndRenderPass();
-
-				RectI bounds = ToPixelRect(command.layerBounds);
-				Vec2I layerSize = {std::max(1, bounds.size.x), std::max(1, bounds.size.y)};
-				Vec2 origin{static_cast<f32>(bounds.position.x), static_cast<f32>(bounds.position.y)};
-
-				RHI::TextureHandle layer = AcquireTarget(layerSize, RHI::Format::RGBA16Float, "UILayer");
-
-				if (!layer.IsValid()) {
-					openPass(passStack.Push(RHI::TextureHandle{}, layerSize, origin), false);
-					resetBindings();
-					break;
+			u64 offset = 0;
+			for (u32 index = 0; index < _plan.GetTargetCount(); ++index) {
+				const Vector<UIQuad>& quads = _plan.GetTarget(index).quads;
+				if (!quads.empty()) {
+					std::memcpy(static_cast<u8*>(allocation.cpu) + offset, quads.data(), quads.size() * sizeof(UIQuad));
 				}
-
-				cmd.TransitionTexture(layer, RHI::ResourceState::RenderTarget);
-				if (!openPass(passStack.Push(layer, layerSize, origin), true)) {
-					openPass(passStack.DegradeTop(), false);
-				}
-				resetBindings();
-				break;
-			}
-			case UICommandKind::PopLayer: {
-				LayerPassStack::PopResult pop = passStack.Pop();
-				if (!pop.popped) {
-					break;
-				}
-				cmd.EndRenderPass();
-				if (pop.closed.layered) {
-					cmd.TransitionTexture(pop.closed.target, RHI::ResourceState::ShaderResource);
-				}
-				openPass(pop.parent, false);
-				resetBindings();
-				break;
-			}
-			case UICommandKind::PushShadow:
-			case UICommandKind::PopShadow:
-				break;
-			case UICommandKind::Quads: {
-				if (command.quadCount == 0) {
-					break;
-				}
-				RHI::TextureHandle texture = command.texture;
-				if (texture == ShadowMaskTexture) {
-					if (!shadowMask.IsValid()) {
-						break;
-					}
-					texture = shadowMask;
-				}
-				if (texture == LayerCompositeTexture) {
-					texture = passStack.CompositeSource();
-					if (!texture.IsValid() || !device.IsAlive(texture)) {
-						break;
-					}
-				}
-				if (!texture.IsValid() || !device.IsAlive(texture)) {
-					texture = _whiteTexture;
-				}
-				SamplerKind sampler = command.sampler;
-
-				if (!(texture == boundTexture) || sampler != boundSampler) {
-					SLT_PROFILE_ZONE("UI.Set");
-					RHI::PipelineHandle pipeline = pipelineFor(passStack.Top());
-					RHI::TransientSet set = device.CreateTransientSet(pipeline, 1)
-												.WriteTexture(1, texture)
-												.WriteSampler(2, _samplers[static_cast<size_t>(sampler)])
-												.Commit();
-					cmd.BindTransientSet(1, set);
-					boundTexture = texture;
-					boundSampler = sampler;
-					boundTextureFlags = TextureFlagsFor(device.GetTextureFormat(texture));
-				}
-
-				u64 address = baseAddress + static_cast<u64>(command.firstQuad) * sizeof(UIQuad);
-				if (address != pushedAddress || boundTextureFlags != pushedTextureFlags) {
-					const LayerPass& pass = passStack.Top();
-					UIPushConstants push;
-					push.viewportSize[0] = static_cast<f32>(pass.sizePx.x);
-					push.viewportSize[1] = static_cast<f32>(pass.sizePx.y);
-					push.originPx[0] = pass.originPx.x;
-					push.originPx[1] = pass.originPx.y;
-					push.quadAddress = address;
-					push.textureFlags = boundTextureFlags;
-					push.passMode = UI_PASS_COLOR;
-					cmd.PushConstants({reinterpret_cast<const u8*>(&push), sizeof(push)});
-					pushedAddress = address;
-					pushedTextureFlags = boundTextureFlags;
-				}
-
-				cmd.Draw(command.quadCount * 6);
-				++_lastDrawCalls;
-				_lastQuads += command.quadCount;
-				break;
-			}
+				_planTargets[index].quadAddress = base + allocation.offset + offset;
+				offset += quads.size() * sizeof(UIQuad);
 			}
 		}
 
-		while (passStack.Depth() > 1) {
-			cmd.EndRenderPass();
-			openPass(passStack.Pop().parent, false);
+		_shadowMasks.clear();
+		for (const RenderList* list : lists) {
+			_shadowMasks.push_back(DrawShadows(cmd, *list));
 		}
-		cmd.EndRenderPass();
+		for (u32 depth = _plan.GetDepth(); depth > 0; --depth) {
+			for (u32 index = 1; index < _plan.GetTargetCount(); ++index) {
+				if (_plan.GetTarget(index).depth == depth) {
+					cmd.TransitionTexture(_planTargets[index].texture, RHI::ResourceState::RenderTarget);
+					DrawPlanTarget(cmd, index, RHI::LoadOp::Clear);
+					cmd.TransitionTexture(_planTargets[index].texture, RHI::ResourceState::ShaderResource);
+				}
+			}
+		}
+		if (!_plan.GetTarget(0).batches.empty() || load != RHI::LoadOp::Load) {
+			DrawPlanTarget(cmd, 0, load);
+		}
 	}
 
 } // namespace Shalltear::UI

@@ -129,7 +129,7 @@ namespace Shalltear {
 			Handle<Window> dragTarget;
 			UI::DockDropTarget dragDrop;
 
-			RenderList scratchList;
+			Vector<RenderList*> renderLists{GetMemoryResource(MemTag::UI)};
 
 			u32 frameDrawCalls = 0;
 			u32 frameQuads = 0;
@@ -172,31 +172,36 @@ namespace Shalltear {
 				if (!renderer) {
 					return 0;
 				}
-				u32 drawCalls = 0;
+				size_t count = 0;
+				for (size_t i = 0; ScreenIsWindow(window) && i < screenOrder.size(); ++i) {
+					surfaces[screenOrder[i]].context->BuildRenderList(RenderListAt(count++));
+				}
+				WindowUI* entry = Find(window);
+				if (entry && entry->context) {
+					entry->context->BuildRenderList(RenderListAt(count++));
+				}
+				if (count == 0) {
+					return 0;
+				}
 				UI::SubmitInfo info;
 				info.commandList = &cmd;
 				info.target = backbuffer;
 				info.targetSizePx = sizePx;
-				if (ScreenIsWindow(window)) {
-					for (u32 index : screenOrder) {
-						UISurface& surface = surfaces[index];
-						surface.context->BuildRenderList(scratchList);
-						renderer->Submit(scratchList, info);
-						drawCalls += renderer->GetLastDrawCalls();
-						frameDrawCalls += renderer->GetLastDrawCalls();
-						frameQuads += renderer->GetLastQuads();
-					}
+				return DrawLists(count, info, RHI::LoadOp::Load);
+			}
+
+			RenderList& RenderListAt(size_t index) {
+				if (index == renderLists.size()) {
+					renderLists.push_back(New<RenderList>(MemTag::UI));
 				}
-				WindowUI* entry = Find(window);
-				if (!entry || !entry->context) {
-					return drawCalls;
-				}
-				entry->context->BuildRenderList(scratchList);
-				renderer->Submit(scratchList, info);
-				drawCalls += renderer->GetLastDrawCalls();
+				return *renderLists[index];
+			}
+
+			u32 DrawLists(size_t count, const UI::SubmitInfo& info, RHI::LoadOp load) {
+				renderer->SubmitLists({renderLists.data(), count}, info, load);
 				frameDrawCalls += renderer->GetLastDrawCalls();
 				frameQuads += renderer->GetLastQuads();
-				return drawCalls;
+				return renderer->GetLastDrawCalls();
 			}
 
 			bool HasOffscreenWork() override {
@@ -218,25 +223,12 @@ namespace Shalltear {
 						continue;
 					}
 					cmd.TransitionTexture(surface.texture, RHI::ResourceState::RenderTarget);
-					RHI::RenderPassDesc::Attachment attachment;
-					attachment.texture = surface.texture;
-					attachment.load = RHI::LoadOp::Clear;
-					attachment.clearColor = Color::Clear();
-					RHI::RenderPassDesc clearPass;
-					clearPass.colorAttachments = {&attachment, 1};
-					cmd.BeginRenderPass(clearPass);
-					cmd.EndRenderPass();
-
-					surface.context->BuildRenderList(scratchList);
+					surface.context->BuildRenderList(RenderListAt(0));
 					UI::SubmitInfo info;
 					info.commandList = &cmd;
 					info.target = surface.texture;
 					info.targetSizePx = surface.sizePx;
-					renderer->Submit(scratchList, info);
-					drawCalls += renderer->GetLastDrawCalls();
-					frameDrawCalls += renderer->GetLastDrawCalls();
-					frameQuads += renderer->GetLastQuads();
-
+					drawCalls += DrawLists(1, info, RHI::LoadOp::Clear);
 					cmd.TransitionTexture(surface.texture, RHI::ResourceState::ShaderResource);
 				}
 				return drawCalls;
@@ -707,6 +699,9 @@ namespace Shalltear {
 		state.iconSystem = nullptr;
 		Delete(state.renderer);
 		state.renderer = nullptr;
+		for (RenderList* list : state.renderLists) {
+			Delete(list);
+		}
 
 		Delete(_state);
 		_state = nullptr;

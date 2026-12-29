@@ -2752,3 +2752,137 @@ TEST_F(UIRenderFixture, InlineSpriteReadBack) {
 	EXPECT_GT(whiteBetween, 20u);
 	EXPECT_LT(lastWhite, blueBox.left);
 }
+
+namespace {
+
+	UI::ElementHandle Panel(UI::Context& ctx, UI::ElementHandle parent, UI::Style style, Color color) {
+		style.background = UI::Brush::SolidColor(color);
+		return MakeChild(ctx, parent, style);
+	}
+
+	UI::Style PlacedAt(f32 left, f32 top, f32 width, f32 height) {
+		UI::Style style = FixedBox(width, height);
+		style.position = UI::Position::Absolute;
+		style.left = UI::Length::Pixel(left);
+		style.top = UI::Length::Pixel(top);
+		return style;
+	}
+
+	UI::Style RoundedCard(f32 left, f32 top, f32 width, f32 height, f32 radius) {
+		UI::Style style = PlacedAt(left, top, width, height);
+		style.overflow = UI::Overflow::Hidden;
+		style.borderRadius = UI::Radii::All(radius);
+		return style;
+	}
+
+	void BuildCards(UI::Context& ctx, RHI::TextureHandle) {
+		Panel(ctx, ctx.GetRoot(), PlacedAt(0.0f, 0.0f, 320.0f, 240.0f), Color(0.1f, 0.12f, 0.2f, 1.0f));
+
+		UI::Style cardStyle = RoundedCard(20.0f, 16.0f, 200.0f, 180.0f, 12.0f);
+		cardStyle.borderWidth = UI::Edges::All(1.0f);
+		cardStyle.borderColor = Color(0.9f, 0.8f, 0.2f, 0.8f);
+		cardStyle.AddBoxShadow(UI::BoxShadow{4.0f, 6.0f, 10.0f, 2.0f, Color(0.0f, 0.0f, 0.0f, 0.6f), false});
+		cardStyle.AddBoxShadow(UI::BoxShadow{0.0f, -2.0f, 0.0f, 0.0f, Color(1.0f, 1.0f, 1.0f, 0.3f), true});
+		UI::ElementHandle card = Panel(ctx, ctx.GetRoot(), cardStyle, Color(0.3f, 0.35f, 0.4f, 1.0f));
+		Panel(ctx, card, PlacedAt(0.0f, 0.0f, 200.0f, 26.0f), Color(0.8f, 0.2f, 0.2f, 0.7f));
+
+		UI::Style slope = PlacedAt(0.0f, 26.0f, 200.0f, 154.0f);
+		slope.background = UI::Brush::Gradient(Color(0.1f, 0.7f, 0.9f, 1.0f), Color(0.9f, 0.6f, 0.1f, 0.6f));
+		MakeChild(ctx, card, slope);
+		UI::ElementHandle inner = Panel(ctx, card, RoundedCard(0.0f, 100.0f, 198.0f, 78.0f, 9.0f), Color(0.2f, 0.6f, 0.3f, 1.0f));
+		Panel(ctx, inner, PlacedAt(0.0f, 40.0f, 198.0f, 38.0f), Color(0.9f, 0.9f, 1.0f, 0.5f));
+
+		UI::Style fadedStyle = PlacedAt(0.0f, 30.0f, 60.0f, 40.0f);
+		fadedStyle.opacity = 0.45f;
+		UI::ElementHandle faded = Panel(ctx, card, fadedStyle, Color(1.0f, 1.0f, 0.0f, 1.0f));
+		Panel(ctx, faded, PlacedAt(10.0f, 10.0f, 70.0f, 12.0f), Color(0.0f, 0.4f, 1.0f, 1.0f));
+
+		UI::Style turnedStyle = RoundedCard(130.0f, 40.0f, 50.0f, 40.0f, 6.0f);
+		turnedStyle.rotate = 0.4f;
+		UI::ElementHandle turned = Panel(ctx, card, turnedStyle, Color(0.7f, 0.1f, 0.9f, 1.0f));
+		Panel(ctx, turned, PlacedAt(0.0f, 0.0f, 30.0f, 20.0f), Color(0.1f, 1.0f, 0.9f, 1.0f));
+	}
+
+	void BuildPicture(UI::Context& ctx, RHI::TextureHandle picture) {
+		Panel(ctx, ctx.GetRoot(), PlacedAt(0.0f, 0.0f, 320.0f, 240.0f), Color(0.2f, 0.2f, 0.2f, 1.0f));
+		UI::ElementHandle frame = Panel(ctx, ctx.GetRoot(), RoundedCard(16.0f, 12.0f, 280.0f, 200.0f, 14.0f), Color(0.0f, 0.0f, 0.0f, 1.0f));
+		UI::Style shown = PlacedAt(-20.0f, -10.0f, 340.0f, 240.0f);
+		shown.background.type = UI::BrushType::Image;
+		shown.background.image = picture;
+		MakeChild(ctx, frame, shown);
+		Panel(ctx, frame, PlacedAt(60.0f, 30.0f, 170.0f, 140.0f), Color(0.1f, 0.5f, 0.2f, 1.0f));
+	}
+
+	void BuildGlassMenu(UI::Context& ctx, RHI::TextureHandle) {
+		UI::Style back = PlacedAt(0.0f, 0.0f, 320.0f, 240.0f);
+		back.background = UI::Brush::Gradient(Color(0.9f, 0.3f, 0.1f, 1.0f), Color(0.1f, 0.2f, 0.9f, 1.0f));
+		MakeChild(ctx, ctx.GetRoot(), back);
+		Panel(ctx, ctx.GetRoot(), PlacedAt(0.0f, 0.0f, 320.0f, 240.0f), Color(0.0f, 0.0f, 0.0f, 0.5f));
+
+		UI::Style menuStyle = RoundedCard(30.0f, 10.0f, 260.0f, 210.0f, 20.0f);
+		menuStyle.opacity = 0.8f;
+		UI::ElementHandle menu = Panel(ctx, ctx.GetRoot(), menuStyle, Color(0.15f, 0.15f, 0.18f, 1.0f));
+		UI::ElementHandle list = Panel(ctx, menu, RoundedCard(0.0f, 60.0f, 260.0f, 150.0f, 20.0f), Color(0.25f, 0.25f, 0.3f, 1.0f));
+		for (i32 row = 0; row < 5; ++row) {
+			Panel(ctx, list, PlacedAt(0.0f, static_cast<f32>(row) * 32.0f, 260.0f, 30.0f), Color(0.4f, 0.1f * static_cast<f32>(row), 0.6f, 1.0f));
+		}
+	}
+
+	void ExpectMatchesLayers(f32 scale, RHI::TextureHandle picture, void (*build)(UI::Context&, RHI::TextureHandle)) {
+		RHI::Device* device = RenderSystem::GetDevice();
+		const Vec2I size{static_cast<i32>(320.0f * scale), static_cast<i32>(240.0f * scale)};
+		UISurfaceId surface = UISystem::CreateSurface(size, scale);
+		ASSERT_NE(surface, INVALID_UI_SURFACE);
+		UI::Context& ctx = *UISystem::GetSurfaceContext(surface);
+		build(ctx, picture);
+		UISystem::Update();
+		RenderSystem::RenderAll();
+
+		UI::RenderList list;
+		ctx.BuildRenderList(list);
+		Vector<u8> reference{GetMemoryResource(MemTag::Debug)};
+		if (!RenderListOffscreen(*device, list, size, reference)) {
+			UISystem::DestroySurface(surface);
+			GTEST_SKIP() << "engine://Shaders/UI.hlsl unavailable (dxcompiler not staged)";
+		}
+		Vector<u8> drawn{GetMemoryResource(MemTag::Debug)};
+		drawn.resize(static_cast<size_t>(size.x) * size.y * 4);
+		device->ReadbackTexture(UISystem::GetSurfaceTexture(surface), {drawn.data(), drawn.size()});
+		UISystem::DestroySurface(surface);
+
+		const u16* halves = reinterpret_cast<const u16*>(reference.data());
+		u32 inked = 0;
+		i32 largest = 0;
+		for (size_t index = 0; index < drawn.size(); ++index) {
+			const i32 wanted = static_cast<i32>(std::lround(std::clamp(HalfToFloat(halves[index]), 0.0f, 1.0f) * 255.0f));
+			largest = std::max(largest, std::abs(wanted - static_cast<i32>(drawn[index])));
+			inked += drawn[index] > 0 ? 1u : 0u;
+		}
+		EXPECT_LE(largest, 2);
+		EXPECT_GT(inked, drawn.size() / 2);
+	}
+
+} // anonymous namespace
+
+TEST_F(UIRenderFixture, RendererMatchesLayers) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	RHI::Device* device = RenderSystem::GetDevice();
+	RHI::TextureDesc desc;
+	desc.size = {2, 2};
+	desc.format = RHI::Format::RGBA8SRGB;
+	desc.usage = RHI::TextureUsage::Sampled | RHI::TextureUsage::TransferDst;
+	desc.debugName = "UILayerTestPicture";
+	RHI::TextureHandle picture = device->CreateTextureResource(desc);
+	ASSERT_TRUE(picture.IsValid());
+	const u8 texels[16] = {250, 40, 30, 255, 40, 200, 90, 255, 30, 60, 220, 160, 240, 230, 60, 255};
+	device->UploadTexture(picture, texels);
+	for (f32 scale : {1.0f, 1.25f, 2.0f}) {
+		SCOPED_TRACE(::testing::Message() << "scale " << scale);
+		ExpectMatchesLayers(scale, picture, &BuildCards);
+		ExpectMatchesLayers(scale, picture, &BuildGlassMenu);
+		ExpectMatchesLayers(scale, picture, &BuildPicture);
+	}
+	device->DestroyResource(picture);
+}

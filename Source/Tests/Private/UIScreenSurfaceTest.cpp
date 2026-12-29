@@ -9,6 +9,10 @@
 
 #include "TestPlatform.h"
 
+#if !defined(SHALLTEAR_SHARED)
+#include "Graphics/FrameCapture.h"
+#endif
+
 #include <filesystem>
 
 using namespace Shalltear;
@@ -750,6 +754,65 @@ TEST_F(UIScreenFixture, WindowScreenPaintsWindow) {
 	WindowSystem::RequestDestroy(window);
 	WindowSystem::PumpEvents();
 }
+
+#if !defined(SHALLTEAR_SHARED)
+TEST_F(UIScreenFixture, DocumentsKeepTheirShadows) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	if (!TestPlatform::HasDisplay()) {
+		GTEST_SKIP() << "no display in this process";
+	}
+	Handle<Window> window = MakeHiddenWindow();
+	ASSERT_TRUE(window.IsValid());
+	UISurfaceId surfaces[2] = {Screen({}, 0.0f), Screen({}, 1.0f)};
+	const Color shadows[2] = {Color::Red(), Color::Blue()};
+	for (i32 index = 0; index < 2; ++index) {
+		UI::Context& context = *UISystem::GetSurfaceContext(surfaces[index]);
+		UI::ElementHandle caster = context.CreateElement();
+		context.AppendChild(context.GetRoot(), caster);
+		UI::Style style;
+		style.position = UI::Position::Absolute;
+		style.left = UI::Length::Pixel(4.0f);
+		style.top = UI::Length::Pixel(index == 0 ? 4.0f : 28.0f);
+		style.width = UI::Length::Pixel(index == 0 ? 40.0f : 12.0f);
+		style.height = UI::Length::Pixel(index == 0 ? 12.0f : 40.0f);
+		style.background = UI::Brush::SolidColor(Color::White());
+		style.dropShadow = UI::DropShadow{50.0f, 0.0f, 0.0f, shadows[index]};
+		context.SetStyle(caster, style);
+	}
+
+	Vector<u8> pixels{GetMemoryResource(MemTag::Debug)};
+	Vec2I size{};
+	GraphicsInternal::RequestWindowCapture(window, [&](bool captured, Vector<u8>&& rgba8, Vec2I capturedSize) {
+		if (captured) {
+			pixels = std::move(rgba8);
+			size = capturedSize;
+		}
+		return GraphicsInternal::CaptureFollowUp{};
+	});
+	for (i32 frame = 0; frame < 8 && pixels.empty(); ++frame) {
+		WindowSystem::PumpEvents();
+		UISystem::Update();
+		RenderSystem::RenderAll();
+	}
+	ASSERT_FALSE(pixels.empty());
+	const f32 scale = window->GetContentScale();
+	auto at = [&](f32 x, f32 y) { return TexelAt(pixels, size, static_cast<i32>(x * scale), static_cast<i32>(y * scale)); };
+	EXPECT_EQ(at(10.0f, 10.0f), (RGBA{255, 255, 255, 255}));
+	EXPECT_EQ(at(60.0f, 10.0f), (RGBA{255, 0, 0, 255}));
+	EXPECT_EQ(at(88.0f, 10.0f), (RGBA{255, 0, 0, 255}));
+	EXPECT_EQ(at(10.0f, 34.0f), (RGBA{255, 255, 255, 255}));
+	EXPECT_EQ(at(60.0f, 34.0f), (RGBA{0, 0, 255, 255}));
+	EXPECT_EQ(at(60.0f, 62.0f), (RGBA{0, 0, 255, 255}));
+
+	for (UISurfaceId surface : surfaces) {
+		UISystem::DestroySurface(surface);
+	}
+	WindowSystem::RequestDestroy(window);
+	WindowSystem::PumpEvents();
+}
+#endif
 
 namespace {
 

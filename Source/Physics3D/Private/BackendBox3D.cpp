@@ -501,6 +501,7 @@ namespace Shalltear {
 				// safe, b3CreateMesh clones before returning
 				meshDef.indices = const_cast<int32_t*>(request.indices);
 				meshDef.triangleCount = static_cast<int>(request.indexCount / 3);
+				meshDef.identifyEdges = true;
 
 				b3MeshData* mesh = b3CreateMesh(&meshDef, nullptr, 0);
 				if (!mesh) {

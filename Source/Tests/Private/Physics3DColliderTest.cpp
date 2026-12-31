@@ -14,6 +14,7 @@
 #include "Shalltear/Core/Settings.h"
 #include "Shalltear/Core/Time.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -365,6 +366,57 @@ TEST_F(Physics3DColliderFixture, MirroredMeshFloorHoldsBody) {
 		SceneSystem::Destroy(fallers[index]);
 		SceneSystem::Destroy(floors[index]);
 	}
+}
+
+TEST_F(Physics3DColliderFixture, BoxesSlideOverAFlatMesh) {
+#ifdef SHALLTEAR_PHYSICS_BACKEND_STUB
+	GTEST_SKIP();
+#endif
+	constexpr u32 CELLS = 32;
+	constexpr u32 SAMPLES = CELLS + 1;
+	MeshAsset mesh;
+	for (u32 index = 0; index < SAMPLES * SAMPLES; ++index) {
+		MeshVertex vertex;
+		vertex.position = Vec3{static_cast<f32>(index % SAMPLES) - 16.0f, 0.0f, static_cast<f32>(index / SAMPLES) - 16.0f};
+		mesh.vertices.push_back(vertex);
+	}
+	for (u32 cell = 0; cell < CELLS * CELLS; ++cell) {
+		for (const u32 offset : {0u, SAMPLES + 1, 1u, 0u, SAMPLES, SAMPLES + 1}) {
+			mesh.indices.push_back(cell / CELLS * SAMPLES + cell % CELLS + offset);
+		}
+	}
+
+	PhysicsMaterial ice;
+	ice.friction = 0.0f;
+	Handle<SceneObject> floor = MakeObject("floor", Vec3{});
+	Handle<MeshCollider> soup = floor->AddComponent<MeshCollider>();
+	soup->SetMesh(Handle<MeshAsset>(&mesh));
+	soup->SetMaterial(Handle<PhysicsMaterial>(&ice));
+	soup->SetEnabled(false);
+	soup->SetEnabled(true);
+
+	Handle<SceneObject> boxes[8];
+	for (u32 index = 0; index < 8; ++index) {
+		boxes[index] = MakeObject("box", Vec3{-14.0f, 0.505f, 2.0f * static_cast<f32>(index) - 10.0f});
+		boxes[index]->SetWorldRotation(Quat::AngleAxis(10.0f * static_cast<f32>(index), Vec3{0.0f, 1.0f, 0.0f}));
+		Handle<Rigidbody> body = boxes[index]->AddComponent<Rigidbody>();
+		boxes[index]->AddComponent<BoxCollider>()->SetMaterial(Handle<PhysicsMaterial>(&ice));
+		body->SetLinearVelocity(Vec3{4.0f + static_cast<f32>(index), 0.0f, 1.0f});
+	}
+
+	f32 highest = 0.0f;
+	for (u32 step = 0; step < 120; ++step) {
+		RunFixedSteps(1);
+		for (const Handle<SceneObject>& box : boxes) {
+			highest = std::max(highest, box->GetWorldPosition().y);
+		}
+	}
+	EXPECT_LT(highest, 0.6f);
+
+	for (const Handle<SceneObject>& box : boxes) {
+		SceneSystem::Destroy(box);
+	}
+	SceneSystem::Destroy(floor);
 }
 
 TEST_F(Physics3DColliderFixture, CollidersComposeOneBody) {

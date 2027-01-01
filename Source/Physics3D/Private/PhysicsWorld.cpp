@@ -34,6 +34,8 @@ namespace Shalltear {
 
 		constexpr f32 SECONDARY_AXIS_EPSILON_SQUARED = 1.0e-6f;
 
+		constexpr u64 STRUCTURE_HASH_PRIME = 1099511628211ull;
+
 		PhysicsBackend::WorldParams ToBackendParams(const PhysicsSettings& settings) {
 			PhysicsBackend::WorldParams params;
 			params.gravityX = settings.gravityX;
@@ -279,6 +281,7 @@ namespace Shalltear {
 		_shapeIndices.clear();
 		_appliedCategories.clear();
 		_interpolatingCount = 0;
+		_isOrderStale = true;
 	}
 
 	void PhysicsWorld::AddBody(Rigidbody& body) {
@@ -300,6 +303,7 @@ namespace Shalltear {
 		BeginPopulation();
 
 		_bodies.push_back(Handle<Rigidbody>(&body));
+		_isOrderStale = true;
 
 		if (_islandCount == 0) {
 			return;
@@ -346,13 +350,18 @@ namespace Shalltear {
 		if (it != _bodies.end()) {
 			_bodies.erase(it);
 		}
+		_isOrderStale = true;
 
 		RehomeColliders();
 		RehomeJoints();
 	}
 
 	Rigidbody* PhysicsWorld::FindOwningBody(const Component& component) {
-		for (Handle<SceneObject> node = component.GetOwner(); node.IsValid(); node = node->GetParent()) {
+		return FindBodyFrom(component.GetOwner());
+	}
+
+	Rigidbody* PhysicsWorld::FindBodyFrom(Handle<SceneObject> node) {
+		for (; node.IsValid(); node = node->GetParent()) {
 			if (Handle<Rigidbody> found = node->GetComponent<Rigidbody>()) {
 				Rigidbody* body = found.Get();
 				if (body && body->_bodyBits != 0) {
@@ -2429,6 +2438,7 @@ namespace Shalltear {
 			}
 		}
 
+		OrderBodies();
 		for (const Handle<Rigidbody>& handle : _bodies) {
 			Rigidbody* body = handle.Get();
 			if (!body || body->_bodyBits == 0) {
@@ -2455,7 +2465,7 @@ namespace Shalltear {
 				continue;
 			}
 
-			if (owner->GetWorldPosition() == body->_syncedPosition && owner->GetWorldRotation() == body->_syncedRotation) {
+			if (!IsMoved(*body, *owner)) {
 				continue;
 			}
 
@@ -2477,21 +2487,58 @@ namespace Shalltear {
 
 			const PhysicsBackend::BodyHandle backendBody{body->_bodyBits};
 			const bool isAwake = PhysicsBackend::IsBodyAwake(backendBody);
-			if (!isAwake && body->_isSettled) {
+			if (isAwake || !body->_isSettled) {
+				Vec3 position;
+				Quat rotation;
+				PhysicsBackend::GetBodyTransform(backendBody, position, rotation);
+
+				body->_previousStepPosition = isAwake ? body->_stepPosition : position;
+				body->_previousStepRotation = isAwake ? body->_stepRotation : rotation;
+				body->_stepPosition = position;
+				body->_stepRotation = rotation;
+				body->_isSettled = !isAwake;
+			} else if (!IsMovedByAncestor(*body)) {
 				continue;
 			}
+			WriteTransform(*body, body->_stepPosition, body->_stepRotation);
+		}
+	}
 
-			Vec3 position;
-			Quat rotation;
-			PhysicsBackend::GetBodyTransform(backendBody, position, rotation);
+	void PhysicsWorld::OrderBodies() {
+		u64 structure = 0;
+		for (const Handle<Scene>& handle : SceneSystem::GetLoadedScenes()) {
+			if (const Scene* scene = handle.Get()) {
+				structure = structure * STRUCTURE_HASH_PRIME + handle.GetInstanceId();
+				structure = structure * STRUCTURE_HASH_PRIME + scene->GetStructureVersion();
+			}
+		}
+		if (!_isOrderStale && structure == _orderedStructure) {
+			return;
+		}
+		_isOrderStale = false;
+		_orderedStructure = structure;
 
-			body->_previousStepPosition = isAwake ? body->_stepPosition : position;
-			body->_previousStepRotation = isAwake ? body->_stepRotation : rotation;
-			body->_stepPosition = position;
-			body->_stepRotation = rotation;
-			body->_isSettled = !isAwake;
-
-			WriteTransform(*body, position, rotation);
+		++_orderStamp;
+		for (size_t index = 0; index < _bodies.size();) {
+			Rigidbody* body = _bodies[index].Get();
+			const SceneObject* owner = body ? body->GetOwner().Get() : nullptr;
+			if (!owner) {
+				++index;
+				continue;
+			}
+			Rigidbody* ancestor = FindBodyFrom(owner->GetParent());
+			if (ancestor && ancestor->_orderStamp != _orderStamp) {
+				const auto here = _bodies.begin() + static_cast<ptrdiff_t>(index);
+				const auto found = std::find(here, _bodies.end(), Handle<Rigidbody>(ancestor));
+				if (found != _bodies.end()) {
+					std::rotate(here, found, found + 1);
+					continue;
+				}
+			}
+			body->_nearestAncestor = Handle<Rigidbody>(ancestor);
+			body->_isNested = ancestor != nullptr;
+			body->_orderStamp = _orderStamp;
+			++index;
 		}
 	}
 
@@ -2787,6 +2834,15 @@ namespace Shalltear {
 				}
 			}
 		}
+	}
+
+	bool PhysicsWorld::IsMoved(const Rigidbody& body, const SceneObject& owner) {
+		return owner.GetWorldPosition() != body._syncedPosition || owner.GetWorldRotation() != body._syncedRotation;
+	}
+
+	bool PhysicsWorld::IsMovedByAncestor(const Rigidbody& body) {
+		const SceneObject* owner = body._isNested ? body.GetOwner().Get() : nullptr;
+		return owner && IsMoved(body, *owner);
 	}
 
 	void PhysicsWorld::WriteTransform(Rigidbody& body, const Vec3& position, const Quat& rotation) {

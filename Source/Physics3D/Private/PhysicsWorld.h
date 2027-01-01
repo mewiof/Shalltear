@@ -171,6 +171,13 @@ namespace Shalltear {
 		void PushTransforms(f32 deltaSeconds);
 		void PullTransforms();
 
+		// by others since last WriteTransform
+		static bool IsMoved(const Rigidbody& body, const SceneObject& owner);
+		static bool IsMovedByAncestor(const Rigidbody& body);
+
+		// ancestors first
+		void OrderBodies();
+
 		struct TouchPair {
 			u64 ownerA = 0;
 			u64 ownerB = 0;
@@ -272,6 +279,7 @@ namespace Shalltear {
 		};
 
 		static Rigidbody* FindOwningBody(const Component& component);
+		static Rigidbody* FindBodyFrom(Handle<SceneObject> node);
 
 		void AttachCollider(Collider& collider);
 
@@ -368,6 +376,10 @@ namespace Shalltear {
 		Vector<i32> _shapeIndices{GetMemoryResource(MemTag::Physics)};
 
 		u32 _interpolatingCount = 0;
+
+		u64 _orderedStructure = 0;
+		u32 _orderStamp = 0;
+		bool _isOrderStale = true;
 
 		Vector<TouchPair> _touching{GetMemoryResource(MemTag::Physics)};
 

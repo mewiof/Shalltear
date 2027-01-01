@@ -198,6 +198,53 @@ namespace {
 
 } // anonymous namespace
 
+TEST_F(RigidbodyTransformFixture, NestedBodiesMoveApart) {
+	enum class Order : u8 {
+		UpperFirst,
+		LowerFirst,
+		UpperEnabledAgain,
+	};
+	for (const Order order : {Order::UpperFirst, Order::LowerFirst, Order::UpperEnabledAgain}) {
+		SCOPED_TRACE(static_cast<u32>(order));
+		StartCase(144.0);
+		Handle<SceneObject> object = SceneSystem::CreateObject("upper", _scene);
+		Handle<Rigidbody> upper;
+		if (order != Order::LowerFirst) {
+			upper = AddBody(object, RigidbodyInterpolation::None, Vec3{5.0f, 0.0f, 0.0f});
+		}
+		Handle<Rigidbody> lower = MakeBody(Vec3{0.0f, 2.0f, 0.0f}, RigidbodyInterpolation::None, Vec3{0.0f, 0.0f, 2.0f}, object);
+		if (order == Order::LowerFirst) {
+			upper = AddBody(object, RigidbodyInterpolation::None, Vec3{5.0f, 0.0f, 0.0f});
+		} else if (order == Order::UpperEnabledAgain) {
+			RunFrames(3);
+			upper->SetEnabled(false);
+			upper->SetEnabled(true);
+			upper->SetLinearVelocity(Vec3{5.0f, 0.0f, 0.0f});
+		}
+		for (u32 frame = 0; frame < 60; ++frame) {
+			RunFrame();
+			EXPECT_NEAR(lower->GetOwner()->GetWorldPosition().x, 0.0f, 1e-4f);
+		}
+
+		const Vec3 simulated = SimulatedPosition(lower);
+		EXPECT_NEAR(simulated.x, 0.0f, 1e-4f);
+		EXPECT_NEAR(simulated.z, 2.0f * static_cast<f32>(_stepCount * FIXED_STEP), 1e-3f);
+	}
+}
+
+TEST_F(RigidbodyTransformFixture, SleepingLowerBodyStaysInPlace) {
+	Handle<Rigidbody> upper = MakeBody(Vec3{}, RigidbodyInterpolation::None);
+	Handle<Rigidbody> lower = MakeBody(Vec3{0.0f, 2.0f, 0.0f}, RigidbodyInterpolation::None, Vec3{}, upper->GetOwner());
+	RunFrames(5);
+	lower->Sleep();
+	upper->SetLinearVelocity(Vec3{5.0f, 0.0f, 0.0f});
+	RunFrames(60);
+
+	EXPECT_TRUE(lower->IsSleeping());
+	EXPECT_NEAR(lower->GetOwner()->GetWorldPosition().x, 0.0f, 1e-4f);
+	EXPECT_GT(upper->GetOwner()->GetWorldPosition().x, 1.0f);
+}
+
 TEST_F(RigidbodyTransformFixture, SleepingBodyIsDrawnStill) {
 	for (const RigidbodyInterpolation mode : MODES) {
 		StartCase(144.0);

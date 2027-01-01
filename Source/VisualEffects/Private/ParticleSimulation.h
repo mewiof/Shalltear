@@ -174,6 +174,7 @@ namespace Shalltear {
 			void ReadCounts(u64 frame);
 			void ReadBounds(const u8* boxes, u64 frame);
 			bool Sorts(u32 output, ParticleSort when) const;
+			bool FrameSortAt(u32 turn, ParticleSortStep& out) const;
 			u32 SortSteps() const;
 			template <typename Plan>
 			void DeclareSortStep(Plan& plan, u32 step) const;
@@ -237,9 +238,12 @@ namespace Shalltear {
 			Vector<ParticleSystem*> members{GetMemoryResource(MemTag::Graphics)};
 			u32 claimed = 0;
 			u32 watermark = 0;
+			u32 depth = 0;
 			u64 emptiedAt = 0;
 			bool fresh = true;
 			bool orphan = false;
+			bool runs = false;
+			bool spawns = false;
 			ParticleReadback boundsRing;
 			Vector<u64> rounds{GetMemoryResource(MemTag::Graphics)};
 			u64 standing = 0;
@@ -284,26 +288,25 @@ namespace Shalltear {
 			bool AcquireKernels();
 			bool AcquireSortKernels();
 			bool AcquireStripKernel();
-			void DeclareReset(FramePassPlan& plan, ParticleBatch& batch);
-			void DeclareRound(FramePassPlan& plan, ParticleBatch& batch, u32 round);
-			void DeclareFed(FramePassPlan& plan, ParticleBatch& batch);
-			void DeclareFrameSorts(FramePassPlan& plan, ParticleSystem& system);
-			void DeclareEvents(FramePassPlan& plan, std::span<const ParticleEventTarget> targets);
-			FrameImage ReadDepth(FramePassPlan& plan, ParticleBatch& batch, u32 round, u32 binding, bool& recorded);
-			void WriteTables(RHI::Device& device);
-			std::span<const ComputeTexture> WithDepth(std::span<const ComputeTexture> textures, u32 binding, FrameImage depth);
-
 			enum class StepKind : u8 {
 				Reset,
+				Upload,
 				Initialize,
 				Update,
-				Arguments,
-				Counts,
-				Sort,
 				Strips,
-				Upload,
+				Arguments,
+				Sort,
+				Counts,
 				Bounds
 			};
+			void DeclareReset(FramePassPlan& plan, ParticleBatch& batch);
+			void DeclareRound(FramePassPlan& plan, u32 round);
+			void DeclareStep(FramePassPlan& plan, ParticleBatch& batch, u32 round, StepKind kind);
+			void DeclareFrameSorts(FramePassPlan& plan);
+			void DeclareEvents(FramePassPlan& plan, std::span<const ParticleEventTarget> targets);
+			FrameImage ReadDepth(FramePassPlan& plan, ParticleBatch& batch, u32 round, u32 binding);
+			void WriteTables(RHI::Device& device);
+			std::span<const ComputeTexture> WithDepth(std::span<const ComputeTexture> textures, u32 binding, FrameImage depth);
 			struct Step {
 				ParticleBatch* batch = nullptr;
 				ParticleSystem* system = nullptr;

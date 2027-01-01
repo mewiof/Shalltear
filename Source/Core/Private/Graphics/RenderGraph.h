@@ -38,6 +38,8 @@ namespace Shalltear::GraphicsInternal {
 		bool lastWrite = false;
 		bool accessed = false;
 		bool defined = false;
+		u32 group = 0;
+		bool groupWrites = false;
 	};
 
 	inline constexpr u32 MAX_PASS_ACCESSES = 9;
@@ -91,6 +93,9 @@ namespace Shalltear::GraphicsInternal {
 		bool resolves = false;
 		bool resolveOnPass = false;
 		bool folded = false;
+		bool overlaps = false;
+		// barriers + marker recorded with an earlier pass
+		bool joined = false;
 		GraphResourceId foldSource = INVALID_GRAPH_RESOURCE;
 		GraphResourceId foldTarget = INVALID_GRAPH_RESOURCE;
 		RHI::TextureHandle resolveSource;
@@ -141,6 +146,8 @@ namespace Shalltear::GraphicsInternal {
 		void AddResolve(const char* name, u32 zoneSite, GraphResourceId source, GraphResourceId target, const PassWork& work);
 		// recorder must then call SetFinalOps on its color attachment
 		void AllowResolveOnPass();
+		// recorder should only dispatch and copy
+		void AllowOverlap();
 		void Read(GraphResourceId resource, RHI::ResourceState state);
 		void Write(GraphResourceId resource, RHI::ResourceState state);
 		// whole resource written, prior content unused
@@ -159,6 +166,8 @@ namespace Shalltear::GraphicsInternal {
 		const GraphPass& GetPass(u32 index) const { return _passes[index]; }
 		bool IsPassLive(u32 index) const { return _passes[index].liveOutputs > 0; }
 		bool IsPassFolded(u32 index) const { return _passes[index].folded; }
+		bool IsPassJoined(u32 index) const { return _passes[index].joined; }
+		u32 GetResourceCount() const { return static_cast<u32>(_resources.size()); }
 		const GraphResource& GetResource(GraphResourceId id) const { return _resources[id]; }
 		const GraphAccess& GetAccess(u32 index) const { return _accesses[index]; }
 		RHI::BufferHandle GetAccessBuffer(u32 index) const {
@@ -176,6 +185,8 @@ namespace Shalltear::GraphicsInternal {
 	private:
 		void FoldResolves();
 		void DeriveLoadsAndStores();
+		void DeriveBarriers();
+		void RecordBarriers(RHI::CommandList& cmd, const GraphPass& pass) const;
 
 		struct PoolEntry {
 			RHI::TextureDesc desc;

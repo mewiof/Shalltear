@@ -46,8 +46,9 @@ namespace {
 
 	void RecordNothing(GraphExecution&, const GraphPass&) {}
 
-	void RecordStatePeek(GraphExecution&, const GraphPass&) {
-		_statePeek->seen = _statePeek->device->GetTextureState(_statePeek->texture);
+	void RecordStatePeek(GraphExecution&, const GraphPass& pass) {
+		StatePeek& peek = _statePeek[pass.work.index];
+		peek.seen = peek.device->GetTextureState(peek.texture);
 	}
 
 	void DeclarePass(RenderGraph& graph, const char* name) {
@@ -346,6 +347,71 @@ TEST(RenderGraphMechanismTest, ManyAccessesStayWithTheirPass) {
 	for (u32 i = 0; i < 3; ++i) {
 		EXPECT_EQ(graph.GetAccess(graph.GetPass(i).firstAccess).resource, written[i]) << i;
 	}
+}
+
+TEST(RenderGraphMechanismTest, IndependentStepsJoin) {
+	constexpr RHI::ResourceState STORAGE = RHI::ResourceState::UnorderedAccess;
+	constexpr RHI::ResourceState SHADER = RHI::ResourceState::ShaderResource;
+	constexpr const char* STEP = "Step";
+	constexpr const char* OTHER = "Other";
+	RenderGraph graph;
+	graph.Begin(nullptr);
+	const GraphResourceId lists = graph.ImportBuffer(FakeBuffer(1), true);
+	const GraphResourceId keys[2] = {graph.ImportBuffer(FakeBuffer(2), true), graph.ImportBuffer(FakeBuffer(3), true)};
+	const GraphResourceId order[2] = {graph.ImportBuffer(FakeBuffer(4), true), graph.ImportBuffer(FakeBuffer(5), true)};
+	const GraphResourceId orphan = graph.ImportBuffer(FakeBuffer(6));
+	struct Step {
+		const char* name;
+		GraphResourceId read;
+		RHI::ResourceState state;
+		GraphResourceId written;
+		bool overlaps;
+		bool joined;
+	};
+	const Step steps[] = {
+		{STEP, lists, STORAGE, keys[0], true, false},
+		{STEP, lists, STORAGE, orphan, true, false},
+		{STEP, lists, STORAGE, keys[1], true, true},
+		{STEP, keys[0], STORAGE, order[0], true, false},
+		{STEP, keys[1], STORAGE, order[1], true, true},
+		{STEP, lists, SHADER, keys[0], true, false},
+		{STEP, lists, SHADER, keys[1], true, true},
+		{STEP, lists, STORAGE, order[0], true, false},
+		{OTHER, lists, STORAGE, order[1], true, false},
+		{OTHER, lists, STORAGE, keys[0], false, false},
+		{OTHER, lists, STORAGE, keys[1], true, false},
+	};
+	for (const Step& step : steps) {
+		DeclarePass(graph, step.name);
+		if (step.overlaps) {
+			graph.AllowOverlap();
+		}
+		graph.Read(step.read, step.state);
+		graph.Write(step.written, STORAGE);
+	}
+	graph.Compile();
+	ASSERT_FALSE(graph.IsPassLive(1));
+	for (u32 i = 0; i < std::size(steps); ++i) {
+		EXPECT_EQ(graph.IsPassJoined(i), steps[i].joined) << i;
+	}
+}
+
+TEST(RenderGraphMechanismTest, WriteThenReadKeepsNextApart) {
+	constexpr RHI::ResourceState STORAGE = RHI::ResourceState::UnorderedAccess;
+	constexpr const char* STEP = "Step";
+	RenderGraph graph;
+	graph.Begin(nullptr);
+	const GraphResourceId counter = graph.ImportBuffer(FakeBuffer(1), true);
+	DeclarePass(graph, STEP);
+	graph.AllowOverlap();
+	graph.Write(counter, STORAGE);
+	graph.Read(counter, STORAGE);
+	DeclarePass(graph, STEP);
+	graph.AllowOverlap();
+	graph.Read(counter, STORAGE);
+	graph.Write(graph.ImportBuffer(FakeBuffer(2), true), STORAGE);
+	graph.Compile();
+	EXPECT_FALSE(graph.IsPassJoined(1));
 }
 
 TEST(RenderGraphMechanismTest, ExtraBuffersBarriered) {
@@ -788,6 +854,21 @@ namespace {
 	};
 	BufferPassContext* _bufferPass = nullptr;
 
+	class MarkerCount : public RHI::CommandAudit {
+	public:
+		u32 markers = 0;
+
+		MarkerCount() { RHI::SetCommandAudit(this); }
+		~MarkerCount() override { RHI::SetCommandAudit(nullptr); }
+
+		MarkerCount(const MarkerCount&) = delete;
+		MarkerCount& operator=(const MarkerCount&) = delete;
+
+		void Breadcrumb(const char*) override { ++markers; }
+		void BeginRenderPass(const RHI::RenderPassDesc&) override {}
+		void Resolve(RHI::TextureHandle, RHI::TextureHandle) override {}
+	};
+
 	class ResolveCount : public RHI::CommandAudit {
 	public:
 		u32 resolves = 0;
@@ -892,10 +973,14 @@ TEST(RenderGraphBufferDeviceTest, SharedBufferWritesOrdered) {
 	ASSERT_TRUE(pipeline.IsValid());
 
 	constexpr u32 COUNT = 1u << 16;
+	constexpr u32 BUFFERS = 3;
 	RHI::BufferDesc bufferDesc;
 	bufferDesc.size = COUNT * 4;
 	bufferDesc.usage = RHI::BufferUsage::Storage | RHI::BufferUsage::TransferSrc;
-	RHI::BufferHandle values = device->CreateBufferResource(bufferDesc);
+	RHI::BufferHandle values[BUFFERS];
+	for (RHI::BufferHandle& buffer : values) {
+		buffer = device->CreateBufferResource(bufferDesc);
+	}
 	BufferPassContext context;
 	context.pipeline = pipeline;
 	context.size = bufferDesc.size;
@@ -904,39 +989,145 @@ TEST(RenderGraphBufferDeviceTest, SharedBufferWritesOrdered) {
 	_bufferPass = &context;
 
 	RenderGraph graph;
+	for (const bool overlaps : {false, true}) {
+		SCOPED_TRACE(overlaps);
+		RHI::CommandList* cmd = device->BeginFrame();
+		graph.Begin(device);
+		for (const char* name : {"Spin", "Double"}) {
+			PassWork work;
+			work.index = name == str("Spin") ? 0u : 1u;
+			for (const RHI::BufferHandle buffer : values) {
+				graph.AddPass(name, 0, &RecordKernelPass, work);
+				if (overlaps) {
+					graph.AllowOverlap();
+				}
+				graph.Write(graph.ImportBuffer(buffer, true), RHI::ResourceState::UnorderedAccess);
+			}
+		}
+		graph.Compile();
+		GraphExecution exec;
+		exec.cmd = cmd;
+		exec.device = device;
+		{
+			MarkerCount count;
+			graph.Execute(exec);
+			EXPECT_EQ(count.markers, overlaps ? 2u : 2 * BUFFERS);
+		}
+		device->EndFrame();
+		device->WaitIdle();
+
+		for (const RHI::BufferHandle buffer : values) {
+			Vector<u32> out{GetMemoryResource(MemTag::Graphics)};
+			out.assign(COUNT, 0);
+			device->ReadbackBuffer(buffer, {reinterpret_cast<u8*>(out.data()), out.size() * 4});
+			u32 wrong = 0;
+			for (u32 i = 0; i < COUNT; ++i) {
+				wrong += out[i] == 2 * (1 + i) ? 0u : 1u;
+			}
+			EXPECT_EQ(wrong, 0u) << "of " << COUNT << ' ' << out[0];
+		}
+		EXPECT_EQ(graph.GetExecutedPassCount(), 2 * BUFFERS);
+	}
+	_bufferPass = nullptr;
+
+	graph.DestroyPool();
+	device->DestroyResource(pipeline);
+	for (const RHI::BufferHandle buffer : values) {
+		device->DestroyResource(buffer);
+	}
+	for (int i = 0; i < 2; ++i) {
+		device->BeginFrame();
+		device->EndFrame();
+	}
+	device->WaitIdle();
+	RHI::Device::Destroy(device);
+}
+
+TEST(RenderGraphTextureDeviceTest, TransientImagesDontJoin) {
+	RHI::DeviceDesc deviceDesc;
+	deviceDesc.headless = true;
+	RHI::Device* device = RHI::Device::Create(deviceDesc);
+	if (!device) {
+		GTEST_SKIP() << "no Vulkan ICD available";
+	}
+	RHI::TextureDesc desc;
+	desc.size = {16, 16};
+	desc.format = RHI::Format::RGBA8Unorm;
+	desc.usage = RHI::TextureUsage::RenderTarget;
+	RenderGraph graph;
+	graph.Begin(device);
+	constexpr const char* STEP = "Step";
+	for (u32 i = 0; i < 2; ++i) {
+		graph.AddPass(STEP, 0, &RecordNothing, PassWork{});
+		graph.AllowOverlap();
+		graph.Write(graph.CreateTransient(desc), RHI::ResourceState::RenderTarget);
+		graph.Write(graph.CreateVirtual(true), RHI::ResourceState::Undefined);
+	}
+	graph.Compile();
+	EXPECT_EQ(graph.GetPass(0).textures[0], graph.GetPass(1).textures[0]);
+	EXPECT_FALSE(graph.IsPassJoined(1));
+	graph.DestroyPool();
+	device->WaitIdle();
+	RHI::Device::Destroy(device);
+}
+
+TEST(RenderGraphTextureDeviceTest, JoinedStepsFindImagesReady) {
+	RHI::DeviceDesc deviceDesc;
+	deviceDesc.headless = true;
+	RHI::Device* device = RHI::Device::Create(deviceDesc);
+	if (!device) {
+		GTEST_SKIP() << "no Vulkan ICD available";
+	}
+	RHI::TextureDesc desc;
+	desc.size = {16, 16};
+	desc.format = RHI::Format::RGBA8Unorm;
+	desc.usage = RHI::TextureUsage::RenderTarget | RHI::TextureUsage::Sampled;
+	constexpr u32 STEPS = 3;
+	StatePeek peeks[STEPS];
+	for (StatePeek& peek : peeks) {
+		peek.device = device;
+		peek.texture = device->CreateTextureResource(desc);
+		ASSERT_TRUE(peek.texture.IsValid());
+	}
+	_statePeek = peeks;
+
+	RenderGraph graph;
 	RHI::CommandList* cmd = device->BeginFrame();
 	graph.Begin(device);
-	GraphResourceId resource = graph.ImportBuffer(values, true);
-	PassWork spin;
-	spin.index = 0;
-	graph.AddPass("Spin", 0, &RecordKernelPass, spin);
-	graph.Write(resource, RHI::ResourceState::UnorderedAccess);
-	PassWork doubled;
-	doubled.index = 1;
-	graph.AddPass("Double", 0, &RecordKernelPass, doubled);
-	graph.Write(resource, RHI::ResourceState::UnorderedAccess);
+	graph.AddPass("Draw", 0, &RecordNothing, PassWork{});
+	for (const StatePeek& peek : peeks) {
+		graph.Write(graph.Import(peek.texture, true, RHI::ResourceState::Undefined), RHI::ResourceState::RenderTarget);
+	}
+	constexpr const char* STEP = "Step";
+	for (u32 i = 0; i < STEPS; ++i) {
+		PassWork work;
+		work.index = i;
+		graph.AddPass(STEP, 0, &RecordStatePeek, work);
+		graph.AllowOverlap();
+		graph.Read(graph.Import(peeks[i].texture, true, RHI::ResourceState::Undefined), RHI::ResourceState::ShaderResource);
+		graph.Write(graph.CreateVirtual(true), RHI::ResourceState::Undefined);
+		graph.AddPass(STEP, 0, &RecordNothing, PassWork{});
+		graph.AllowOverlap();
+		graph.Write(graph.CreateVirtual(false), RHI::ResourceState::Undefined);
+	}
 	graph.Compile();
 	GraphExecution exec;
 	exec.cmd = cmd;
 	exec.device = device;
 	graph.Execute(exec);
+	_statePeek = nullptr;
 	device->EndFrame();
 	device->WaitIdle();
-	_bufferPass = nullptr;
-
-	Vector<u32> out{GetMemoryResource(MemTag::Graphics)};
-	out.assign(COUNT, 0);
-	device->ReadbackBuffer(values, {reinterpret_cast<u8*>(out.data()), out.size() * 4});
-	u32 wrong = 0;
-	for (u32 i = 0; i < COUNT; ++i) {
-		wrong += out[i] == 2 * (1 + i) ? 0u : 1u;
+	EXPECT_EQ(graph.GetExecutedPassCount(), 1 + STEPS);
+	for (u32 i = 0; i < STEPS; ++i) {
+		EXPECT_EQ(graph.IsPassJoined(1 + i * 2), i > 0) << i;
+		EXPECT_EQ(peeks[i].seen, RHI::ResourceState::ShaderResource) << i;
 	}
-	EXPECT_EQ(wrong, 0u) << "of " << COUNT << ' ' << out[0];
-	EXPECT_EQ(graph.GetExecutedPassCount(), 2u);
 
 	graph.DestroyPool();
-	device->DestroyResource(pipeline);
-	device->DestroyResource(values);
+	for (const StatePeek& peek : peeks) {
+		device->DestroyResource(peek.texture);
+	}
 	for (int i = 0; i < 2; ++i) {
 		device->BeginFrame();
 		device->EndFrame();

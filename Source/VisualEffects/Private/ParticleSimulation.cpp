@@ -662,6 +662,17 @@ namespace Shalltear::VisualEffectsImpl {
 			   IsUsableKernel(_desc.outputs[output].sortKernel) && GetSimulation().AcquireSortKernels();
 	}
 
+	bool ParticleSystem::FrameSortAt(u32 turn, ParticleSortStep& out) const {
+		u32 before = turn / SortSteps();
+		for (u32 o = 0; _sortCount > 0 && o < _desc.outputs.size(); ++o) {
+			if (Sorts(o, ParticleSort::Frame) && before-- == 0) {
+				out = {o, turn % SortSteps()};
+				return true;
+			}
+		}
+		return false;
+	}
+
 	u32 ParticleSystem::SortSteps() const {
 		u32 steps = 2;
 		for (u32 run = SORT_LOCAL; run < _sortCount; run <<= 1) {
@@ -772,6 +783,7 @@ namespace Shalltear::VisualEffectsImpl {
 				return false;
 			}
 			batch->key = shares ? desc.batch : ParticleBatchKey{};
+			batch->depth = desc.parent ? desc.parent->_batch->depth + 1 : 0;
 			_batches.push_back(batch);
 		}
 		u32 slot = 0;
@@ -969,15 +981,10 @@ namespace Shalltear::VisualEffectsImpl {
 			for (ParticleBatch* batch : _batches) {
 				DeclareReset(plan, *batch);
 			}
-			for (u32 round = 0; round < std::max(rounds, 1u); ++round) {
-				for (ParticleBatch* batch : _batches) {
-					if (!batch->desc.cpu) {
-						DeclareRound(plan, *batch, round);
-					} else if (round == 0) {
-						DeclareFed(plan, *batch);
-					}
-				}
+			for (u32 round = 0; round < rounds; ++round) {
+				DeclareRound(plan, round);
 			}
+			DeclareFrameSorts(plan);
 		}
 		for (ParticleSystem* system : _systems) {
 			if (!simulate) {
@@ -1104,21 +1111,18 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 	}
 
-	FrameImage ParticleSimulation::ReadDepth(FramePassPlan& plan, ParticleBatch& batch, u32 round, u32 binding, bool& recorded) {
+	FrameImage ParticleSimulation::ReadDepth(FramePassPlan& plan, ParticleBatch& batch, u32 round, u32 binding) {
 		if (binding == ParticleSystemDesc::NO_DEPTH) {
 			return {};
 		}
 		const CameraDepth depth = plan.ReadCameraDepth(_mainCamera);
-		if (!recorded) {
-			for (ParticleSystem* member : batch.members) {
-				if (!member || round >= member->_rounds) {
-					continue;
-				}
-				const ParticleSystem::Update& held = member->_declared[round];
-				const std::span<u8> block{member->_declaredBlocks.data() + held.block, held.size};
-				WriteCameraRecord(block, batch.desc.cameraOffset, batch.desc.world, depth);
+		for (ParticleSystem* member : batch.members) {
+			if (!member || round >= member->_rounds) {
+				continue;
 			}
-			recorded = true;
+			const ParticleSystem::Update& held = member->_declared[round];
+			const std::span<u8> block{member->_declaredBlocks.data() + held.block, held.size};
+			WriteCameraRecord(block, batch.desc.cameraOffset, batch.desc.world, depth);
 		}
 		return depth.image;
 	}
@@ -1153,114 +1157,117 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 	}
 
-	void ParticleSimulation::DeclareRound(FramePassPlan& plan, ParticleBatch& batch, u32 round) {
-		bool any = false;
-		bool spawns = false;
-		for (const ParticleSystem* member : batch.members) {
-			if (member && round < member->_rounds) {
-				any = true;
-				spawns = spawns || member->_declared[round].spawnCount > 0;
+	void ParticleSimulation::DeclareRound(FramePassPlan& plan, u32 round) {
+		u32 deepest = 0;
+		for (ParticleBatch* batch : _batches) {
+			batch->runs = false;
+			batch->spawns = false;
+			for (const ParticleSystem* member : batch->members) {
+				if (member && round < member->_rounds) {
+					batch->runs = true;
+					batch->spawns = batch->spawns || (!batch->desc.cpu && member->_declared[round].spawnCount > 0);
+				}
+			}
+			deepest = std::max(deepest, batch->depth);
+		}
+		// by step, not by batch (only independent neighbors can overlap)
+		for (u32 depth = 0; depth <= deepest; ++depth) {
+			for (const StepKind kind : {StepKind::Upload, StepKind::Initialize, StepKind::Update, StepKind::Strips, StepKind::Arguments}) {
+				for (ParticleBatch* batch : _batches) {
+					if (batch->runs && batch->depth == depth) {
+						DeclareStep(plan, *batch, round, kind);
+					}
+				}
 			}
 		}
-		if (!any) {
-			return;
-		}
+	}
+
+	void ParticleSimulation::DeclareStep(FramePassPlan& plan, ParticleBatch& batch, u32 round, StepKind kind) {
 		constexpr RHI::ResourceState STORAGE = RHI::ResourceState::UnorderedAccess;
 		const ParticleSystemDesc& desc = batch.desc;
-		const auto add = [&](StepKind kind, FrameImage depth) {
-			Step step{&batch, nullptr, kind};
-			step.update = round;
-			step.depth = depth;
-			_steps.push_back(step);
-		};
-		bool recorded = false;
-		const ParticleSystem* parent = desc.parent;
-		const bool fed = parent && parent->IsCreated();
-		if (spawns || fed) {
+		const ParticleSystem* parent = desc.parent && desc.parent->IsCreated() ? desc.parent : nullptr;
+		Step step{&batch, nullptr, kind};
+		step.update = round;
+		switch (kind) {
+		case StepKind::Upload:
+			for (ParticleSystem* member : batch.members) {
+				if (!desc.cpu || !member || member->_rounds == 0) {
+					continue;
+				}
+				step.system = member;
+				_steps.push_back(step);
+				plan.AddStep();
+				plan.Read(member->_feed, RHI::ResourceState::TransferSrc);
+				plan.Write(batch.lists, RHI::ResourceState::TransferDst);
+				plan.Write(batch.attributes, RHI::ResourceState::TransferDst);
+			}
+			break;
+		case StepKind::Initialize:
+			if (!batch.spawns && !parent) {
+				break;
+			}
 			plan.AddStep();
-			add(StepKind::Initialize, ReadDepth(plan, batch, round, desc.initializeDepth, recorded));
+			step.depth = ReadDepth(plan, batch, round, desc.initializeDepth);
+			_steps.push_back(step);
 			plan.Write(batch.lists, STORAGE);
 			plan.Write(batch.attributes, STORAGE);
-			if (fed) {
+			if (parent) {
 				plan.Read(parent->_batch->attributes, STORAGE);
 				plan.Read(batch.arguments, RHI::ResourceState::IndirectArgument);
 			}
 			DeclareEvents(plan, desc.initializeEvents);
-		}
-		plan.AddStep();
-		add(StepKind::Update,
-			ReadDepth(plan, batch, round, desc.updateDepth != ParticleSystemDesc::NO_DEPTH ? desc.updateDepth : desc.initializeDepth, recorded));
-		plan.Read(batch.arguments, RHI::ResourceState::IndirectArgument);
-		plan.Write(batch.lists, STORAGE);
-		plan.Write(batch.attributes, STORAGE);
-		DeclareEvents(plan, desc.updateEvents);
-
-		if (desc.strips > 0 && AcquireStripKernel()) {
-			add(StepKind::Strips, {});
+			break;
+		case StepKind::Update:
+			if (desc.cpu) {
+				break;
+			}
+			plan.AddStep();
+			step.depth = ReadDepth(plan, batch, round, desc.updateDepth != ParticleSystemDesc::NO_DEPTH ? desc.updateDepth : desc.initializeDepth);
+			_steps.push_back(step);
+			plan.Read(batch.arguments, RHI::ResourceState::IndirectArgument);
+			plan.Write(batch.lists, STORAGE);
+			plan.Write(batch.attributes, STORAGE);
+			DeclareEvents(plan, desc.updateEvents);
+			break;
+		case StepKind::Strips:
+			if (desc.strips == 0 || !AcquireStripKernel()) {
+				break;
+			}
+			_steps.push_back(step);
 			plan.AddStep();
 			plan.Write(batch.lists, STORAGE);
 			plan.Read(batch.attributes, STORAGE);
-			if (fed) {
+			if (parent) {
 				plan.Write(parent->_batch->lists, STORAGE);
 			}
-		}
-
-		add(StepKind::Arguments, {});
-		plan.AddStep();
-		plan.Write(batch.lists, STORAGE);
-		plan.Read(batch.attributes, STORAGE);
-		plan.Write(batch.arguments, STORAGE);
-		for (ParticleSystem* member : batch.members) {
-			if (member && round + 1 == member->_rounds) {
-				DeclareFrameSorts(plan, *member);
-			}
-		}
-	}
-
-	void ParticleSimulation::DeclareFed(FramePassPlan& plan, ParticleBatch& batch) {
-		constexpr RHI::ResourceState STORAGE = RHI::ResourceState::UnorderedAccess;
-		bool any = false;
-		for (ParticleSystem* member : batch.members) {
-			if (!member || member->_rounds == 0) {
-				continue;
-			}
-			any = true;
-			_steps.push_back({&batch, member, StepKind::Upload});
+			break;
+		case StepKind::Arguments:
+			_steps.push_back(step);
 			plan.AddStep();
-			plan.Read(member->_feed, RHI::ResourceState::TransferSrc);
-			plan.Write(batch.lists, RHI::ResourceState::TransferDst);
-			plan.Write(batch.attributes, RHI::ResourceState::TransferDst);
-		}
-		if (!any) {
-			return;
-		}
-		Step arguments{&batch, nullptr, StepKind::Arguments};
-		arguments.update = 0;
-		_steps.push_back(arguments);
-		plan.AddStep();
-		plan.Write(batch.lists, STORAGE);
-		plan.Read(batch.attributes, STORAGE);
-		plan.Write(batch.arguments, STORAGE);
-		for (ParticleSystem* member : batch.members) {
-			if (member && member->_rounds > 0) {
-				DeclareFrameSorts(plan, *member);
-			}
+			plan.Write(batch.lists, STORAGE);
+			plan.Read(batch.attributes, STORAGE);
+			plan.Write(batch.arguments, STORAGE);
+			break;
+		default:
+			break;
 		}
 	}
 
-	void ParticleSimulation::DeclareFrameSorts(FramePassPlan& plan, ParticleSystem& system) {
-		for (u32 o = 0; o < system._desc.outputs.size(); ++o) {
-			if (!system.Sorts(o, ParticleSort::Frame)) {
-				continue;
-			}
-			for (u32 step = 0; step < system.SortSteps(); ++step) {
-				Step sort{nullptr, &system, StepKind::Sort};
-				sort.sort = {o, step};
+	void ParticleSimulation::DeclareFrameSorts(FramePassPlan& plan) {
+		bool more = true;
+		for (u32 turn = 0; more; ++turn) {
+			more = false;
+			for (ParticleSystem* system : _systems) {
+				Step sort{nullptr, system, StepKind::Sort};
+				if (system->_rounds == 0 || !system->FrameSortAt(turn, sort.sort)) {
+					continue;
+				}
 				_steps.push_back(sort);
 				plan.AddStep();
-				system.DeclareSortStep(plan, step);
+				system->DeclareSortStep(plan, sort.sort.step);
+				system->_ordered[sort.sort.output] = 1;
+				more = true;
 			}
-			system._ordered[o] = 1;
 		}
 	}
 

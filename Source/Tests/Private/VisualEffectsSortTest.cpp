@@ -4,6 +4,8 @@
 
 #include "EffectKernelHarness.h"
 
+#include "Graphics/RenderGraph.h"
+
 #include "Shalltear/Core/Graphics/MaterialAsset.h"
 #include "Shalltear/Core/Graphics/ProceduralRenderer.h"
 #include "Shalltear/Core/Graphics/ShaderAsset.h"
@@ -283,6 +285,68 @@ TEST_F(ParticleSortFixture, CameraKeySortedPerView) {
 		RenderSystem::DestroyViewTarget(front);
 		RenderSystem::DestroyViewTarget(back);
 		renderer->system = nullptr;
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+	}
+}
+
+TEST_F(ParticleSortFixture, SystemsSortSideBySide) {
+	constexpr u32 SYSTEMS = 3;
+	const u32 capacities[SYSTEMS] = {50, 1024, 3000};
+	const auto joined = [](std::string_view name) {
+		const GraphicsInternal::RenderGraph& graph = *GraphicsInternal::GetFrameGraph();
+		u32 count = 0;
+		for (u32 i = 0; i < graph.GetPassCount(); ++i) {
+			count += graph.IsPassJoined(i) && name == graph.GetPass(i).name ? 1u : 0u;
+		}
+		return count;
+	};
+	for (const bool perView : {false, true}) {
+		SCOPED_TRACE(perView);
+		SortRun runs[SYSTEMS];
+		Handle<Scene> scene = SceneSystem::CreateScene("Sort");
+		Handle<SortProbeRenderer> renderers[SYSTEMS];
+		for (u32 i = 0; i < SYSTEMS; ++i) {
+			const str text = perView ? SortedEffect(capacities[i], RandomPosition, R"({"Sort Mode":"DistanceToCamera"})")
+									 : SortedEffect(capacities[i], RandomSize, R"({"Sort Mode":"Custom"})", SizeKey, SizeNode);
+			if (!BeginSorted(runs[i], text, std::format("Side{}{}", perView, i))) {
+				GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+			}
+			renderers[i] = SceneSystem::CreateObject("Effect", scene)->AddComponent<SortProbeRenderer>();
+			renderers[i]->system = perView ? &runs[i].system : nullptr;
+			const Vector<u8> block = Frame(runs[i].effect, 0.0f, DELTA, capacities[i], 7 + i);
+			runs[i].system.SetFrameData(block);
+			runs[i].system.Advance(DELTA, capacities[i]);
+		}
+		SceneSystem::EndFrame();
+		const ViewTargetId target = RenderSystem::CreateViewTarget({64, 64});
+		const ViewDesc view = ViewFrom(6.0f);
+		RenderSystem::SubmitView(target, view);
+		RenderSystem::RenderAll();
+		EXPECT_EQ(joined("Render.BeforeFrame"), perView ? 8u : 12u);
+		EXPECT_EQ(joined("Render.View.Procedural"), perView ? 4u : 0u);
+		for (u32 i = 0; i < SYSTEMS; ++i) {
+			Vector<u32> alive{GetMemoryResource(MemTag::Graphics)};
+			const Vector<u32> order = Order(runs[i], alive);
+			ASSERT_EQ(alive.size(), capacities[i]);
+			if (!perView) {
+				const Vector<f32> size = Stored(runs[i], "size", 0);
+				EXPECT_EQ(order, Expected(alive, [&](u32 index) { return -size[index]; })) << i;
+				continue;
+			}
+			const Vector<f32> x = Stored(runs[i], "position", 0);
+			const Vector<f32> y = Stored(runs[i], "position", 1);
+			const Vector<f32> z = Stored(runs[i], "position", 2);
+			const auto distance = [&](u32 index) {
+				const Vec3 to = Vec3(x[index], y[index], z[index]) - view.cameraPosition;
+				return Vec3::Dot(to, to);
+			};
+			EXPECT_TRUE(Descending(order, alive, distance, 1.0e-4f)) << i;
+		}
+		RenderSystem::DestroyViewTarget(target);
+		for (Handle<SortProbeRenderer>& renderer : renderers) {
+			renderer->system = nullptr;
+		}
 		SceneSystem::UnloadScene(scene);
 		SceneSystem::EndFrame();
 	}

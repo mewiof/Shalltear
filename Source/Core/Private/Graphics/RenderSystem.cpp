@@ -167,12 +167,14 @@ namespace Shalltear {
 				u32 firstAccess = 0;
 				u32 accessCount = 0;
 				u32 index = 0;
+				u32 renderer = 0;
 				bool writes = false;
 			};
 			struct StepAccess {
 				RHI::BufferHandle buffer;
 				RHI::ResourceState state = RHI::ResourceState::UnorderedAccess;
 				bool write = false;
+				GraphicsInternal::GraphResourceId resource = GraphicsInternal::INVALID_GRAPH_RESOURCE;
 			};
 			Vector<Renderer> renderers{GetMemoryResource(MemTag::Graphics)};
 			Vector<Item> items{GetMemoryResource(MemTag::Graphics)};
@@ -662,6 +664,10 @@ namespace Shalltear {
 				ProceduralView view;
 			};
 			Vector<ProceduralViewStep> proceduralViewSteps{GetMemoryResource(MemTag::Graphics)};
+			// turn << 32 | step
+			Vector<u64> proceduralStepTurns{GetMemoryResource(MemTag::Graphics)};
+			// last use of each graph resource, then last write of each
+			Vector<u32> proceduralBufferTurns{GetMemoryResource(MemTag::Graphics)};
 
 			struct ViewTarget {
 				RHI::TextureHandle color;
@@ -8920,6 +8926,49 @@ namespace Shalltear {
 			renderer->RecordView(context, entry.view);
 		}
 
+		// by turn, not by renderer (only independent neighbors can overlap)
+		u32 OrderProceduralViewSteps(RenderState& state, GraphicsInternal::RenderGraph& graph, const ProceduralSlice& slice) {
+			GraphicsInternal::ProceduralFrame& frame = state.procedural;
+			for (u32 visible = slice.first; visible < slice.first + slice.count; ++visible) {
+				const GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[state.proceduralVisible[visible]];
+				for (u32 step = renderer.firstStep; step < renderer.firstStep + renderer.stepCount; ++step) {
+					const GraphicsInternal::ProceduralFrame::Step& declared = frame.steps[step];
+					for (u32 access = declared.firstAccess; access < declared.firstAccess + declared.accessCount; ++access) {
+						frame.stepAccesses[access].resource = graph.ImportBuffer(frame.stepAccesses[access].buffer);
+					}
+				}
+			}
+			const u32 resources = graph.GetResourceCount();
+			state.proceduralBufferTurns.assign(resources * 2, 0);
+			const std::span<u32> used{state.proceduralBufferTurns.data(), resources};
+			const std::span<u32> written{state.proceduralBufferTurns.data() + resources, resources};
+			state.proceduralStepTurns.assign(frame.steps.size(), 0);
+			u32 count = 0;
+			for (u32 visible = slice.first; visible < slice.first + slice.count; ++visible) {
+				const GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[state.proceduralVisible[visible]];
+				u32 turn = 0;
+				for (u32 step = renderer.firstStep; step < renderer.firstStep + renderer.stepCount; ++step) {
+					const GraphicsInternal::ProceduralFrame::Step& declared = frame.steps[step];
+					if (!declared.writes) {
+						continue;
+					}
+					const std::span<const GraphicsInternal::ProceduralFrame::StepAccess> accesses{
+						frame.stepAccesses.data() + declared.firstAccess, declared.accessCount};
+					// keep order of renderers sharing a written buffer
+					for (const GraphicsInternal::ProceduralFrame::StepAccess& access : accesses) {
+						turn = Math::Max(turn, (access.write ? used : written)[access.resource] + 1);
+					}
+					for (const GraphicsInternal::ProceduralFrame::StepAccess& access : accesses) {
+						used[access.resource] = Math::Max(used[access.resource], turn);
+						written[access.resource] = access.write ? turn : written[access.resource];
+					}
+					state.proceduralStepTurns[count++] = static_cast<u64>(turn) << 32 | step;
+				}
+			}
+			std::sort(state.proceduralStepTurns.begin(), state.proceduralStepTurns.begin() + count);
+			return count;
+		}
+
 		void DeclareProceduralViewSteps(RenderState& state, GraphicsInternal::RenderGraph& graph, const ProceduralSlice& slice,
 										const ProceduralView& view) {
 			const GraphicsInternal::ProceduralFrame& frame = state.procedural;
@@ -8927,26 +8976,21 @@ namespace Shalltear {
 				return;
 			}
 			SLT_GRAPH_SITE(proceduralStepSite, "Render.View.Procedural");
-			for (u32 visible = slice.first; visible < slice.first + slice.count; ++visible) {
-				const u32 index = state.proceduralVisible[visible];
-				const GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[index];
-				for (u32 step = renderer.firstStep; step < renderer.firstStep + renderer.stepCount; ++step) {
-					const GraphicsInternal::ProceduralFrame::Step& declared = frame.steps[step];
-					if (!declared.writes) {
-						continue;
-					}
-					PassWork work;
-					work.index = static_cast<u32>(state.proceduralViewSteps.size());
-					state.proceduralViewSteps.push_back({index, step, view});
-					graph.AddPass("Render.View.Procedural", proceduralStepSite, &PassRecordProceduralViewStep, work);
-					for (u32 access = declared.firstAccess; access < declared.firstAccess + declared.accessCount; ++access) {
-						const GraphicsInternal::ProceduralFrame::StepAccess& named = frame.stepAccesses[access];
-						const GraphResourceId resource = graph.ImportBuffer(named.buffer);
-						if (named.write) {
-							graph.Write(resource, named.state);
-						} else {
-							graph.Read(resource, named.state);
-						}
+			const u32 count = OrderProceduralViewSteps(state, graph, slice);
+			for (u32 i = 0; i < count; ++i) {
+				const u32 step = static_cast<u32>(state.proceduralStepTurns[i]);
+				const GraphicsInternal::ProceduralFrame::Step& declared = frame.steps[step];
+				PassWork work;
+				work.index = static_cast<u32>(state.proceduralViewSteps.size());
+				state.proceduralViewSteps.push_back({declared.renderer, step, view});
+				graph.AddPass("Render.View.Procedural", proceduralStepSite, &PassRecordProceduralViewStep, work);
+				graph.AllowOverlap();
+				for (u32 access = declared.firstAccess; access < declared.firstAccess + declared.accessCount; ++access) {
+					const GraphicsInternal::ProceduralFrame::StepAccess& named = frame.stepAccesses[access];
+					if (named.write) {
+						graph.Write(named.resource, named.state);
+					} else {
+						graph.Read(named.resource, named.state);
 					}
 				}
 			}
@@ -11291,6 +11335,7 @@ namespace Shalltear {
 		GraphicsInternal::ProceduralFrame::Step& step = frame.steps.emplace_back();
 		step.firstAccess = static_cast<u32>(frame.stepAccesses.size());
 		step.index = renderer.stepCount;
+		step.renderer = _renderer;
 		_inStep = true;
 		return renderer.stepCount++;
 	}
@@ -13048,6 +13093,7 @@ namespace Shalltear {
 		work.index = _passIndex;
 		work.subIndex = _stepCount;
 		_graph->AddPass("Render.BeforeFrame", _zoneSite, &PassRecordFramePass, work);
+		_graph->AllowOverlap();
 		return _stepCount++;
 	}
 

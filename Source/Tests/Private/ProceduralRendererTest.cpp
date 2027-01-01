@@ -3,6 +3,8 @@
 #include "EngineShaders.h"
 #include "ShadingHarness.h"
 
+#include "Graphics/RenderGraph.h"
+
 #include "Shalltear/Core/Graphics/Camera.h"
 #include "Shalltear/Core/Graphics/Environment.h"
 #include "Shalltear/Core/Graphics/FramePass.h"
@@ -246,6 +248,10 @@ namespace {
 		f32 nearEye = 0.0f;
 		RHI::BufferHandle viewStray;
 		bool writeless = false;
+		u32 viewSteps = 1;
+		RHI::BufferHandle viewRead;
+		u32 readsFrom = 0;
+		Vector<const TestSprite*>* turns = nullptr;
 		u32 viewRecorded = 0;
 		bool viewDispatched = false;
 		bool castShadows = false;
@@ -270,10 +276,13 @@ namespace {
 			if (bounded) {
 				plan.SetBounds(AABB::FromCenterExtents(Center(), Vec3(halfSize, halfSize, halfSize)));
 			}
-			if (viewKernel.IsValid()) {
+			for (u32 step = 0; viewKernel.IsValid() && step < viewSteps; ++step) {
 				plan.AddViewStep();
 				if (!writeless) {
 					plan.Write(arguments, RHI::ResourceState::UnorderedAccess);
+				}
+				if (viewRead.IsValid() && step >= readsFrom) {
+					plan.Read(viewRead, RHI::ResourceState::ShaderResource);
 				}
 			}
 			plan.AddItem(material, Center(), castShadows ? ShadowCasting::On : ShadowCasting::Off);
@@ -287,9 +296,12 @@ namespace {
 
 		void RecordView(ComputeContext& context, const ProceduralView& view) override {
 			++viewRecorded;
+			if (turns) {
+				turns->push_back(this);
+			}
 			KernelPush push;
 			push.mode = 3;
-			push.count = view.cameraPosition.z > nearEye ? 6u : 0u;
+			push.count = view.cameraPosition.z > nearEye && context.GetStep() + 1 == viewSteps ? 6u : 0u;
 			const ComputeBinding binding{0, viewStray.IsValid() ? viewStray : arguments};
 			viewDispatched = context.Dispatch(viewKernel, {&binding, 1}, {}, {reinterpret_cast<const u8*>(&push), sizeof(push)}, 1);
 		}
@@ -1202,6 +1214,87 @@ TEST_F(ProceduralRendererFixture, ViewStepsShareBuffer) {
 	RenderSystem::DestroyViewTarget(nearTarget);
 	TearDownStage(stage);
 	device.DestroyResource(arguments);
+}
+
+TEST_F(ProceduralRendererFixture, ViewStepsTakeTurns) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no Vulkan device or no shader compiler";
+	}
+	ShaderAsset* kernel = LoadComputeFixture();
+	ASSERT_NE(kernel, nullptr);
+	MaterialAsset* hidden = LoadUnlit("Hidden.mat", Color(0.0f, 0.0f, 0.0f, 1.0f), false);
+	MaterialAsset* item = LoadShaderMaterial("Sprite.mat", "Sprite.hlsl", SPRITE_SHADER, "");
+	ASSERT_NE(hidden, nullptr);
+	ASSERT_NE(item, nullptr);
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(hidden, stage));
+	stage.quad->SetActive(false);
+
+	RHI::Device& device = *RenderSystem::GetDevice();
+	const RHI::BufferHandle buffers[] = {CreateArguments(device), CreateArguments(device), CreateArguments(device), CreateArguments(device)};
+	Vector<const TestSprite*> turns{GetMemoryResource(MemTag::Graphics)};
+	Handle<TestSprite> sprites[3];
+	for (u32 i = 0; i < 3; ++i) {
+		sprites[i] = AddSprite(stage.scene, item, Vec3(static_cast<f32>(i) * 0.7f - 0.7f, 0.0f, 0.5f), Color::Green());
+		sprites[i]->halfSize = 0.2f;
+		sprites[i]->viewKernel = Handle<ShaderAsset>(kernel);
+		sprites[i]->turns = &turns;
+	}
+	constexpr u32 NONE = 4;
+	struct Case {
+		std::string_view name;
+		u32 steps[3];
+		u32 writes[3];
+		u32 reads[3];
+		std::initializer_list<u32> order;
+		u32 joined;
+		u32 readsFrom = 0;
+	};
+	const Case cases[] = {
+		{"nothing shared", {2, 2, 3}, {0, 1, 2}, {NONE, NONE, NONE}, {0, 1, 2, 0, 1, 2, 2}, 4},
+		{"all read 1 buffer", {2, 2, 3}, {0, 1, 2}, {3, 3, 3}, {0, 1, 2, 0, 1, 2, 2}, 4},
+		{"2 write 1 buffer", {2, 2, 3}, {0, 0, 2}, {NONE, NONE, NONE}, {0, 2, 0, 2, 1, 2, 1}, 3},
+		{"2nd reads what 1st writes", {2, 2, 3}, {0, 1, 2}, {NONE, 0, NONE}, {0, 2, 0, 2, 1, 2, 1}, 3},
+		{"2nd reads it in its last step", {2, 2, 3}, {0, 1, 2}, {NONE, 0, NONE}, {0, 1, 2, 0, 2, 1, 2}, 4, 1},
+		{"1st reads what 2nd writes", {2, 2, 3}, {0, 1, 2}, {1, NONE, NONE}, {0, 2, 0, 2, 1, 2, 1}, 3},
+		{"3rd writes what both read", {3, 1, 1}, {0, 1, 2}, {2, 2, NONE}, {0, 1, 0, 0, 2}, 1},
+	};
+	for (const Case& entry : cases) {
+		SCOPED_TRACE(entry.name);
+		for (u32 i = 0; i < 3; ++i) {
+			sprites[i]->viewSteps = entry.steps[i];
+			sprites[i]->arguments = buffers[entry.writes[i]];
+			sprites[i]->viewRead = entry.reads[i] == NONE ? RHI::BufferHandle{} : buffers[entry.reads[i]];
+			sprites[i]->readsFrom = entry.readsFrom;
+		}
+		turns.clear();
+		Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		ASSERT_TRUE(RenderStage(stage, pixels, size));
+		Vector<u32> order{GetMemoryResource(MemTag::Graphics)};
+		for (const TestSprite* turn : turns) {
+			order.push_back(static_cast<u32>(std::find_if(sprites, sprites + 3, [&](const Handle<TestSprite>& sprite) { return sprite.Get() == turn; }) - sprites));
+		}
+		EXPECT_EQ(order, Vector<u32>(entry.order, GetMemoryResource(MemTag::Graphics)));
+		const GraphicsInternal::RenderGraph& graph = *GraphicsInternal::GetFrameGraph();
+		u32 joined = 0;
+		for (u32 i = 0; i < graph.GetPassCount(); ++i) {
+			joined += graph.IsPassJoined(i) ? 1u : 0u;
+		}
+		EXPECT_EQ(joined, entry.joined);
+		const ViewDesc view = QuadView();
+		for (const Handle<TestSprite>& sprite : sprites) {
+			const Vec3 center = sprite->Center();
+			const Vec4 clip = view.projection * (view.view * Vec4(center.x, center.y, center.z, 1.0f));
+			const i32 x = static_cast<i32>((clip.x / clip.w * 0.5f + 0.5f) * static_cast<f32>(size.x));
+			EXPECT_GT(pixels[(static_cast<size_t>(size.y / 2) * size.x + x) * 4 + 1], 150) << center.x;
+		}
+	}
+
+	TearDownStage(stage);
+	for (const RHI::BufferHandle buffer : buffers) {
+		device.DestroyResource(buffer);
+	}
 }
 
 TEST_F(ProceduralRendererFixture, ViewStepsRerunAfterNestedView) {

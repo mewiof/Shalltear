@@ -181,6 +181,11 @@ namespace Shalltear::GraphicsInternal {
 		_passes.back().resolveOnPass = true;
 	}
 
+	void RenderGraph::AllowOverlap() {
+		SLT_CORE_ASSERT_MSG(!_passes.empty(), "AllowOverlap before any AddPass");
+		_passes.back().overlaps = true;
+	}
+
 	void RenderGraph::Read(GraphResourceId resource, RHI::ResourceState state) {
 		SLT_CORE_ASSERT_MSG(!_passes.empty(), "Read before any AddPass");
 		SLT_CORE_ASSERT_MSG(resource < _resources.size(), "Read of a resource that was never declared");
@@ -310,6 +315,41 @@ namespace Shalltear::GraphicsInternal {
 					pass.writeMask = static_cast<u16>(pass.writeMask | (1u << i));
 					pass.storeMask = static_cast<u16>(pass.storeMask | (needed ? 1u << i : 0u));
 				}
+			}
+		}
+	}
+
+	void RenderGraph::DeriveBarriers() {
+		u32 group = 0;
+		const GraphPass* previous = nullptr;
+		for (GraphPass& pass : _passes) {
+			if (pass.liveOutputs == 0) {
+				continue;
+			}
+			pass.joined = previous && previous->overlaps && pass.overlaps && pass.name == previous->name;
+			for (u16 i = 0; pass.joined && i < pass.accessCount; ++i) {
+				const GraphAccess& access = _accesses[pass.firstAccess + i];
+				const GraphResource& resource = _resources[access.resource];
+				const bool apart = resource.group != group || (!access.write && !resource.groupWrites && access.state == resource.lastState);
+				// 2 transient images may share memory
+				pass.joined = apart && resource.kind != GraphResourceKind::Transient;
+			}
+			group += pass.joined ? 0u : 1u;
+			previous = &pass;
+			for (u16 i = 0; i < pass.accessCount; ++i) {
+				GraphAccess& access = _accesses[pass.firstAccess + i];
+				GraphResource& resource = _resources[access.resource];
+				access.unorderedBarrier = false;
+				if (resource.kind == GraphResourceKind::Buffer && access.state == RHI::ResourceState::UnorderedAccess) {
+					const bool afterUnordered = resource.lastState == RHI::ResourceState::UnorderedAccess &&
+												(resource.lastWrite || access.write);
+					access.unorderedBarrier = !resource.accessed || afterUnordered;
+				}
+				resource.accessed = true;
+				resource.lastState = access.state;
+				resource.lastWrite = access.write;
+				resource.groupWrites = access.write || (resource.group == group && resource.groupWrites);
+				resource.group = group;
 			}
 		}
 	}
@@ -446,28 +486,7 @@ namespace Shalltear::GraphicsInternal {
 		}
 
 		DeriveLoadsAndStores();
-
-		for (GraphPass& pass : _passes) {
-			if (pass.liveOutputs == 0) {
-				continue;
-			}
-			for (u16 i = 0; i < pass.accessCount; ++i) {
-				GraphAccess& access = _accesses[pass.firstAccess + i];
-				GraphResource& resource = _resources[access.resource];
-				access.unorderedBarrier = false;
-				if (resource.kind != GraphResourceKind::Buffer) {
-					continue;
-				}
-				if (access.state == RHI::ResourceState::UnorderedAccess) {
-					const bool afterUnordered = resource.lastState == RHI::ResourceState::UnorderedAccess &&
-												(resource.lastWrite || access.write);
-					access.unorderedBarrier = !resource.accessed || afterUnordered;
-				}
-				resource.accessed = true;
-				resource.lastState = access.state;
-				resource.lastWrite = access.write;
-			}
-		}
+		DeriveBarriers();
 
 		for (GraphPass& pass : _passes) {
 			if (pass.liveOutputs == 0) {
@@ -488,6 +507,24 @@ namespace Shalltear::GraphicsInternal {
 		}
 	}
 
+	void RenderGraph::RecordBarriers(RHI::CommandList& cmd, const GraphPass& pass) const {
+		for (u16 i = 0; i < pass.accessCount; ++i) {
+			const GraphAccess& access = _accesses[pass.firstAccess + i];
+			const GraphResource& resource = _resources[access.resource];
+			if (resource.kind == GraphResourceKind::Virtual) {
+				continue;
+			}
+			if (resource.kind == GraphResourceKind::Buffer) {
+				cmd.TransitionBuffer(resource.buffer, access.state);
+				if (access.unorderedBarrier) {
+					cmd.UnorderedAccessBarrier(resource.buffer);
+				}
+				continue;
+			}
+			cmd.TransitionTexture(pass.textures[i], access.state);
+		}
+	}
+
 	void RenderGraph::Execute(GraphExecution& exec) {
 		SLT_CORE_ASSERT(exec.cmd != nullptr);
 		RHI::CommandList& cmd = *exec.cmd;
@@ -501,21 +538,15 @@ namespace Shalltear::GraphicsInternal {
 				++_foldedPasses;
 			} else {
 				SLT_GRAPH_PASS_ZONE(pass.zoneSite);
-				cmd.Breadcrumb(pass.name);
-				for (u16 i = 0; i < pass.accessCount; ++i) {
-					const GraphAccess& access = _accesses[pass.firstAccess + i];
-					const GraphResource& resource = _resources[access.resource];
-					if (resource.kind == GraphResourceKind::Virtual) {
-						continue;
-					}
-					if (resource.kind == GraphResourceKind::Buffer) {
-						cmd.TransitionBuffer(resource.buffer, access.state);
-						if (access.unorderedBarrier) {
-							cmd.UnorderedAccessBarrier(resource.buffer);
+				if (!pass.joined) {
+					// damn NVIDIA waits for idle at each marker
+					cmd.Breadcrumb(pass.name);
+					RecordBarriers(cmd, pass);
+					for (u32 next = passIndex + 1; next < _passes.size() && (_passes[next].joined || _passes[next].liveOutputs == 0); ++next) {
+						if (_passes[next].joined) {
+							RecordBarriers(cmd, _passes[next]);
 						}
-						continue;
 					}
-					cmd.TransitionTexture(pass.textures[i], access.state);
 				}
 				if (pass.resolveTarget.IsValid()) {
 					cmd.TransitionTexture(pass.resolveTarget, RHI::ResourceState::RenderTarget);

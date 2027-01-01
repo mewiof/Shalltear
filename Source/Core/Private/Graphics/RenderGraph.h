@@ -81,7 +81,7 @@ namespace Shalltear::GraphicsInternal {
 		const char* name = nullptr;
 		PassRecordFn record = nullptr;
 		PassWork work{};
-		u16 firstAccess = 0;
+		u32 firstAccess = 0;
 		u16 accessCount = 0;
 		u16 liveOutputs = 0;
 		// bit per texture slot

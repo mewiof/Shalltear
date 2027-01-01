@@ -165,7 +165,7 @@ namespace Shalltear::GraphicsInternal {
 		pass.zoneSite = zoneSite;
 		pass.record = record;
 		pass.work = work;
-		pass.firstAccess = static_cast<u16>(_accesses.size());
+		pass.firstAccess = static_cast<u32>(_accesses.size());
 		_passes.push_back(pass);
 	}
 

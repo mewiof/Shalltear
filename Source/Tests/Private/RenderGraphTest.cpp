@@ -329,6 +329,25 @@ TEST(RenderGraphMechanismTest, UnorderedAccessesAreOrderedUnlessBothRead) {
 	EXPECT_FALSE(OrderedAfterUnordered(graph, 5, 0));
 }
 
+TEST(RenderGraphMechanismTest, ManyAccessesStayWithTheirPass) {
+	RenderGraph graph;
+	graph.Begin(nullptr);
+	const GraphResourceId read = graph.ImportBuffer(FakeBuffer(1));
+	GraphResourceId written[3];
+	for (u32 i = 0; i < 3; ++i) {
+		written[i] = graph.ImportBuffer(FakeBuffer(2 + i), true);
+		DeclarePass(graph, "Step");
+		graph.Write(written[i], RHI::ResourceState::UnorderedAccess);
+		for (u32 access = 0; access < 40'000; ++access) {
+			graph.Read(read, RHI::ResourceState::ShaderResource);
+		}
+	}
+	graph.Compile();
+	for (u32 i = 0; i < 3; ++i) {
+		EXPECT_EQ(graph.GetAccess(graph.GetPass(i).firstAccess).resource, written[i]) << i;
+	}
+}
+
 TEST(RenderGraphMechanismTest, ExtraBuffersBarriered) {
 	RenderGraph graph;
 	graph.Begin(nullptr);

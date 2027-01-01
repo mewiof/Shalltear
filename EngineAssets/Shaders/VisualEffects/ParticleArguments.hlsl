@@ -36,9 +36,11 @@ void CSMain(uint thread : SV_GroupIndex) {
 			}
 			sltParticleLists.Store(sltInstance.lists + SLT_PARTICLE_ALIVE_COUNT + read * 4, 0u);
 			uint box = SltParticleBoundsOffset(written);
-			uint finished = SltParticleFinishedBoundsOffset();
+			uint finished = SltParticleFinishedOffset();
+			uint dropped = sltParticleLists.Load(sltInstance.lists + SLT_PARTICLE_DROPPED_COUNT);
 			sltParticleLists.Store3(finished, sltParticleLists.Load3(box));
 			sltParticleLists.Store3(finished + 12, sltParticleLists.Load3(box + 12));
+			sltParticleLists.Store3(finished + SLT_PARTICLE_FINISHED_COUNTS, uint3(alive, dropped, SltParticleFrameNumber()));
 			SltParticleEmptyBounds(read);
 			if (sltParticle.events != 0) {
 				uint list = sltInstance.lists + SltParticleEventListOffset(sltParticle.capacity, sltParticle.stripCount);

@@ -33,6 +33,8 @@ void CSMain(uint3 id : SV_DispatchThreadID) {
 		}
 		SltParticleEmptyBounds(0);
 		SltParticleEmptyBounds(1);
-		SltParticleEmptyBoundsAt(SltParticleFinishedBoundsOffset());
+		uint finished = SltParticleFinishedOffset();
+		SltParticleEmptyBoundsAt(finished);
+		sltParticleLists.Store3(finished + SLT_PARTICLE_FINISHED_COUNTS, uint3(0, 0, SltParticleFrameNumber()));
 	}
 }

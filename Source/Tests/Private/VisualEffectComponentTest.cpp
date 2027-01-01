@@ -1,5 +1,6 @@
 #include "TestsPCH.h"
 
+#include "Graphics/GraphicsSettings.h"
 #include "Graphics/PipelineBuilds.h"
 
 #include "DeviceLossHarness.h"
@@ -899,6 +900,179 @@ TEST_F(VisualEffectComponentFixture, CulledEffectWaitsUntilSeen) {
 	EXPECT_EQ(EffectComponentAccess::Instance(*effect.Get())->GetTime(), 2.0f * STEP);
 	EXPECT_EQ(Alive(effect), 2u);
 	RenderSystem::DestroyViewTarget(view);
+}
+
+TEST_F(VisualEffectComponentFixture, EmptyEffectCostsNothing) {
+	if (!_ready) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	VisualEffectAsset* asset = MakeSeenAsset(Rate(60.0f));
+	if (!asset) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	const ViewTargetId view = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(view, INVALID_VIEW_TARGET);
+	constexpr f32 STEP = 1.0f / 60.0f;
+	Handle<VisualEffect> seen = AddEffect(asset);
+	Handle<VisualEffect> away = AddEffect(asset);
+	away->GetOwner()->SetLocalPosition(Vec3(50.0f, 0.0f, 0.0f));
+	seen->initialEventName = "";
+	away->initialEventName = "";
+	EffectFrameCounts counts = Seen(view, STEP);
+	EXPECT_EQ(counts.dispatches, 3u);
+	EXPECT_EQ(counts.draws, 1u);
+	for (u32 frame = 0; frame < 20; ++frame) {
+		counts = Seen(view, STEP);
+		EXPECT_EQ(counts.effects, 1u);
+		EXPECT_EQ(counts.culled, 1u);
+		EXPECT_EQ(counts.dispatches, 0u);
+		EXPECT_EQ(counts.copies, 0u);
+		EXPECT_EQ(counts.draws, 0u);
+	}
+	EXPECT_EQ(RenderSystem::GetStats().proceduralDrawn, 0u);
+	EXPECT_FALSE(seen->IsCulled());
+	EXPECT_TRUE(away->IsCulled());
+
+	const ParticleSystem& system = EffectComponentAccess::Instance(*seen.Get())->GetSystem(0);
+	const u32 updates = system.GetSimulatedFrames();
+	seen->Play();
+	counts = Seen(view, STEP);
+	EXPECT_EQ(counts.dispatches, 3u);
+	EXPECT_EQ(counts.draws, 1u);
+	EXPECT_EQ(Alive(seen), 1u);
+	EXPECT_EQ(system.GetSimulatedFrames(), updates + 1);
+
+	away->GetOwner()->SetLocalPosition(Vec3(0.0f, 0.0f, 0.0f));
+	EXPECT_EQ(Seen(view, STEP).draws, 2u);
+	EXPECT_FALSE(away->IsCulled());
+	counts = Seen(view, STEP);
+	EXPECT_EQ(counts.effects, 2u);
+	EXPECT_EQ(counts.draws, 1u);
+	RenderSystem::DestroyViewTarget(view);
+}
+
+TEST_F(VisualEffectComponentFixture, SampleCountChangeDrawsEmptyEffect) {
+	if (!_ready) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	VisualEffectAsset* asset = MakeSeenAsset(Rate(60.0f));
+	if (!asset) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	const ViewTargetId view = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(view, INVALID_VIEW_TARGET);
+	constexpr f32 STEP = 1.0f / 60.0f;
+	Handle<VisualEffect> effect = AddEffect(asset);
+	ASSERT_TRUE(effect->SetFloat("Lifetime", 0.01f));
+	EXPECT_EQ(Seen(view, STEP).draws, 1u);
+	effect->Stop();
+	for (u32 frame = 0; frame < 20; ++frame) {
+		Seen(view, STEP);
+	}
+	ASSERT_EQ(Seen(view, STEP).draws, 0u);
+
+	const Guid id = AssetDatabase::CreateAsset(Path("project://Samples.slprofile"), StringHash("GraphicsProfile"));
+	auto* profile = static_cast<GraphicsProfile*>(AssetDatabase::LoadAssetByGuid(id));
+	GraphicsSettings* settings = Settings::DeclareCategory<GraphicsSettings>("Graphics", SettingScope::Project, true);
+	ASSERT_TRUE(profile && settings);
+	profile->msaa = 4;
+	settings->qualityProfiles = id.ToString();
+	settings->qualityLevel = 0;
+	Settings::NotifyChanged("Graphics", "qualityLevel");
+	RenderSystem::RenderAll();
+	if (RenderSystem::GetSampleCount() != 4) {
+		RenderSystem::DestroyViewTarget(view);
+		GTEST_SKIP() << "adapter doesn't offer 4x on the scene chain";
+	}
+	EXPECT_EQ(Seen(view, STEP).draws, 1u);
+	EXPECT_EQ(Seen(view, STEP).draws, 0u);
+	const u32 pipelines = RenderSystem::GetStats().livePipelines;
+	effect->Play();
+	EXPECT_EQ(Seen(view, STEP).draws, 1u);
+	EXPECT_EQ(RenderSystem::GetStats().livePipelines, pipelines);
+
+	effect->Stop();
+	for (u32 frame = 0; frame < 20; ++frame) {
+		Seen(view, STEP);
+	}
+	ASSERT_EQ(Seen(view, STEP).draws, 0u);
+	RenderSystem::GetDevice()->SimulateLoss();
+	EXPECT_EQ(Seen(view, STEP).draws, 1u);
+	EXPECT_EQ(Seen(view, STEP).draws, 0u);
+	RenderSystem::DestroyViewTarget(view);
+}
+
+TEST_F(VisualEffectComponentFixture, EmptyCPUSystemUploadsNothing) {
+	if (!_ready) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	VisualEffectAsset* asset = MakeReadAsset(4.0f);
+	if (!asset) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	Handle<VisualEffect> effect = AddEffect(asset);
+	effect->initialEventName = "";
+	Frame(0.25f);
+	EXPECT_EQ(GetEffectFrameCounts().copies, 0u);
+	Frame(0.25f);
+	EXPECT_EQ(GetEffectFrameCounts().copies, 0u);
+	EXPECT_EQ(GetEffectFrameCounts().dispatches, 0u);
+	const EffectInstance* instance = EffectComponentAccess::Instance(*effect.Get());
+	EXPECT_TRUE(instance->GetSystem(0).GetCounts().known);
+	EXPECT_EQ(instance->GetSystem(0).GetSimulatedFrames(), instance->GetSystem(1).GetSimulatedFrames());
+	effect->Play();
+	for (u32 frame = 0; frame < 3; ++frame) {
+		Frame(0.25f);
+		EXPECT_EQ(effect->GetParticleCount("Sparks"), 4u);
+		EXPECT_EQ(Alive(instance->GetSystem(0)), 4u);
+		EXPECT_EQ(Alive(instance->GetSystem(1)), 4u);
+		EXPECT_FALSE(instance->GetSystem(0).IsEmpty());
+	}
+}
+
+TEST_F(VisualEffectComponentFixture, EmptyEffectPlaysAfterDeviceRebuild) {
+	if (!_ready) {
+		GTEST_SKIP() << "no Vulkan device";
+	}
+	VisualEffectAsset* asset = MakeAsset(EffectSpawnKind::ConstantRate, Rate(8.0f));
+	if (!asset) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	Handle<VisualEffect> effect = AddEffect(asset);
+	effect->initialEventName = "";
+	for (const u32 wait : {0u, 1u, 6u}) {
+		SCOPED_TRACE(wait);
+		effect->Reinit();
+		for (u32 frame = 0; frame < 6; ++frame) {
+			Frame(1.0f);
+		}
+		ASSERT_TRUE(EffectComponentAccess::Instance(*effect.Get())->GetSystem(0).IsEmpty());
+		RenderSystem::GetDevice()->SimulateLoss();
+		for (u32 frame = 0; frame < wait; ++frame) {
+			Frame(1.0f);
+		}
+		effect->Play();
+		Frame(1.0f);
+		ASSERT_FALSE(RenderSystem::GetDevice()->IsLost());
+		EXPECT_EQ(Alive(effect), 8u);
+		Frame(1.0f);
+		EXPECT_EQ(Alive(effect), 16u);
+
+		effect->Stop();
+		RenderSystem::GetDevice()->SimulateLoss();
+		Frame(1.0f);
+		Frame(1.0f);
+		EXPECT_EQ(Alive(effect), 0u);
+		EXPECT_EQ(GetEffectFrameCounts().dispatches, 0u);
+
+		RenderSystem::GetDevice()->SimulateLoss();
+		Frame(1.0f);
+		EXPECT_EQ(GetEffectFrameCounts().dispatches, 1u);
+		Frame(1.0f);
+		EXPECT_EQ(GetEffectFrameCounts().dispatches, 2u);
+		Frame(1.0f);
+		EXPECT_EQ(GetEffectFrameCounts().dispatches, 0u);
+	}
 }
 
 TEST_F(VisualEffectComponentFixture, LODHiddenEffectCountsAsCulled) {

@@ -499,6 +499,85 @@ TEST_F(GraphEffectSystemsFixture, OnDieTriggersOnceWhereParentDied) {
 	EXPECT_EQ(AliveCount(run, 1), 6u);
 }
 
+TEST_F(GraphEffectSystemsFixture, FamilySleepsAndWakesTogether) {
+	const auto dispatches = [] { return VisualEffectsImpl::GetSimulation().GetFrameCounts().dispatches; };
+	for (const bool atSpawn : {false, true}) {
+		SCOPED_TRACE(atSpawn);
+		Family family;
+		const str trigger = Trigger(atSpawn ? "Always" : "OnDie", "Count", 2.0f);
+		const str parentInitialize = str(R"({"id":10,"def":"Block/SetAttribute","settings":{"Attribute":"lifetime"},"in":{"Lifetime":{"value":[0.3]}}})") +
+									 (atSpawn ? "," + trigger : str());
+		family.parentInitialize = parentInitialize;
+		family.parentUpdate = atSpawn ? std::string_view() : std::string_view(trigger);
+		family.nodes = R"({"id":40,"def":"Attribute/GetAttribute","settings":{"Attribute":"particleId"}})";
+		family.childInitialize = R"({"id":30,"def":"Block/SetAttribute","settings":{"Attribute":"lifetime"},"in":{"Lifetime":{"value":[9]}}},
+			{"id":31,"def":"Block/SetAttribute","settings":{"Attribute":"size"},"in":{"Size":{"from":[40,"particleId"]}}})";
+		SystemsRun rested;
+		SystemsRun fresh;
+		if (!Begin(rested, FamilyEffect(family), atSpawn ? "RestedSpawn" : "Rested") || !Begin(fresh, FamilyEffect(family), atSpawn ? "FreshSpawn" : "Fresh")) {
+			GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+		}
+		for (u32 frame = 0; frame < 6; ++frame) {
+			Advance(rested, frame * STEP, STEP, {});
+		}
+		ASSERT_TRUE(rested.systems[0].IsEmpty());
+		ASSERT_TRUE(rested.systems[1].IsEmpty());
+		ASSERT_EQ(dispatches(), 0u);
+
+		const f32 deltas[] = {STEP, STEP, STEP};
+		bool childOutlived = false;
+		for (u32 frame = 0; frame < 45; ++frame) {
+			SCOPED_TRACE(frame);
+			const u32 spawn = frame == 0 || frame == 41 ? 3u : 0u;
+			const std::span<const f32> updates{deltas, frame % 3 + 1};
+			const bool parentEmpty = rested.systems[0].IsEmpty();
+			const Vector<f32> before = Sorted(Values(rested, 1, "age"));
+			AdvanceUpdates(rested, 0.0f, updates, {spawn, 0});
+			AdvanceUpdates(fresh, 0.0f, updates, {spawn, 0});
+			for (u32 system = 0; system < 2; ++system) {
+				EXPECT_EQ(Sorted(Values(rested, system, "age")), Sorted(Values(fresh, system, "age"))) << system;
+				EXPECT_EQ(Sorted(Values(rested, system, "size")), Sorted(Values(fresh, system, "size"))) << system;
+			}
+			const Vector<f32> after = Sorted(Values(rested, 1, "age"));
+			if (parentEmpty && !before.empty() && after.size() == before.size()) {
+				EXPECT_NEAR(after[0], before[0] + static_cast<f32>(updates.size()) * STEP, 0.001f);
+				childOutlived = true;
+			}
+		}
+		EXPECT_TRUE(childOutlived);
+		EXPECT_EQ(rested.systems[1].GetSimulatedFrames(), fresh.systems[1].GetSimulatedFrames() + 6);
+		for (u32 frame = 0; frame < 110; ++frame) {
+			Advance(rested, frame * STEP, STEP, {});
+			Advance(fresh, frame * STEP, STEP, {});
+		}
+		EXPECT_EQ(dispatches(), 0u);
+	}
+}
+
+TEST_F(GraphEffectSystemsFixture, FirstUpdateWithoutSpawnKeepsStep) {
+	Family family;
+	const str parentInitialize = str(LifetimeTen) + "," + Trigger("Always", "Count", 2.0f);
+	family.parentInitialize = parentInitialize;
+	family.childInitialize = ChildLifetimeTen;
+	SystemsRun run;
+	if (!Begin(run, FamilyEffect(family), "Step")) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	for (u32 frame = 0; frame < 6; ++frame) {
+		Advance(run, frame * STEP, STEP, {});
+	}
+	ASSERT_TRUE(run.systems[1].IsEmpty());
+	const u32 before = run.systems[0].GetSimulatedFrames();
+	for (ParticleSystem& system : run.systems) {
+		system.Advance(STEP, 0);
+	}
+	AdvanceUpdates(run, 0.0f, std::array{STEP, STEP}, {4, 0});
+	EXPECT_EQ(run.systems[0].GetSimulatedFrames(), before + 3);
+	EXPECT_EQ(run.systems[1].GetSimulatedFrames(), before + 3);
+	EXPECT_EQ(Near(Values(run, 0, "age"), STEP), 4u);
+	EXPECT_EQ(Near(Values(run, 1, "age"), STEP), 8u);
+}
+
 TEST_F(GraphEffectSystemsFixture, OverTimeCarriesFraction) {
 	struct Case {
 		f32 rate;

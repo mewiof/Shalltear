@@ -248,6 +248,7 @@ namespace {
 		f32 nearEye = 0.0f;
 		RHI::BufferHandle viewStray;
 		bool writeless = false;
+		bool itemless = false;
 		u32 viewSteps = 1;
 		RHI::BufferHandle viewRead;
 		u32 readsFrom = 0;
@@ -284,6 +285,9 @@ namespace {
 				if (viewRead.IsValid() && step >= readsFrom) {
 					plan.Read(viewRead, RHI::ResourceState::ShaderResource);
 				}
+			}
+			if (itemless) {
+				return;
 			}
 			plan.AddItem(material, Center(), castShadows ? ShadowCasting::On : ShadowCasting::Off);
 			if (keepDepth) {
@@ -736,6 +740,37 @@ TEST_F(ProceduralRendererFixture, RendererKnowsWhetherLastFrameCulledIt) {
 	EXPECT_FALSE(sprite->IsCulled());
 
 	RenderSystem::DestroyViewTarget(second);
+	TearDownStage(stage);
+}
+
+TEST_F(ProceduralRendererFixture, BoundsWithoutItemsAreCulled) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no Vulkan device or no shader compiler";
+	}
+	MaterialAsset* hidden = LoadUnlit("Hidden.mat", Color(0.0f, 0.0f, 0.0f, 1.0f), false);
+	ASSERT_NE(hidden, nullptr);
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(hidden, stage));
+	stage.quad->SetActive(false);
+	Handle<TestSprite> sprite = AddSprite(stage.scene, hidden, Vec3(50.0f, 0.0f, 0.0f), Color::Green());
+	sprite->itemless = true;
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	EXPECT_TRUE(sprite->IsCulled());
+	EXPECT_EQ(RenderSystem::GetStats().proceduralCulled, 0u);
+
+	sprite->GetOwner()->SetLocalPosition(Vec3(0.0f, 0.0f, 0.5f));
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	EXPECT_FALSE(sprite->IsCulled());
+	EXPECT_EQ(RenderSystem::GetStats().proceduralDrawn, 0u);
+	EXPECT_EQ(sprite->recorded, 0u);
+
+	sprite->GetOwner()->SetLocalPosition(Vec3(50.0f, 0.0f, 0.0f));
+	sprite->bounded = false;
+	ASSERT_TRUE(RenderStage(stage, pixels, size));
+	EXPECT_FALSE(sprite->IsCulled());
 	TearDownStage(stage);
 }
 

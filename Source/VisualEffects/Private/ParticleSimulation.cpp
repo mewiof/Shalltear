@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <utility>
 
 namespace Shalltear::VisualEffectsImpl {
 
@@ -99,7 +100,6 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 
 		constexpr u64 LISTS_HEADER_WORDS = 4;
-		constexpr u64 COUNT_BYTES = LISTS_HEADER_WORDS * 4;
 		constexpr u64 DISPATCH_ARGUMENT_WORDS = 3;
 		constexpr u64 DRAW_ARGUMENT_WORDS = 4;
 		constexpr u64 DRAW_ARGUMENTS_OFFSET = DISPATCH_ARGUMENT_WORDS * 4;
@@ -111,7 +111,11 @@ namespace Shalltear::VisualEffectsImpl {
 		constexpr u64 STRIP_WORDS = 6;
 		constexpr u64 EVENT_HEADER_WORDS = 2;
 		constexpr u64 BOUNDS_BYTES = 24;
+		constexpr u64 FINISHED_BYTES = sizeof(ParticleFinished);
+		static_assert(FINISHED_BYTES == 36, "a finished record is ParticleSystem.hlsli's layout");
 		constexpr u32 BOUNDS_EMPTY_LOW = 0xFFFFFFFFu;
+		// 1 copy = 1 wait in web pages
+		constexpr u32 EMPTY_CHECK_FRAMES = 16;
 
 		u64 BoundsOffset(const ParticleSystemDesc& desc, u32 which) {
 			const u64 events = desc.parent != nullptr ? EVENT_HEADER_WORDS + desc.capacity : 0ull;
@@ -134,6 +138,9 @@ namespace Shalltear::VisualEffectsImpl {
 
 		ParticleSimulation* _simulation = nullptr;
 		const void* _owner = nullptr;
+
+		// valid past u32 wrap
+		bool IsAtLeast(u32 frame, u32 least) { return static_cast<i32>(frame - least) >= 0; }
 
 		bool Counted(bool recorded, u32& count) {
 			count += recorded ? 1u : 0u;
@@ -355,12 +362,28 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 
 		_desc = desc;
-		_frame = 0;
-		_parity = 0;
 		_advanced = false;
-		_fresh = true;
+		_skipped = 0;
+		Restart(GetSimulation()._frame);
 		GetSimulation().Add(*this);
 		return true;
+	}
+
+	void ParticleSystem::Restart(u64 frame) {
+		_frame = 0;
+		_parity = 0;
+		_fresh = true;
+		_fed = false;
+		_listsReady = false;
+		_counts = {};
+		_bounds = {};
+		_firstFrame = static_cast<u32>(frame + 1);
+		_spawnFrame = _firstFrame;
+		_updated = false;
+		_empty = true;
+		_unread = false;
+		_drawnSamples = 0;
+		std::fill(_ordered.begin(), _ordered.end(), u8{0});
 	}
 
 	void ParticleSystem::Release() {
@@ -388,7 +411,6 @@ namespace Shalltear::VisualEffectsImpl {
 				}
 			}
 		}
-		_countRing.Release();
 		_order = {};
 		_sortKeys = {};
 		_feed = {};
@@ -404,7 +426,6 @@ namespace Shalltear::VisualEffectsImpl {
 		_counts = {};
 		_watched = false;
 		_bounds = {};
-		_boundsFrom = ParticleReadback::NO_FRAME;
 		_updates.clear();
 		_updateBlocks.clear();
 		_declared.clear();
@@ -419,7 +440,7 @@ namespace Shalltear::VisualEffectsImpl {
 	u64 ParticleSystem::GetListsOffset() const { return _batch ? _batch->listsStride * _slot : 0ull; }
 	u64 ParticleSystem::GetArgumentsOffset() const { return _batch ? _batch->argumentsStride * _slot : 0ull; }
 	u64 ParticleSystem::GetAttributesOffset() const { return _batch ? _batch->attributesStride * _slot : 0ull; }
-	u64 ParticleSystem::SlotBytes(const ParticleSystemDesc& desc) { return ListsStride(desc) + BOUNDS_BYTES + ArgumentsStride(desc) + AttributesStride(desc); }
+	u64 ParticleSystem::SlotBytes(const ParticleSystemDesc& desc) { return ListsStride(desc) + FINISHED_BYTES + ArgumentsStride(desc) + AttributesStride(desc); }
 
 	bool ParticleBatch::Make(const ParticleSystemDesc& made, u32 count) {
 		Free();
@@ -433,7 +454,7 @@ namespace Shalltear::VisualEffectsImpl {
 		argumentsStride = ArgumentsStride(made);
 		attributesStride = AttributesStride(made);
 		RHI::BufferDesc listsDesc;
-		listsDesc.size = listsStride * count + BOUNDS_BYTES * count;
+		listsDesc.size = listsStride * count + FINISHED_BYTES * count;
 		listsDesc.usage = RHI::BufferUsage::Storage | RHI::BufferUsage::DeviceAddress | RHI::BufferUsage::TransferSrc;
 		listsDesc.debugName = "ParticleLists";
 		RHI::BufferDesc argumentsDesc;
@@ -451,8 +472,7 @@ namespace Shalltear::VisualEffectsImpl {
 		lists = device->CreateBufferResource(listsDesc);
 		arguments = device->CreateBufferResource(argumentsDesc);
 		attributes = device->CreateBufferResource(attributesDesc);
-		const bool measured = made.measuresBounds && !made.cpu;
-		if (!lists.IsValid() || !arguments.IsValid() || !attributes.IsValid() || (measured && !boundsRing.Make(BOUNDS_BYTES * count, "ParticleBounds"))) {
+		if (!lists.IsValid() || !arguments.IsValid() || !attributes.IsValid()) {
 			Free();
 			return false;
 		}
@@ -473,7 +493,7 @@ namespace Shalltear::VisualEffectsImpl {
 				}
 			}
 		}
-		boundsRing.Release();
+		finishedRing.Release();
 		lists = {};
 		arguments = {};
 		attributes = {};
@@ -546,38 +566,70 @@ namespace Shalltear::VisualEffectsImpl {
 	}
 
 	void ParticleSystem::WatchCounts(bool watch) {
-		_watched = watch && IsCreated() && !_desc.cpu;
-		if (_watched && !_countRing.ring.IsValid()) {
-			_watched = _countRing.Make(COUNT_BYTES, "ParticleCounts");
+		if (!_desc.cpu && watch != _watched) {
+			_watched = watch;
+			_counts = {};
 		}
 	}
 
-	void ParticleSystem::ReadCounts(u64 frame) {
-		const auto* counts = reinterpret_cast<const u32*>(_countRing.TakeNewest(frame));
-		if (!counts) {
-			return;
+	bool ParticleSystem::WantsFinished(u64 frame) const {
+		if (_desc.cpu || !_listsReady) {
+			return false;
 		}
-		_counts.alive = counts[0] + counts[1];
-		_counts.dropped = counts[3];
-		_counts.known = true;
+		const bool maybeEmpty = _unread && !_empty && _spawnFrame != static_cast<u32>(frame);
+		return (maybeEmpty && frame % EMPTY_CHECK_FRAMES == 0) || (_desc.measuresBounds && _rounds > 0) || (_watched && (_rounds > 0 || !_counts.known));
 	}
 
-	void ParticleSystem::ReadBounds(const u8* boxes, u64 frame) {
-		if (!boxes || _boundsFrom == ParticleReadback::NO_FRAME || frame < _boundsFrom) {
+	void ParticleSystem::ReadFinished(const ParticleFinished& finished, u32 copiedAt) {
+		// older copies may be another system's or unwritten
+		if (!IsAtLeast(copiedAt, _firstFrame) || !IsAtLeast(finished.frameNumber, _firstFrame)) {
 			return;
 		}
-		const auto* keys = reinterpret_cast<const u32*>(boxes + static_cast<u64>(_slot) * BOUNDS_BYTES);
+		if (_watched) {
+			_counts = {finished.alive, finished.dropped, true};
+		}
+		_empty = finished.alive == 0 && IsAtLeast(finished.frameNumber, _spawnFrame);
+		if (!_desc.measuresBounds) {
+			return;
+		}
 		_bounds.known = true;
 		_bounds.box = AABB::Empty();
-		if (keys[0] != BOUNDS_EMPTY_LOW) {
-			_bounds.box = AABB(Vec3(FromBoundsKey(keys[0]), FromBoundsKey(keys[1]), FromBoundsKey(keys[2])),
-							   Vec3(FromBoundsKey(keys[3]), FromBoundsKey(keys[4]), FromBoundsKey(keys[5])));
+		if (finished.low[0] != BOUNDS_EMPTY_LOW) {
+			_bounds.box = AABB(Vec3(FromBoundsKey(finished.low[0]), FromBoundsKey(finished.low[1]), FromBoundsKey(finished.low[2])),
+							   Vec3(FromBoundsKey(finished.high[0]), FromBoundsKey(finished.high[1]), FromBoundsKey(finished.high[2])));
 		}
+	}
+
+	bool ParticleSystem::NeedsDraw() const {
+		// 1 empty draw (pipelines made before 1st particle)
+		return !_empty || _drawnSamples != RenderSystem::GetSampleCount();
+	}
+
+	bool ParticleSystem::CanSkip() const {
+		const auto skips = [](const ParticleEventTarget& target) { return !target.child || target.child->CanSkip(); };
+		// camera depth is kept only while asked for
+		return _empty && _desc.initializeDepth == ParticleSystemDesc::NO_DEPTH &&
+			   std::all_of(_desc.initializeEvents.begin(), _desc.initializeEvents.end(), skips) &&
+			   std::all_of(_desc.updateEvents.begin(), _desc.updateEvents.end(), skips);
+	}
+
+	bool ParticleSystem::SkipUpdate(u32 spawnCount) {
+		// never skip 1st update (pipelines made before 1st particle)
+		if (_desc.cpu || !_updated || !_updates.empty()) {
+			return false;
+		}
+		// parent + children in step (events used in same update)
+		const bool skips = _desc.parent ? _desc.parent->_updates.empty() : spawnCount == 0 && CanSkip();
+		_skipped += skips ? 1u : 0u;
+		return skips;
 	}
 
 	void ParticleSystem::Advance(f32 deltaTime, u32 spawnCount) {
-		_advanced = true;
 		if (_desc.cpu) {
+			_advanced = true;
+			return;
+		}
+		if (SkipUpdate(spawnCount)) {
 			return;
 		}
 		Update update;
@@ -592,6 +644,7 @@ namespace Shalltear::VisualEffectsImpl {
 	void ParticleSystem::BeginUpdates() {
 		_updates.clear();
 		_updateBlocks.clear();
+		_skipped = 0;
 	}
 
 	void ParticleSystem::Feed(std::span<const u32> alive, std::span<const u32> attributes, u32 dropped) {
@@ -599,6 +652,12 @@ namespace Shalltear::VisualEffectsImpl {
 		u8* ring = IsCreated() && _desc.cpu && device ? static_cast<u8*>(device->GetMappedPointer(_feed)) : nullptr;
 		const u64 words = static_cast<u64>(_desc.capacity) * _desc.attributeCount;
 		if (!ring || alive.size() > _desc.capacity || attributes.size() != words) {
+			return;
+		}
+		_counts = {static_cast<u32>(alive.size()), dropped, true};
+		_skipped = alive.empty() && _empty ? 1u : 0u;
+		_fed = _skipped == 0;
+		if (!_fed) {
 			return;
 		}
 		_fedSlot = static_cast<u32>((GetSimulation()._frame + 1) % FEED_SLOTS);
@@ -611,9 +670,7 @@ namespace Shalltear::VisualEffectsImpl {
 		std::memcpy(slot, header, sizeof(header));
 		std::memcpy(slot + sizeof(header), alive.data(), alive.size_bytes());
 		std::memcpy(slot + sizeof(header) + static_cast<u64>(_desc.capacity) * 4, attributes.data(), attributes.size_bytes());
-		_fed = true;
 		_advanced = true;
-		_counts = {_fedAlive, dropped, true};
 	}
 
 	void ParticleSystem::SetFrameData(std::span<const u8> bytes) {
@@ -621,7 +678,7 @@ namespace Shalltear::VisualEffectsImpl {
 	}
 
 	bool ParticleSystem::DeclareOutput(ProceduralPlan& plan, const Vec3& sortPoint, u32 output) const {
-		if (!IsCreated() || output >= _desc.outputs.size() || !_desc.outputs[output].material.IsValid()) {
+		if (!IsCreated() || output >= _desc.outputs.size() || !_desc.outputs[output].material.IsValid() || !NeedsDraw()) {
 			return false;
 		}
 		plan.AddItem(_desc.outputs[output].material, sortPoint, _desc.outputs[output].castShadows ? ShadowCasting::On : ShadowCasting::Off);
@@ -634,7 +691,7 @@ namespace Shalltear::VisualEffectsImpl {
 		return true;
 	}
 
-	bool ParticleSystem::RecordOutput(ProceduralContext& context, u32 output) const {
+	bool ParticleSystem::RecordOutput(ProceduralContext& context, u32 output) {
 		if (!IsCreated() || output >= _desc.outputs.size()) {
 			return false;
 		}
@@ -654,6 +711,9 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 		const bool drawn = context.DrawIndirect({reinterpret_cast<const u8*>(&frame), sizeof(frame)}, _batch->arguments,
 												GetArgumentsOffset() + DRAW_ARGUMENTS_OFFSET + DRAW_ARGUMENT_WORDS * 4 * output);
+		if (drawn && context.GetPass() == ProceduralPass::Scene) {
+			_drawnSamples = RenderSystem::GetSampleCount();
+		}
 		return Counted(drawn, GetSimulation()._frameCounts.draws);
 	}
 
@@ -698,7 +758,7 @@ namespace Shalltear::VisualEffectsImpl {
 	}
 
 	void ParticleSystem::DeclareViewSorts(ProceduralPlan& plan, Vector<ParticleSortStep>& steps) {
-		for (u32 o = 0; o < _desc.outputs.size(); ++o) {
+		for (u32 o = 0; o < _desc.outputs.size() && NeedsDraw(); ++o) {
 			if (_desc.outputs[o].sort != ParticleSort::View) {
 				continue;
 			}
@@ -849,7 +909,7 @@ namespace Shalltear::VisualEffectsImpl {
 		const auto restart = [device](ParticleBatch& batch) {
 			batch.listsAddress = device->GetBufferDeviceAddress(batch.lists);
 			batch.attributesAddress = device->GetBufferDeviceAddress(batch.attributes);
-			batch.boundsRing.Forget();
+			batch.finishedRing.Forget();
 			batch.fresh = true;
 		};
 		for (ParticleBatch* batch : _batches) {
@@ -861,16 +921,7 @@ namespace Shalltear::VisualEffectsImpl {
 			}
 			restart(*system->_batch);
 			system->_orderAddress = system->_order.IsValid() ? device->GetBufferDeviceAddress(system->_order) : 0;
-			std::fill(system->_ordered.begin(), system->_ordered.end(), u8{0});
-			system->_listsReady = false;
-			system->_countRing.Forget();
-			system->_counts = {};
-			system->_bounds = {};
-			system->_boundsFrom = ParticleReadback::NO_FRAME;
-			system->_fed = false;
-			system->_frame = 0;
-			system->_parity = 0;
-			system->_fresh = true;
+			system->Restart(_frame);
 		}
 	}
 
@@ -938,30 +989,8 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 	}
 
-	void ParticleSimulation::Declare(FramePassPlan& plan) {
-		SLT_PROFILE_ZONE("Render.Effects.Simulate");
-		_steps.clear();
-		++_frame;
-		_mainCamera = MainCamera();
-		FreeEmptyBatches();
-		_frameCounts = {};
-		for (ParticleSystem* system : _systems) {
-			system->ReadCounts(_frame);
-			if (system->_counts.known) {
-				_frameCounts.alive += system->_counts.alive;
-				_frameCounts.dropped += system->_counts.dropped;
-			}
-		}
-		for (ParticleBatch* batch : _batches) {
-			const u8* boxes = batch->boundsRing.ring.IsValid() ? batch->boundsRing.TakeNewest(_frame) : nullptr;
-			for (ParticleSystem* member : batch->members) {
-				if (member && boxes) {
-					member->ReadBounds(boxes, batch->boundsRing.read);
-				}
-			}
-		}
+	bool ParticleSimulation::TakeUpdates(u32& rounds) {
 		constexpr size_t STEADY_UPDATES = 16;
-		u32 rounds = 0;
 		bool anyWork = false;
 		for (ParticleSystem* system : _systems) {
 			system->_declared.swap(system->_updates);
@@ -972,12 +1001,58 @@ namespace Shalltear::VisualEffectsImpl {
 				Vector<ParticleSystem::Update>(GetMemoryResource(MemTag::Graphics)).swap(system->_updates);
 				Vector<u8>(GetMemoryResource(MemTag::Graphics)).swap(system->_updateBlocks);
 			}
+			system->_frame += std::exchange(system->_skipped, 0u);
 			system->_rounds = system->_desc.cpu ? (system->_advanced && system->_fed ? 1u : 0u) : static_cast<u32>(system->_declared.size());
-			rounds = std::max(rounds, system->_rounds);
-			anyWork = anyWork || system->_fresh || system->_advanced;
+			system->_advanced = false;
+			anyWork = anyWork || system->_fresh || system->_rounds > 0;
 		}
 		const bool simulate = anyWork && AcquireKernels();
-		if (simulate) {
+		// parents come first
+		for (ParticleSystem* system : _systems) {
+			system->_rounds = simulate ? system->_rounds : 0u;
+			if (system->_rounds == 0) {
+				continue;
+			}
+			rounds = std::max(rounds, system->_rounds);
+			if (system->_desc.cpu) {
+				system->_empty = system->_fedAlive == 0;
+				continue;
+			}
+			system->_updated = true;
+			system->_unread = true;
+			const ParticleSystem* parent = system->_desc.parent;
+			const bool events = parent && parent->_rounds > 0 && !parent->_empty;
+			if (events || std::any_of(system->_declared.begin(), system->_declared.end(), [](const ParticleSystem::Update& update) { return update.spawnCount > 0; })) {
+				system->_spawnFrame = static_cast<u32>(_frame);
+				system->_empty = false;
+			}
+		}
+		return simulate;
+	}
+
+	void ParticleSimulation::Declare(FramePassPlan& plan) {
+		SLT_PROFILE_ZONE("Render.Effects.Simulate");
+		_steps.clear();
+		++_frame;
+		_mainCamera = MainCamera();
+		FreeEmptyBatches();
+		_frameCounts = {};
+		for (ParticleBatch* batch : _batches) {
+			const auto* finished = reinterpret_cast<const ParticleFinished*>(batch->finishedRing.TakeNewest(_frame));
+			for (ParticleSystem* member : batch->members) {
+				if (member && finished) {
+					member->ReadFinished(finished[member->_slot], static_cast<u32>(batch->finishedRing.read));
+				}
+			}
+		}
+		for (const ParticleSystem* system : _systems) {
+			if (system->_counts.known) {
+				_frameCounts.alive += system->_counts.alive;
+				_frameCounts.dropped += system->_counts.dropped;
+			}
+		}
+		u32 rounds = 0;
+		if (TakeUpdates(rounds)) {
 			for (ParticleBatch* batch : _batches) {
 				DeclareReset(plan, *batch);
 			}
@@ -986,41 +1061,14 @@ namespace Shalltear::VisualEffectsImpl {
 			}
 			DeclareFrameSorts(plan);
 		}
-		for (ParticleSystem* system : _systems) {
-			if (!simulate) {
-				system->_rounds = 0;
-			}
-			if (system->_rounds > 0 && system->_boundsFrom == ParticleReadback::NO_FRAME) {
-				system->_boundsFrom = _frame;
-			}
-			system->_advanced = false;
-		}
-		for (ParticleSystem* system : _systems) {
-			if (!system->_watched || (system->_fresh && !simulate)) {
-				continue;
-			}
-			_steps.push_back({nullptr, system, StepKind::Counts});
-			plan.AddStep();
-			plan.Read(system->_batch->lists, RHI::ResourceState::TransferSrc);
-			plan.Write(system->_countRing.ring, RHI::ResourceState::TransferDst);
-		}
-		for (ParticleBatch* batch : _batches) {
-			bool simulated = false;
-			for (const ParticleSystem* member : batch->members) {
-				simulated = simulated || (member && member->_rounds > 0);
-			}
-			_frameCounts.batches += simulated ? 1u : 0u;
-			if (!simulated || !batch->boundsRing.ring.IsValid()) {
-				continue;
-			}
-			_steps.push_back({batch, nullptr, StepKind::Bounds});
-			plan.AddStep();
-			plan.Read(batch->lists, RHI::ResourceState::TransferSrc);
-			plan.Write(batch->boundsRing.ring, RHI::ResourceState::TransferDst);
-		}
+		DeclareFinished(plan);
 		if (RHI::Device* device = RenderSystem::GetDevice()) {
 			Vector<u32> table{GetMemoryResource(MemTag::Graphics)};
 			for (ParticleSystem* system : _systems) {
+				if (system->_rounds == 0 && !system->NeedsDraw()) {
+					system->_effectAddress = 0;
+					continue;
+				}
 				const ParticleSystemDesc& desc = system->_desc;
 				table.clear();
 				for (const ParticleOutputDesc& output : desc.outputs) {
@@ -1064,7 +1112,10 @@ namespace Shalltear::VisualEffectsImpl {
 		for (ParticleBatch* batch : _batches) {
 			batch->rounds.clear();
 			batch->standing = 0;
-			if (batch->watermark == 0) {
+			const bool used = std::any_of(batch->members.begin(), batch->members.end(), [](const ParticleSystem* member) {
+				return member && (member->_rounds > 0 || member->NeedsDraw());
+			});
+			if (!used) {
 				continue;
 			}
 			u32 rounds = 0;
@@ -1271,6 +1322,30 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 	}
 
+	void ParticleSimulation::DeclareFinished(FramePassPlan& plan) {
+		for (ParticleBatch* batch : _batches) {
+			bool simulated = false;
+			bool wanted = false;
+			for (const ParticleSystem* member : batch->members) {
+				simulated = simulated || (member && member->_rounds > 0);
+				wanted = wanted || (member && member->WantsFinished(_frame));
+			}
+			_frameCounts.batches += simulated ? 1u : 0u;
+			if (!wanted || (!batch->finishedRing.ring.IsValid() && !batch->finishedRing.Make(FINISHED_BYTES * batch->slots, "ParticleFinished"))) {
+				continue;
+			}
+			for (ParticleSystem* member : batch->members) {
+				if (member) {
+					member->_unread = false;
+				}
+			}
+			_steps.push_back({batch, nullptr, StepKind::Finished});
+			plan.AddStep();
+			plan.Read(batch->lists, RHI::ResourceState::TransferSrc);
+			plan.Write(batch->finishedRing.ring, RHI::ResourceState::TransferDst);
+		}
+	}
+
 	std::span<const ComputeTexture> ParticleSimulation::WithDepth(std::span<const ComputeTexture> textures, u32 binding, FrameImage depth) {
 		if (binding == ParticleSystemDesc::NO_DEPTH) {
 			return textures;
@@ -1289,17 +1364,8 @@ namespace Shalltear::VisualEffectsImpl {
 		}
 		const Step& step = _steps[context.GetStep()];
 
-		if (!step.batch) {
-			ParticleSystem& system = *step.system;
-			if (step.kind == StepKind::Sort) {
-				system.RecordSort(context, step.sort.output, step.sort.step, Vec3{}, Vec3{});
-			} else if (step.kind == StepKind::Counts) {
-				const u32 slot = ParticleReadback::SlotOf(_frame);
-				if (Counted(context.CopyBuffer(system._batch->lists, system._countRing.ring, system.GetListsOffset(), slot * COUNT_BYTES, COUNT_BYTES),
-							_frameCounts.copies)) {
-					system._countRing.frames[slot] = _frame;
-				}
-			}
+		if (step.kind == StepKind::Sort) {
+			step.system->RecordSort(context, step.sort.output, step.sort.step, Vec3{}, Vec3{});
 			return;
 		}
 
@@ -1308,6 +1374,8 @@ namespace Shalltear::VisualEffectsImpl {
 		ParticleFrame frame = BatchFrame(batch);
 		frame.instances = step.update < batch.rounds.size() ? batch.rounds[step.update] : batch.standing;
 		frame.batchFresh = batch.fresh ? 1u : 0u;
+		// frame number outside sorts
+		frame.sortCount = static_cast<u32>(_frame);
 		const std::span<const u8> push{reinterpret_cast<const u8*>(&frame), sizeof(frame)};
 
 		const ComputeBinding storage[3] = {{0, batch.lists}, {1, batch.attributes}, {2, batch.arguments}};
@@ -1391,15 +1459,14 @@ namespace Shalltear::VisualEffectsImpl {
 			system._fed = false;
 			break;
 		}
-		case StepKind::Bounds: {
+		case StepKind::Finished: {
 			const u32 slot = ParticleReadback::SlotOf(_frame);
-			const u64 bytes = BOUNDS_BYTES * batch.slots;
-			if (Counted(context.CopyBuffer(batch.lists, batch.boundsRing.ring, batch.FinishedBoxesOffset(), slot * bytes, bytes), _frameCounts.copies)) {
-				batch.boundsRing.frames[slot] = _frame;
+			if (Counted(context.CopyBuffer(batch.lists, batch.finishedRing.ring, batch.FinishedOffset(), slot * batch.finishedRing.bytes, FINISHED_BYTES * batch.watermark),
+						_frameCounts.copies)) {
+				batch.finishedRing.frames[slot] = _frame;
 			}
 			break;
 		}
-		case StepKind::Counts:
 		case StepKind::Sort:
 			break;
 		}

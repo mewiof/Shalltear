@@ -72,7 +72,7 @@ namespace Shalltear {
 			bool IsWatchingCounts() const { return _watchCounts; }
 
 			void Declare(ProceduralPlan& plan, const Mat4& localToWorld);
-			bool Record(ProceduralContext& context) const;
+			bool Record(ProceduralContext& context);
 			bool RecordView(ComputeContext& context, const ProceduralView& view) const;
 			AABB GetWorldBounds(const Mat4& localToWorld) const;
 			ParticleBounds GetMeasuredBounds(u32 index) const;

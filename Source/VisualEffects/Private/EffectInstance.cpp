@@ -487,6 +487,9 @@ namespace Shalltear::VisualEffectsImpl {
 			for (const EventBatch& batch : _eventBatches) {
 				total += batch.system == s ? batch.count : 0u;
 			}
+			if (_systems[s]->SkipUpdate(total)) {
+				continue;
+			}
 			WriteFrame(s, system, deltaTime, localToWorld, _spawnedNow);
 			_systems[s]->Advance(deltaTime, total);
 			if (ParticleCPUSystem* cpu = _cpu[s]) {
@@ -627,7 +630,7 @@ namespace Shalltear::VisualEffectsImpl {
 		return world;
 	}
 
-	bool EffectInstance::Record(ProceduralContext& context) const {
+	bool EffectInstance::Record(ProceduralContext& context) {
 		const u32 item = context.GetItem();
 		return item < _items.size() && _systems[_items[item].system]->RecordOutput(context, _items[item].output);
 	}

@@ -8760,7 +8760,8 @@ namespace Shalltear {
 			const Frustum frustum = Frustum::FromMatrix(viewProjection);
 			for (u32 index = 0; index < static_cast<u32>(frame.renderers.size()); ++index) {
 				GraphicsInternal::ProceduralFrame::Renderer& renderer = frame.renderers[index];
-				if (renderer.isolated != isolated || renderer.itemCount == 0) {
+				const bool draws = renderer.itemCount > 0;
+				if (renderer.isolated != isolated || (!draws && !renderer.bounded)) {
 					continue;
 				}
 				if (!onlyScenes.empty() && std::find(onlyScenes.begin(), onlyScenes.end(), renderer.sceneId) == onlyScenes.end()) {
@@ -8772,10 +8773,13 @@ namespace Shalltear {
 				renderer.tested = true;
 				if ((renderer.renderingLayerMask & cullingMask) == 0 || (renderer.bounded && !frustum.Intersects(renderer.bounds)) ||
 					!LODDraws(RenderersOf(state, isolated), renderer.lod, from, fade, fadeAbove)) {
-					++state.frameProceduralCulled;
+					state.frameProceduralCulled += draws ? 1u : 0u;
 					continue;
 				}
 				renderer.drawn = true;
+				if (!draws) {
+					continue;
+				}
 				++state.frameProceduralDrawn;
 				state.proceduralVisible.push_back(index);
 				for (u32 item = renderer.firstItem; item < renderer.firstItem + renderer.itemCount; ++item) {

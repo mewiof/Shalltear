@@ -2760,6 +2760,27 @@ TEST_F(DepthCollisionFixture, DepthPositionUsesCameraDepth) {
 	EXPECT_NEAR(lowerLeft.y, -upperRight.y, 1.0e-2f);
 }
 
+TEST_F(DepthCollisionFixture, FirstBurstAfterWaitHitsWall) {
+	BlockRun run;
+	if (!Begin(run, EffectWith("", R"({"id":10,"def":"Block/PositionDepth"})", ""), "DepthWaited")) {
+		GTEST_SKIP() << "dxcompiler.dll unavailable and shader cache cold";
+	}
+	constexpr f32 CLOSER = WALL_DISTANCE * 0.75f;
+	for (u32 frame = 0; frame < 12; ++frame) {
+		if (frame == 8) {
+			_wall->SetLocalPosition(Vec3(0.0f, 0.0f, CLOSER));
+			SceneSystem::EndFrame();
+		}
+		Frame(run, frame, {}, true);
+	}
+	Frame(run, 12, {16}, true);
+	const Vector<Float3> positions = VectorsOf(run, "position");
+	ASSERT_EQ(positions.size(), 16u);
+	for (const Float3& position : positions) {
+		EXPECT_NEAR(position.z, CLOSER, 1.0e-3f);
+	}
+}
+
 TEST_F(DepthCollisionFixture, FarPlaneCullKillsEmptyPixels) {
 	_wall->SetLocalPosition(Vec3(0.0f, 10.0f, WALL_DISTANCE));
 	SceneSystem::EndFrame();

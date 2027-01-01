@@ -3,6 +3,7 @@
 #ifndef SHALLTEAR_SHARED
 
 #include "EffectKernelHarness.h"
+#include "PassProbes.h"
 #include "ShadingHarness.h"
 
 #include "Shalltear/Core/Frame/FrameStages.h"
@@ -383,6 +384,37 @@ TEST_F(ParticleOutputFixture, SoftParticleFadesNearSurface) {
 	EXPECT_GT(whole, 150.0f);
 	EXPECT_LT(faded, whole * 0.5f) << faded << " against " << whole;
 
+	TearDownStage(stage);
+}
+
+TEST_F(ParticleOutputFixture, EmptySoftParticlesNeedNoPrepass) {
+	if (!_ready) {
+		GTEST_SKIP() << "no Vulkan device or no shader compiler";
+	}
+	Asset* unlit = AssetDatabase::LoadAsset(Path("engine://Shaders/Unlit.hlsl"));
+	ASSERT_NE(unlit, nullptr);
+	MaterialAsset* wall = LoadMaterial("Wall.mat", unlit->assetId, "\t\"colors\": { \"baseColor\": [0, 0, 0, 1] }");
+	ASSERT_NE(wall, nullptr);
+	MaterialAsset soft;
+	MakeMaterial(soft, _softQuad, Color(0.0f, 1.0f, 0.0f, 1.0f));
+	ShadingStage stage;
+	ASSERT_TRUE(BuildStage(wall, stage));
+	Handle<ParticleProbeRenderer> effect = AddEffect(stage.scene);
+	ASSERT_TRUE(Create(effect->system, 4, Vec3(0.0f, 0.0f, 1.5f), soft, 0.06f));
+	Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+	Vec2I size{};
+	const auto prepasses = [&](u32 spawn) {
+		effect->system.Advance(1.0f, spawn);
+		EXPECT_TRUE(RenderStage(stage, pixels, size));
+		return PassProbes::PassesNamed("Render.View.Prepass");
+	};
+	EXPECT_EQ(prepasses(0), 1u);
+	for (u32 frame = 0; frame < RHI::FRAMES_IN_FLIGHT; ++frame) {
+		prepasses(0);
+	}
+	EXPECT_EQ(prepasses(0), 0u);
+	EXPECT_EQ(prepasses(1), 1u);
+	EXPECT_GT(Channel(pixels, size, size.x / 2, size.y / 2, 1), 150.0f);
 	TearDownStage(stage);
 }
 

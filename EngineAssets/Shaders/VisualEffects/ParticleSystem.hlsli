@@ -299,8 +299,16 @@ uint SltParticleBoundsOffset(uint which) {
 	return at + which * SLT_PARTICLE_BOUNDS_BYTES;
 }
 
-uint SltParticleFinishedBoundsOffset() {
-	return sltParticle.batchSlots * SltParticleSlotListsBytes() + sltInstance.slot * SLT_PARTICLE_BOUNDS_BYTES;
+static const uint SLT_PARTICLE_FINISHED_BYTES = 36;
+static const uint SLT_PARTICLE_FINISHED_COUNTS = 24;
+
+// packed into sortCount outside sorts
+uint SltParticleFrameNumber() {
+	return sltParticle.sortCount;
+}
+
+uint SltParticleFinishedOffset() {
+	return sltParticle.batchSlots * SltParticleSlotListsBytes() + sltInstance.slot * SLT_PARTICLE_FINISHED_BYTES;
 }
 
 void SltParticleEmptyBoundsAt(uint at) {

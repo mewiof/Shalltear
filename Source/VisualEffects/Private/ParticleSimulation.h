@@ -117,6 +117,15 @@ namespace Shalltear {
 			void Release();
 		};
 
+		// must match SLT_PARTICLE_FINISHED_BYTES in ParticleSystem.hlsli
+		struct ParticleFinished {
+			u32 low[3] = {};
+			u32 high[3] = {};
+			u32 alive = 0;
+			u32 dropped = 0;
+			u32 frameNumber = 0;
+		};
+
 		class ParticleSimulation;
 		class ParticleBatch;
 
@@ -132,14 +141,18 @@ namespace Shalltear {
 			bool IsCreated() const { return _batch != nullptr; }
 
 			void Advance(f32 deltaTime, u32 spawnCount);
+			// 1 call per update (skipped ones are counted)
+			bool SkipUpdate(u32 spawnCount);
 			void BeginUpdates();
+			bool IsEmpty() const { return _empty; }
+			bool NeedsDraw() const;
 
 			void Feed(std::span<const u32> alive, std::span<const u32> attributes, u32 dropped);
 
 			void SetFrameData(std::span<const u8> bytes);
 
 			bool DeclareOutput(ProceduralPlan& plan, const Vec3& sortPoint, u32 output) const;
-			bool RecordOutput(ProceduralContext& context, u32 output) const;
+			bool RecordOutput(ProceduralContext& context, u32 output);
 
 			void DeclareViewSorts(ProceduralPlan& plan, Vector<ParticleSortStep>& steps);
 			bool RecordSort(ComputeContext& context, u32 output, u32 step, const Vec3& viewPosition, const Vec3& viewForward) const;
@@ -171,8 +184,10 @@ namespace Shalltear {
 			friend class ParticleBatch;
 			static constexpr u32 FEED_SLOTS = RHI::FRAMES_IN_FLIGHT + 1;
 
-			void ReadCounts(u64 frame);
-			void ReadBounds(const u8* boxes, u64 frame);
+			void Restart(u64 frame);
+			void ReadFinished(const ParticleFinished& finished, u32 copiedAt);
+			bool WantsFinished(u64 frame) const;
+			bool CanSkip() const;
 			bool Sorts(u32 output, ParticleSort when) const;
 			bool FrameSortAt(u32 turn, ParticleSortStep& out) const;
 			u32 SortSteps() const;
@@ -189,11 +204,16 @@ namespace Shalltear {
 			Vector<u32> _orderOffsets{GetMemoryResource(MemTag::Graphics)};
 			Vector<u8> _ordered{GetMemoryResource(MemTag::Graphics)};
 			bool _listsReady = false;
-			ParticleReadback _countRing;
 			ParticleCounts _counts;
 			bool _watched = false;
 			ParticleBounds _bounds;
-			u64 _boundsFrom = ParticleReadback::NO_FRAME;
+			u32 _firstFrame = 0;
+			u32 _spawnFrame = 0;
+			bool _updated = false;
+			bool _empty = true;
+			bool _unread = false;
+			u32 _skipped = 0;
+			u32 _drawnSamples = 0;
 			RHI::BufferHandle _feed;
 			u64 _feedSlotBytes = 0;
 			u32 _fedSlot = 0;
@@ -244,14 +264,14 @@ namespace Shalltear {
 			bool orphan = false;
 			bool runs = false;
 			bool spawns = false;
-			ParticleReadback boundsRing;
+			ParticleReadback finishedRing;
 			Vector<u64> rounds{GetMemoryResource(MemTag::Graphics)};
 			u64 standing = 0;
 
 			bool Make(const ParticleSystemDesc& desc, u32 slots);
 			void Free();
 			bool Fits(const ParticleSystemDesc& desc) const;
-			u64 FinishedBoxesOffset() const { return listsStride * slots; }
+			u64 FinishedOffset() const { return listsStride * slots; }
 			u64 DispatchOffset() const { return argumentsStride * slots; }
 		};
 
@@ -296,13 +316,14 @@ namespace Shalltear {
 				Strips,
 				Arguments,
 				Sort,
-				Counts,
-				Bounds
+				Finished
 			};
+			bool TakeUpdates(u32& rounds);
 			void DeclareReset(FramePassPlan& plan, ParticleBatch& batch);
 			void DeclareRound(FramePassPlan& plan, u32 round);
 			void DeclareStep(FramePassPlan& plan, ParticleBatch& batch, u32 round, StepKind kind);
 			void DeclareFrameSorts(FramePassPlan& plan);
+			void DeclareFinished(FramePassPlan& plan);
 			void DeclareEvents(FramePassPlan& plan, std::span<const ParticleEventTarget> targets);
 			FrameImage ReadDepth(FramePassPlan& plan, ParticleBatch& batch, u32 round, u32 binding);
 			void WriteTables(RHI::Device& device);

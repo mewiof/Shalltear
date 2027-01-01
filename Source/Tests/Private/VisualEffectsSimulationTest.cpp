@@ -568,6 +568,225 @@ TEST_F(ParticleSimulationFixture, EmptyBatchFreedAfterLifetime) {
 	EXPECT_EQ(RenderSystem::GetStats().liveBuffers, before);
 }
 
+TEST_F(ParticleSimulationFixture, EmptySystemSkipsUpdates) {
+	ParticleSystem system;
+	ASSERT_TRUE(Create(system, 64, 2.5f));
+	Frame(system, 1.0f, 10);
+	u32 frames = 1;
+	u32 copies = 0;
+	while (!system.IsEmpty() && frames < 40) {
+		Frame(system, 1.0f, 0);
+		copies += VisualEffectsImpl::GetSimulation().GetFrameCounts().copies;
+		++frames;
+	}
+	ASSERT_EQ(frames, 16 + RHI::FRAMES_IN_FLIGHT);
+	ASSERT_EQ(Alive(system), 0u);
+	EXPECT_EQ(copies, 1u);
+	for (u32 i = 0; i < 3; ++i) {
+		Frame(system, 1.0f, 0);
+		++frames;
+		EXPECT_EQ(FrameDispatches(), 0u);
+		EXPECT_EQ(VisualEffectsImpl::GetSimulation().GetFrameCounts().copies, 0u);
+		EXPECT_EQ(FrameBatches(), 0u);
+		EXPECT_EQ(system.GetSimulatedFrames(), frames);
+	}
+	system.Advance(1.0f, 0);
+	system.BeginUpdates();
+	Frame(system, 1.0f, 5);
+	EXPECT_FALSE(system.IsEmpty());
+	EXPECT_EQ(system.GetSimulatedFrames(), frames + 1);
+	EXPECT_EQ(Alive(system), 5u);
+	EXPECT_EQ(CountOf(Ages(system), 0.0f), 5u);
+	EXPECT_EQ(ReadCounts(system).dead, 59u);
+
+	system.Advance(1.0f, 0);
+	system.BeginUpdates();
+	Frame(system, 1.0f, 0);
+	EXPECT_EQ(system.GetSimulatedFrames(), frames + 2);
+	EXPECT_EQ(CountOf(Ages(system), 1.0f), 5u);
+}
+
+TEST_F(ParticleSimulationFixture, SpawnOutrunsOldCount) {
+	const auto live = [](ParticleSystem& system, f32 lifetime) {
+		f32 frame[25] = {};
+		frame[24] = lifetime;
+		system.SetFrameData({reinterpret_cast<const u8*>(frame), sizeof(frame)});
+	};
+	u32 frames = 0;
+	const auto step = [&](ParticleSystem& system, u32 spawns) {
+		Frame(system, 1.0f, spawns);
+		++frames;
+	};
+	for (u32 after = 0; after <= RHI::FRAMES_IN_FLIGHT + 3; ++after) {
+		SCOPED_TRACE(after);
+		ParticleSystem system;
+		ASSERT_TRUE(Create(system, 64, 0.5f));
+		step(system, 10);
+		do {
+			step(system, 0);
+		} while ((frames + 2) % 16 != after);
+		live(system, 100.0f);
+		step(system, 5);
+		for (u32 age = 1; age <= 20; ++age) {
+			step(system, 0);
+			EXPECT_FALSE(system.IsEmpty()) << age;
+			EXPECT_EQ(CountOf(Ages(system), static_cast<f32>(age)), 5u) << age;
+		}
+	}
+}
+
+TEST_F(ParticleSimulationFixture, EmptyFoundBetweenUpdates) {
+	ParticleSystem system;
+	ASSERT_TRUE(Create(system, 64, 2.5f));
+	Frame(system, 1.0f, 10);
+	u32 frames = 1;
+	while (!system.IsEmpty() && frames < 40) {
+		RenderSystem::RenderAll();
+		Frame(system, 1.0f, 0);
+		frames += 2;
+	}
+	EXPECT_EQ(frames, 19u);
+	EXPECT_EQ(Alive(system), 0u);
+}
+
+TEST_F(ParticleSimulationFixture, CountsAskedAgainAreNew) {
+	ParticleSystem system;
+	ASSERT_TRUE(Create(system, 64, 2.5f));
+	system.WatchCounts(true);
+	const auto wait = [] {
+		for (u32 i = 0; i < RHI::FRAMES_IN_FLIGHT; ++i) {
+			RenderSystem::RenderAll();
+		}
+	};
+	RenderSystem::RenderAll();
+	wait();
+	EXPECT_TRUE(system.GetCounts().known);
+	EXPECT_EQ(system.GetCounts().alive, 0u);
+	Frame(system, 1.0f, 10);
+	wait();
+	ASSERT_TRUE(system.GetCounts().known);
+	EXPECT_EQ(system.GetCounts().alive, 10u);
+	system.WatchCounts(false);
+	for (u32 i = 0; i < 20; ++i) {
+		Frame(system, 1.0f, 0);
+	}
+	ASSERT_TRUE(system.IsEmpty());
+	system.WatchCounts(true);
+	EXPECT_FALSE(system.GetCounts().known);
+	for (u32 i = 0; i <= RHI::FRAMES_IN_FLIGHT; ++i) {
+		Frame(system, 1.0f, 0);
+	}
+	EXPECT_TRUE(system.GetCounts().known);
+	EXPECT_EQ(system.GetCounts().alive, 0u);
+}
+
+TEST_F(ParticleSimulationFixture, SteadySpawnsAskForNoCount) {
+	ParticleSystem steady;
+	ParticleSystem still;
+	ASSERT_TRUE(Create(steady, 64, 2.5f));
+	ASSERT_TRUE(Create(still, 64, 100.0f));
+	u32 copies = 0;
+	for (u32 i = 0; i < 64; ++i) {
+		steady.Advance(1.0f, 1);
+		if (i < 20) {
+			still.Advance(1.0f, i == 0 ? 1u : 0u);
+		}
+		RenderSystem::RenderAll();
+		copies += VisualEffectsImpl::GetSimulation().GetFrameCounts().copies;
+	}
+	EXPECT_EQ(copies, 2u);
+	EXPECT_FALSE(steady.IsEmpty());
+	EXPECT_FALSE(still.IsEmpty());
+}
+
+TEST_F(ParticleSimulationFixture, RepeatedEmptyFeedUploadsNothing) {
+	ParticleSystemDesc desc;
+	desc.capacity = 4;
+	desc.attributeCount = 1;
+	desc.cpu = true;
+	ParticleSystem system;
+	ASSERT_TRUE(system.Create(desc));
+	const auto copies = [&](std::initializer_list<u32> alive) {
+		const u32 attributes[4] = {};
+		system.Feed({alive.begin(), alive.size()}, attributes, 0);
+		RenderSystem::RenderAll();
+		return VisualEffectsImpl::GetSimulation().GetFrameCounts().copies;
+	};
+	EXPECT_EQ(copies({}), 0u);
+	EXPECT_EQ(copies({2, 3}), 3u);
+	EXPECT_EQ(Alive(system), 2u);
+	EXPECT_EQ(copies({}), 2u);
+	EXPECT_EQ(Alive(system), 0u);
+	EXPECT_EQ(copies({}), 0u);
+	EXPECT_EQ(copies({1}), 3u);
+	EXPECT_EQ(Alive(system), 1u);
+	EXPECT_EQ(system.GetSimulatedFrames(), 5u);
+}
+
+TEST_F(ParticleSimulationFixture, SlotIgnoresRecordsFromBefore) {
+	ParticleSystem first;
+	ASSERT_TRUE(Create(first, 64, 100.0f, Sparks, 2));
+	first.WatchCounts(true);
+	for (u32 i = 0; i < 4; ++i) {
+		Frame(first, 1.0f, 1);
+	}
+	RenderSystem::GetDevice()->WaitIdle();
+	const VisualEffectsImpl::ParticleReadback& ring = first.GetBatch()->finishedRing;
+	auto* records = static_cast<VisualEffectsImpl::ParticleFinished*>(RenderSystem::GetDevice()->GetMappedPointer(ring.ring));
+	ASSERT_NE(records, nullptr);
+	for (u32 slot = 0; slot < VisualEffectsImpl::ParticleReadback::SLOTS; ++slot) {
+		VisualEffectsImpl::ParticleFinished& record = records[slot * 2 + 1];
+		record.alive = 0;
+		record.dropped = 7;
+		record.frameNumber = 0x10000000;
+	}
+	ParticleSystem second;
+	ASSERT_TRUE(Create(second, 64, 100.0f, Sparks, 2));
+	ASSERT_EQ(second.GetBatch(), first.GetBatch());
+	ASSERT_EQ(second.GetSlot(), 1u);
+	second.WatchCounts(true);
+	second.Advance(1.0f, 5);
+	for (u32 i = 0; i < 6; ++i) {
+		first.Advance(1.0f, 0);
+		if (i > 0) {
+			second.Advance(1.0f, 0);
+		}
+		RenderSystem::RenderAll();
+		EXPECT_EQ(second.GetCounts().known, i >= RHI::FRAMES_IN_FLIGHT) << i;
+		EXPECT_EQ(second.GetCounts().dropped, 0u) << i;
+		EXPECT_FALSE(second.IsEmpty()) << i;
+		EXPECT_EQ(CountOf(Ages(second), static_cast<f32>(i)), 5u) << i;
+	}
+}
+
+TEST_F(ParticleSimulationFixture, EmptySlotSleepsInRunningBatch) {
+	ParticleSystem systems[3];
+	for (ParticleSystem& system : systems) {
+		ASSERT_TRUE(Create(system, 64, 100.0f, Sparks, 4));
+	}
+	const auto frame = [&](u32 spawns) {
+		for (ParticleSystem& system : systems) {
+			system.Advance(1.0f, &system == &systems[1] ? spawns : 0u);
+		}
+		RenderSystem::RenderAll();
+	};
+	frame(3);
+	for (u32 i = 0; i < 5; ++i) {
+		frame(0);
+	}
+	EXPECT_TRUE(systems[0].IsEmpty());
+	EXPECT_FALSE(systems[1].IsEmpty());
+	EXPECT_TRUE(systems[2].IsEmpty());
+	EXPECT_EQ(FrameDispatches(), 2u);
+	EXPECT_EQ(CountOf(Ages(systems[1]), 5.0f), 3u);
+	EXPECT_EQ(systems[0].GetSimulatedFrames(), systems[1].GetSimulatedFrames());
+	systems[2].Advance(1.0f, 4);
+	systems[1].Advance(1.0f, 0);
+	RenderSystem::RenderAll();
+	EXPECT_EQ(Alive(systems[2]), 4u);
+	EXPECT_EQ(CountOf(Ages(systems[1]), 6.0f), 3u);
+}
+
 TEST_F(ParticleSimulationFixture, SharingNeedsLayoutNoGpuEvent) {
 	ParticleSystem a, b, plain, wider, eventful;
 	ASSERT_TRUE(Create(a, 64, 100.0f, Sparks, 4));

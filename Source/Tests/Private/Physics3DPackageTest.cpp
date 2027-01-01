@@ -247,10 +247,10 @@ TEST_F(Physics3DPackageFixture, RegisteringDeclaresThePhysicsSettingsCategory) {
 }
 
 #ifndef SHALLTEAR_SHARED
-TEST_F(Physics3DPackageFixture, ArchiveLeaves2StageRegistrationsItDeclares) {
+TEST_F(Physics3DPackageFixture, ArchiveLeaves4StageRegistrationsItDeclares) {
 	ASSERT_TRUE(StandUp());
 
-	EXPECT_EQ(FrameStages::UnregisterOwnedBy(&_token), 2u);
+	EXPECT_EQ(FrameStages::UnregisterOwnedBy(&_token), 4u);
 }
 #endif
 

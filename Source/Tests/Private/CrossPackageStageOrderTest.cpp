@@ -248,4 +248,31 @@ TEST_F(CrossPackageStageOrderFixture, ForwardedPoseHasNoLag) {
 	EXPECT_NEAR(lagFrames, 0.0f, 1e-3f);
 }
 
+TEST_F(CrossPackageStageOrderFixture, RootMotionMovesInterpolatedBody) {
+	StandUp(false);
+
+	Handle<Animator> animator = MakeFixedAnimator();
+	animator->SetUpdateMode(AnimatorUpdateMode::Normal);
+	AnimationClip* clip = animator->GetClip().Get();
+	clip->bakeRootMotionIntoPose = false;
+	clip->tracks[0].name = "Root";
+	SceneObject& object = *animator->GetOwner();
+	object.AddComponent<Rigidbody>()->SetInterpolation(RigidbodyInterpolation::Interpolate);
+
+	FrameTime clockState;
+	clockState.fixedDeltaTime = FIXED_STEP;
+	Time::FrameScope clock{clockState};
+	const FrameStageArgs args;
+	for (u32 frame = 0; frame < 20; ++frame) {
+		Time::BeginFrame(0.5f * FIXED_STEP);
+		if (frame % 2 == 0) {
+			FrameStages::Run(FrameStage::FixedUpdate, args);
+		}
+		FrameStages::Run(FrameStage::Update, args);
+	}
+
+	EXPECT_NEAR(object.GetWorldPosition().x, 0.8f, 0.05f);
+	EXPECT_LT(object.GetWorldPosition().y, -0.1f);
+}
+
 #endif

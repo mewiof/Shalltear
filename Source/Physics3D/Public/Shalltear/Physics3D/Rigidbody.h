@@ -163,6 +163,8 @@ namespace Shalltear {
 		// compared bitwise (read back after the write)
 		Vec3 _syncedPosition{};
 		Quat _syncedRotation = Quat::Identity();
+		Vec3 _syncedLocalPosition{};
+		Quat _syncedLocalRotation = Quat::Identity();
 
 		Vec3 _stepPosition{};
 		Quat _stepRotation = Quat::Identity();
@@ -171,7 +173,14 @@ namespace Shalltear {
 
 		Handle<Rigidbody> _nearestAncestor;
 		u32 _orderStamp = 0;
+		u32 _oldPosesIdx = 0;
+
+		// bits x, y, z, rotation (placed since last step)
+		u8 _placed = 0;
 		bool _isNested = false;
+		// or nested under interpolated body
+		bool _isInterpolated = false;
+		bool _isBlended = false;
 		bool _isSettled = false;
 
 		Vec3 _pendingLinearVelocity{};

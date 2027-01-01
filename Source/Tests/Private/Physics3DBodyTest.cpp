@@ -394,6 +394,25 @@ TEST_F(Physics3DBodyFixture, InterpolatedPoseNotScriptWrite) {
 	EXPECT_LT(object->GetWorldPosition().y, beforeSmoothing);
 }
 
+TEST_F(Physics3DBodyFixture, TransformWriteTeleportsInterpolatedBody) {
+	for (const u8 mode : {u8{1}, u8{2}}) {
+		Handle<SceneObject> object = MakeBody(Vec3{0.0f, 100.0f, 0.0f});
+		ASSERT_TRUE(WriteField(_rigidbodyType, BodyOf(object), "_interpolation", mode));
+		RunFixedSteps(4);
+		RunUpdate(0.5f);
+
+		object->SetWorldPosition(Vec3{5.0f, 500.0f, -3.0f});
+		RunUpdate(0.5f);
+		EXPECT_FLOAT_EQ(object->GetWorldPosition().y, 500.0f);
+
+		RunFixedSteps(1);
+		const Vec3 after = object->GetWorldPosition();
+		EXPECT_FLOAT_EQ(after.x, 5.0f);
+		EXPECT_FLOAT_EQ(after.z, -3.0f);
+		EXPECT_NEAR(after.y, 500.0f, 0.1f);
+	}
+}
+
 TEST_F(Physics3DBodyFixture, RigidbodySceneRoundTrips) {
 	Handle<SceneObject> object = MakeBody(Vec3{1.0f, 2.0f, 3.0f});
 	void* body = BodyOf(object);

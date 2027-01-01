@@ -39,6 +39,10 @@ namespace Shalltear {
 			world->Step(Time::GetDeltaTime());
 		}
 
+		void ShowSimulatedStage(const FrameStageArgs&, void* user) {
+			static_cast<PhysicsWorld*>(user)->ShowSimulated();
+		}
+
 		void InterpolateStage(const FrameStageArgs&, void* user) {
 			auto* world = static_cast<PhysicsWorld*>(user);
 			world->Interpolate(Time::GetFixedAlpha());
@@ -53,7 +57,9 @@ namespace Shalltear {
 			}
 
 			PhysicsWorld& world = GetPhysicsWorld();
+			FrameStages::Register(FrameStage::FixedUpdate, FrameStagePosition::Early, &ShowSimulatedStage, &world, owner);
 			FrameStages::Register(FrameStage::FixedUpdate, FrameStagePosition::Late, &StepStage, &world, owner);
+			FrameStages::Register(FrameStage::Update, FrameStagePosition::Early, &ShowSimulatedStage, &world, owner);
 			FrameStages::Register(FrameStage::Update, FrameStagePosition::Late, &InterpolateStage, &world, owner);
 
 			const bool up = world.Initialize(*settings);

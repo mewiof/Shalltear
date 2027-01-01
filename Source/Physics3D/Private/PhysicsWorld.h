@@ -59,6 +59,8 @@ namespace Shalltear {
 
 		void Interpolate(f32 alpha);
 
+		void ShowSimulated();
+
 		void AddBody(Rigidbody& body);
 		void RemoveBody(Rigidbody& body);
 
@@ -171,12 +173,35 @@ namespace Shalltear {
 		void PushTransforms(f32 deltaSeconds);
 		void PullTransforms();
 
+		// null if transform is scene-owned
+		Rigidbody* ResolveSimulated(const Handle<Rigidbody>& handle) const;
+
 		// by others since last WriteTransform
 		static bool IsMoved(const Rigidbody& body, const SceneObject& owner);
 		static bool IsMovedByAncestor(const Rigidbody& body);
 
-		// ancestors first
-		void OrderBodies();
+		// ancestors first. Returns false if unchanged
+		bool OrderBodies();
+
+		void FindInterpolated();
+
+		struct OldPoses {
+			const Rigidbody* body = nullptr;
+			Vec3 shownPosition{};
+			Quat shownRotation = Quat::Identity();
+			Vec3 stepPosition{};
+			Quat stepRotation = Quat::Identity();
+			Vec3 previousStepPosition{};
+			Quat previousStepRotation = Quat::Identity();
+		};
+
+		// before WriteTransform (moves nested objects too)
+		void TakeMoves();
+		void TakeMove(Rigidbody& body, const SceneObject& owner);
+
+		struct RigidMotion;
+		void TakeAncestorMove(Rigidbody& body, const SceneObject& owner, const RigidMotion& shown) const;
+		static void TakeOwnMove(Rigidbody& body, const SceneObject& owner, const RigidMotion& shown);
 
 		struct TouchPair {
 			u64 ownerA = 0;
@@ -340,8 +365,11 @@ namespace Shalltear {
 
 		bool SceneOwnsTransform(Rigidbody& body) const;
 
-		// only writer of scene transforms + the synced baseline
+		// only writer of scene transforms
 		static void WriteTransform(Rigidbody& body, const Vec3& position, const Quat& rotation);
+
+		// only writer of synced baseline
+		static void StampTransform(Rigidbody& body, const SceneObject& owner);
 
 		// object and body must have same pose
 		static void RestartSteps(Rigidbody& body, const SceneObject& owner);
@@ -375,11 +403,16 @@ namespace Shalltear {
 		Vector<Vec3> _shapePoints{GetMemoryResource(MemTag::Physics)};
 		Vector<i32> _shapeIndices{GetMemoryResource(MemTag::Physics)};
 
-		u32 _interpolatingCount = 0;
-
 		u64 _orderedStructure = 0;
 		u32 _orderStamp = 0;
 		bool _isOrderStale = true;
+		bool _hasNestedBodies = false;
+
+		// + bodies nested under them
+		Vector<Handle<Rigidbody>> _interpolatedBodies{GetMemoryResource(MemTag::Physics)};
+		bool _isAnyBlended = false;
+
+		Vector<OldPoses> _oldPoses{GetMemoryResource(MemTag::Physics)};
 
 		Vector<TouchPair> _touching{GetMemoryResource(MemTag::Physics)};
 

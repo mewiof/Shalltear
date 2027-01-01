@@ -34,6 +34,13 @@ namespace Shalltear {
 
 		constexpr f32 SECONDARY_AXIS_EPSILON_SQUARED = 1.0e-6f;
 
+		constexpr u8 PLACED_AXES = 0b0111;
+		constexpr u8 PLACED_ROTATION = 0b1000;
+
+		// rounding under parents, m and rads
+		constexpr f32 MOVE_NOISE = 1.0e-4f;
+		constexpr f32 MOVE_NOISE_PER_METER = 5.0e-7f;
+
 		constexpr u64 STRUCTURE_HASH_PRIME = 1099511628211ull;
 
 		PhysicsBackend::WorldParams ToBackendParams(const PhysicsSettings& settings) {
@@ -280,8 +287,10 @@ namespace Shalltear {
 		_shapePoints.clear();
 		_shapeIndices.clear();
 		_appliedCategories.clear();
-		_interpolatingCount = 0;
+		_isAnyBlended = false;
+		_interpolatedBodies.clear();
 		_isOrderStale = true;
+		_oldPoses.clear();
 	}
 
 	void PhysicsWorld::AddBody(Rigidbody& body) {
@@ -2412,7 +2421,6 @@ namespace Shalltear {
 	}
 
 	void PhysicsWorld::PushTransforms(f32 deltaSeconds) {
-		_interpolatingCount = 0;
 		_carrierCount = 0;
 
 		SyncFields();
@@ -2439,6 +2447,9 @@ namespace Shalltear {
 		}
 
 		OrderBodies();
+		_oldPoses.clear();
+		_interpolatedBodies.clear();
+		bool isInterpolating = false;
 		for (const Handle<Rigidbody>& handle : _bodies) {
 			Rigidbody* body = handle.Get();
 			if (!body || body->_bodyBits == 0) {
@@ -2449,39 +2460,32 @@ namespace Shalltear {
 				continue;
 			}
 
-			const bool sceneOwned = SceneOwnsTransform(*body);
-			if (body->GetInterpolation() != RigidbodyInterpolation::None && !sceneOwned) {
-				++_interpolatingCount;
-			}
 			if (body->GetCarryRiders()) {
 				++_carrierCount;
 			}
 
-			const PhysicsBackend::BodyHandle backendBody{body->_bodyBits};
-			if (sceneOwned) {
+			if (SceneOwnsTransform(*body)) {
 				RestartSteps(*body, *owner);
 				// per step (stale target should still move body)
-				PhysicsBackend::SetBodyTargetTransform(backendBody, body->_syncedPosition, body->_syncedRotation, deltaSeconds);
+				PhysicsBackend::SetBodyTargetTransform(PhysicsBackend::BodyHandle{body->_bodyBits}, body->_syncedPosition,
+													   body->_syncedRotation, deltaSeconds);
 				continue;
 			}
 
-			if (!IsMoved(*body, *owner)) {
-				continue;
+			isInterpolating |= body->GetInterpolation() != RigidbodyInterpolation::None;
+			if (IsMoved(*body, *owner)) {
+				TakeMove(*body, *owner);
 			}
-
-			RestartSteps(*body, *owner);
-			PhysicsBackend::SetBodyTransform(backendBody, body->_stepPosition, body->_stepRotation);
+		}
+		if (isInterpolating) {
+			FindInterpolated();
 		}
 	}
 
 	void PhysicsWorld::PullTransforms() {
 		for (const Handle<Rigidbody>& handle : _bodies) {
-			Rigidbody* body = handle.Get();
-			if (!body || body->_bodyBits == 0) {
-				continue;
-			}
-
-			if (SceneOwnsTransform(*body)) {
+			Rigidbody* body = ResolveSimulated(handle);
+			if (!body) {
 				continue;
 			}
 
@@ -2496,6 +2500,7 @@ namespace Shalltear {
 				body->_previousStepRotation = isAwake ? body->_stepRotation : rotation;
 				body->_stepPosition = position;
 				body->_stepRotation = rotation;
+				body->_placed = 0;
 				body->_isSettled = !isAwake;
 			} else if (!IsMovedByAncestor(*body)) {
 				continue;
@@ -2504,7 +2509,12 @@ namespace Shalltear {
 		}
 	}
 
-	void PhysicsWorld::OrderBodies() {
+	Rigidbody* PhysicsWorld::ResolveSimulated(const Handle<Rigidbody>& handle) const {
+		Rigidbody* body = handle.Get();
+		return body && body->_bodyBits != 0 && !SceneOwnsTransform(*body) ? body : nullptr;
+	}
+
+	bool PhysicsWorld::OrderBodies() {
 		u64 structure = 0;
 		for (const Handle<Scene>& handle : SceneSystem::GetLoadedScenes()) {
 			if (const Scene* scene = handle.Get()) {
@@ -2513,10 +2523,11 @@ namespace Shalltear {
 			}
 		}
 		if (!_isOrderStale && structure == _orderedStructure) {
-			return;
+			return false;
 		}
 		_isOrderStale = false;
 		_orderedStructure = structure;
+		_hasNestedBodies = false;
 
 		++_orderStamp;
 		for (size_t index = 0; index < _bodies.size();) {
@@ -2538,46 +2549,199 @@ namespace Shalltear {
 			body->_nearestAncestor = Handle<Rigidbody>(ancestor);
 			body->_isNested = ancestor != nullptr;
 			body->_orderStamp = _orderStamp;
+			_hasNestedBodies |= body->_isNested;
 			++index;
+		}
+		return true;
+	}
+
+	void PhysicsWorld::FindInterpolated() {
+		_interpolatedBodies.clear();
+		for (const Handle<Rigidbody>& handle : _bodies) {
+			Rigidbody* body = handle.Get();
+			if (!body || body->_bodyBits == 0) {
+				continue;
+			}
+			const Rigidbody* ancestor = body->_isNested ? body->_nearestAncestor.Get() : nullptr;
+			body->_isInterpolated = (ancestor && ancestor->_isInterpolated) ||
+									(body->GetInterpolation() != RigidbodyInterpolation::None && !SceneOwnsTransform(*body));
+			if (body->_isInterpolated) {
+				_interpolatedBodies.push_back(handle);
+			}
+		}
+	}
+
+	struct PhysicsWorld::RigidMotion {
+		Vec3 from;
+		Vec3 to;
+		Quat turn;
+		bool isTurned;
+
+		RigidMotion(const Vec3& from, const Quat& fromRotation, const Vec3& to, const Quat& toRotation)
+			: from(from), to(to), turn((toRotation * fromRotation.Inverse()).Normalized()), isTurned(toRotation != fromRotation) {}
+
+		void Apply(Vec3& position, Quat& rotation) const {
+			if (isTurned) {
+				position = to + turn * (position - from);
+				rotation = (turn * rotation).Normalized();
+			} else {
+				position = to + (position - from);
+			}
+		}
+
+		f32 TurnAngle() const { return 2.0f * Vec3(turn.x, turn.y, turn.z).Length(); }
+
+		bool IsNoise() const {
+			return (to - from).LengthSquared() < MOVE_NOISE * MOVE_NOISE && TurnAngle() < MOVE_NOISE;
+		}
+	};
+
+	void PhysicsWorld::TakeMove(Rigidbody& body, const SceneObject& owner) {
+		if (_hasNestedBodies) {
+			body._oldPosesIdx = static_cast<u32>(_oldPoses.size());
+			_oldPoses.push_back(OldPoses{&body, body._syncedPosition, body._syncedRotation, body._stepPosition, body._stepRotation,
+										 body._previousStepPosition, body._previousStepRotation});
+		}
+
+		const RigidMotion shown(body._syncedPosition, body._syncedRotation, owner.GetWorldPosition(), owner.GetWorldRotation());
+		if (owner.GetLocalPosition() == body._syncedLocalPosition && owner.GetLocalRotation() == body._syncedLocalRotation) {
+			TakeAncestorMove(body, owner, shown);
+		} else {
+			TakeOwnMove(body, owner, shown);
+		}
+
+		PhysicsBackend::SetBodyTransform(PhysicsBackend::BodyHandle{body._bodyBits}, body._stepPosition, body._stepRotation);
+		StampTransform(body, owner);
+	}
+
+	void PhysicsWorld::TakeAncestorMove(Rigidbody& body, const SceneObject& owner, const RigidMotion& shown) const {
+		const Rigidbody* ancestor = body._isNested ? body._nearestAncestor.Get() : nullptr;
+		const OldPoses* before = ancestor && ancestor->_oldPosesIdx < _oldPoses.size() ? &_oldPoses[ancestor->_oldPosesIdx] : nullptr;
+		if (!before || before->body != ancestor) {
+			shown.Apply(body._stepPosition, body._stepRotation);
+			shown.Apply(body._previousStepPosition, body._previousStepRotation);
+			return;
+		}
+
+		// shown.Apply would open the damn joints
+		RigidMotion(before->stepPosition, before->stepRotation, ancestor->_stepPosition, ancestor->_stepRotation)
+			.Apply(body._stepPosition, body._stepRotation);
+		RigidMotion(before->previousStepPosition, before->previousStepRotation, ancestor->_previousStepPosition, ancestor->_previousStepRotation)
+			.Apply(body._previousStepPosition, body._previousStepRotation);
+		body._placed |= ancestor->_placed & PLACED_AXES;
+
+		// object between both bodies may have moved too
+		Vec3 position = body._syncedPosition;
+		Quat rotation = body._syncedRotation;
+		RigidMotion(before->shownPosition, before->shownRotation, ancestor->_syncedPosition, ancestor->_syncedRotation).Apply(position, rotation);
+		const RigidMotion remaining(position, rotation, owner.GetWorldPosition(), owner.GetWorldRotation());
+		if (!remaining.IsNoise()) {
+			remaining.Apply(body._stepPosition, body._stepRotation);
+			remaining.Apply(body._previousStepPosition, body._previousStepRotation);
+		}
+	}
+
+	void PhysicsWorld::TakeOwnMove(Rigidbody& body, const SceneObject& owner, const RigidMotion& shown) {
+		// drawn pose is up to 1 step behind
+		const PhysicsBackend::BodyHandle backendBody{body._bodyBits};
+		const f32 lag = body._isBlended ? Time::GetFixedDeltaTime() : 0.0f;
+		const Vec3 travel = PhysicsBackend::GetBodyLinearVelocity(backendBody) * lag;
+		const f32 noise = MOVE_NOISE + MOVE_NOISE_PER_METER * shown.to.Length();
+		for (size_t axis = 0; axis < 3; ++axis) {
+			const f32 moved = shown.to[axis] - shown.from[axis];
+			if (Math::Abs(moved) < Math::Max(Math::Abs(travel[axis]), noise)) {
+				body._stepPosition[axis] += moved;
+				body._previousStepPosition[axis] += moved;
+			} else {
+				body._stepPosition[axis] = shown.to[axis];
+				body._previousStepPosition[axis] = shown.to[axis];
+				body._placed |= static_cast<u8>(1u << axis);
+			}
+		}
+
+		if (!shown.isTurned) {
+			return;
+		}
+		if (shown.TurnAngle() < Math::Max(PhysicsBackend::GetBodyAngularVelocity(backendBody).Length() * lag, MOVE_NOISE)) {
+			body._stepRotation = (shown.turn * body._stepRotation).Normalized();
+			body._previousStepRotation = (shown.turn * body._previousStepRotation).Normalized();
+		} else {
+			body._stepRotation = owner.GetWorldRotation();
+			body._previousStepRotation = body._stepRotation;
+			body._placed |= PLACED_ROTATION;
+		}
+	}
+
+	void PhysicsWorld::TakeMoves() {
+		if (OrderBodies()) {
+			FindInterpolated();
+		}
+		_oldPoses.clear();
+		for (const Handle<Rigidbody>& handle : _interpolatedBodies) {
+			Rigidbody* body = ResolveSimulated(handle);
+			const SceneObject* owner = body ? body->GetOwner().Get() : nullptr;
+			if (owner && IsMoved(*body, *owner)) {
+				TakeMove(*body, *owner);
+			}
+		}
+	}
+
+	void PhysicsWorld::ShowSimulated() {
+		if (!_isAnyBlended) {
+			return;
+		}
+		_isAnyBlended = false;
+
+		TakeMoves();
+		for (const Handle<Rigidbody>& handle : _interpolatedBodies) {
+			Rigidbody* body = ResolveSimulated(handle);
+			if (body && (body->_isBlended || IsMovedByAncestor(*body))) {
+				WriteTransform(*body, body->_stepPosition, body->_stepRotation);
+			}
 		}
 	}
 
 	void PhysicsWorld::Interpolate(f32 alpha) {
-		if (_interpolatingCount == 0) {
+		if (_interpolatedBodies.empty()) {
 			return;
 		}
 
-		const f32 fixedStep = Time::GetFixedDeltaTime();
-
-		for (const Handle<Rigidbody>& handle : _bodies) {
-			Rigidbody* body = handle.Get();
-			if (!body || body->_bodyBits == 0 || SceneOwnsTransform(*body)) {
-				continue;
-			}
-			if (body->GetInterpolation() == RigidbodyInterpolation::None) {
+		TakeMoves();
+		for (const Handle<Rigidbody>& handle : _interpolatedBodies) {
+			Rigidbody* body = ResolveSimulated(handle);
+			if (!body) {
 				continue;
 			}
 
-			Vec3 position;
-			Quat rotation;
+			Vec3 position = body->_stepPosition;
+			Quat rotation = body->_stepRotation;
 			if (body->GetInterpolation() == RigidbodyInterpolation::Interpolate) {
-				position = Vec3::Lerp(body->_previousStepPosition, body->_stepPosition, alpha);
-				rotation = Quat::Slerp(body->_previousStepRotation, body->_stepRotation, alpha);
-			} else {
+				position = Vec3::Lerp(body->_previousStepPosition, position, alpha);
+				if (body->_previousStepRotation != rotation) {
+					rotation = Quat::Slerp(body->_previousStepRotation, rotation, alpha);
+				}
+			} else if (body->GetInterpolation() == RigidbodyInterpolation::Extrapolate) {
 				const PhysicsBackend::BodyHandle backendBody{body->_bodyBits};
 				const Vec3 velocity = PhysicsBackend::GetBodyLinearVelocity(backendBody);
 				const Vec3 spin = PhysicsBackend::GetBodyAngularVelocity(backendBody);
-				const f32 ahead = alpha * fixedStep;
-				position = body->_stepPosition + velocity * ahead;
-				if (spin.LengthSquared() > 0.0f) {
+				const f32 ahead = alpha * Time::GetFixedDeltaTime();
+				for (size_t axis = 0; axis < 3; ++axis) {
+					if ((body->_placed & (1u << axis)) == 0) {
+						position[axis] += velocity[axis] * ahead;
+					}
+				}
+				if (spin.LengthSquared() > 0.0f && (body->_placed & PLACED_ROTATION) == 0) {
 					const Quat spinQuat(spin.x, spin.y, spin.z, 0.0f);
-					rotation = (body->_stepRotation + spinQuat * body->_stepRotation * (0.5f * ahead)).Normalized();
-				} else {
-					rotation = body->_stepRotation;
+					rotation = (rotation + spinQuat * rotation * (0.5f * ahead)).Normalized();
 				}
 			}
 
-			WriteTransform(*body, position, rotation);
+			const bool isBlended = position != body->_stepPosition || rotation != body->_stepRotation;
+			if (isBlended || IsMovedByAncestor(*body)) {
+				WriteTransform(*body, position, rotation);
+				body->_isBlended = isBlended;
+				_isAnyBlended |= isBlended;
+			}
 		}
 	}
 
@@ -2853,18 +3017,26 @@ namespace Shalltear {
 
 		owner->SetWorldPosition(position);
 		owner->SetWorldRotation(rotation);
+		body._isBlended = false;
 
-		body._syncedPosition = owner->GetWorldPosition();
-		body._syncedRotation = owner->GetWorldRotation();
+		StampTransform(body, *owner);
+	}
+
+	void PhysicsWorld::StampTransform(Rigidbody& body, const SceneObject& owner) {
+		body._syncedPosition = owner.GetWorldPosition();
+		body._syncedRotation = owner.GetWorldRotation();
+		body._syncedLocalPosition = owner.GetLocalPosition();
+		body._syncedLocalRotation = owner.GetLocalRotation();
 	}
 
 	void PhysicsWorld::RestartSteps(Rigidbody& body, const SceneObject& owner) {
-		body._syncedPosition = owner.GetWorldPosition();
-		body._syncedRotation = owner.GetWorldRotation();
+		StampTransform(body, owner);
 		body._stepPosition = body._syncedPosition;
 		body._stepRotation = body._syncedRotation;
 		body._previousStepPosition = body._syncedPosition;
 		body._previousStepRotation = body._syncedRotation;
+		body._placed = PLACED_AXES | PLACED_ROTATION;
+		body._isBlended = false;
 		body._isSettled = false;
 	}
 

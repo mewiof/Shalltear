@@ -39,6 +39,7 @@ namespace {
 		LateUpdate,
 		Count,
 	};
+	constexpr RigidbodyInterpolation MODES[] = {RigidbodyInterpolation::None, RigidbodyInterpolation::Interpolate, RigidbodyInterpolation::Extrapolate};
 	constexpr RigidbodyInterpolation DRAWN_MODES[] = {RigidbodyInterpolation::Interpolate, RigidbodyInterpolation::Extrapolate};
 
 	class RigidbodyTransformFixture : public ::testing::Test {
@@ -164,6 +165,20 @@ namespace {
 			Script(moment) = {};
 		}
 
+		Vec3 SimulatedPosition(Handle<Rigidbody> body) {
+			Vec3 position;
+			bool isDone = false;
+			Script(Moment::AfterStep) = [&] {
+				position = body->GetOwner()->GetWorldPosition();
+				isDone = true;
+			};
+			while (!isDone) {
+				RunFrame();
+			}
+			Script(Moment::AfterStep) = {};
+			return position;
+		}
+
 		Handle<Rigidbody> AddBody(Handle<SceneObject> object, RigidbodyInterpolation mode, const Vec3& velocity) {
 			Handle<Rigidbody> body = object->AddComponent<Rigidbody>();
 			body->SetUseGravity(false);
@@ -182,6 +197,28 @@ namespace {
 	};
 
 } // anonymous namespace
+
+TEST_F(RigidbodyTransformFixture, SleepingBodyIsDrawnStill) {
+	for (const RigidbodyInterpolation mode : MODES) {
+		StartCase(144.0);
+		Handle<Rigidbody> body = MakeBody(Vec3{}, mode, Vec3{1.0f, 0.0f, 0.0f});
+		body->SetSleepThreshold(0.05f);
+		body->SetLinearDamping(2.0f);
+		for (u32 frame = 0; frame < 2000 && !body->IsSleeping(); ++frame) {
+			RunFrame();
+		}
+		ASSERT_TRUE(body->IsSleeping());
+
+		SceneObject& object = *body->GetOwner();
+		const f32 place = object.GetWorldPosition().x;
+		for (u32 frame = 0; frame < 30; ++frame) {
+			RunFrame();
+			EXPECT_EQ(object.GetWorldPosition().x, place);
+		}
+		body->WakeUp();
+		EXPECT_NEAR(SimulatedPosition(body).x, place, 1e-6f);
+	}
+}
 
 TEST_F(RigidbodyTransformFixture, ReleasedKinematicBodyStaysInPlace) {
 	for (const RigidbodyInterpolation mode : DRAWN_MODES) {

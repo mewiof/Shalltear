@@ -2476,7 +2476,8 @@ namespace Shalltear {
 			}
 
 			const PhysicsBackend::BodyHandle backendBody{body->_bodyBits};
-			if (!PhysicsBackend::IsBodyAwake(backendBody)) {
+			const bool isAwake = PhysicsBackend::IsBodyAwake(backendBody);
+			if (!isAwake && body->_isSettled) {
 				continue;
 			}
 
@@ -2484,10 +2485,11 @@ namespace Shalltear {
 			Quat rotation;
 			PhysicsBackend::GetBodyTransform(backendBody, position, rotation);
 
-			body->_previousStepPosition = body->_stepPosition;
-			body->_previousStepRotation = body->_stepRotation;
+			body->_previousStepPosition = isAwake ? body->_stepPosition : position;
+			body->_previousStepRotation = isAwake ? body->_stepRotation : rotation;
 			body->_stepPosition = position;
 			body->_stepRotation = rotation;
+			body->_isSettled = !isAwake;
 
 			WriteTransform(*body, position, rotation);
 		}
@@ -2807,6 +2809,7 @@ namespace Shalltear {
 		body._stepRotation = body._syncedRotation;
 		body._previousStepPosition = body._syncedPosition;
 		body._previousStepRotation = body._syncedRotation;
+		body._isSettled = false;
 	}
 
 } // namespace Shalltear

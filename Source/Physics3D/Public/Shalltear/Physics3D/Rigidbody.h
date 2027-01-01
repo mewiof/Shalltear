@@ -169,6 +169,8 @@ namespace Shalltear {
 		Vec3 _previousStepPosition{};
 		Quat _previousStepRotation = Quat::Identity();
 
+		bool _isSettled = false;
+
 		Vec3 _pendingLinearVelocity{};
 		Vec3 _pendingAngularVelocity{};
 	};

@@ -335,6 +335,9 @@ namespace Shalltear {
 		// only writer of scene transforms + the synced baseline
 		static void WriteTransform(Rigidbody& body, const Vec3& position, const Quat& rotation);
 
+		// object and body must have same pose
+		static void RestartSteps(Rigidbody& body, const SceneObject& owner);
+
 		Island _islands[ISLAND_CAPACITY];
 		u32 _islandCount = 0;
 		const PhysicsSettings* _settings = nullptr;

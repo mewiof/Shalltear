@@ -217,25 +217,19 @@ namespace Shalltear {
 			PhysicsBackend::SetBodyLinearVelocity(backendBody, Vec3{});
 			PhysicsBackend::SetBodyAngularVelocity(backendBody, Vec3{});
 
-			Vec3 position;
-			Quat rotation;
-			if (_heldSimulated) {
-				PhysicsBackend::GetBodyTransform(backendBody, position, rotation);
-				WriteTransform(*body, position, rotation);
-			} else if (SceneObject* owner = body->GetOwner().Get()) {
-				position = owner->GetWorldPosition();
-				rotation = owner->GetWorldRotation();
-				PhysicsBackend::SetBodyTransform(backendBody, position, rotation);
-				body->_syncedPosition = position;
-				body->_syncedRotation = rotation;
-			} else {
+			SceneObject* owner = body->GetOwner().Get();
+			if (!owner) {
 				continue;
 			}
-
-			body->_stepPosition = position;
-			body->_stepRotation = rotation;
-			body->_previousStepPosition = position;
-			body->_previousStepRotation = rotation;
+			if (_heldSimulated) {
+				Vec3 position;
+				Quat rotation;
+				PhysicsBackend::GetBodyTransform(backendBody, position, rotation);
+				WriteTransform(*body, position, rotation);
+			} else {
+				PhysicsBackend::SetBodyTransform(backendBody, owner->GetWorldPosition(), owner->GetWorldRotation());
+			}
+			RestartSteps(*body, *owner);
 		}
 		_heldBodies.clear();
 	}
@@ -326,12 +320,7 @@ namespace Shalltear {
 		body._pendingLinearVelocity = Vec3{};
 		body._pendingAngularVelocity = Vec3{};
 
-		body._syncedPosition = position;
-		body._syncedRotation = rotation;
-		body._stepPosition = position;
-		body._stepRotation = rotation;
-		body._previousStepPosition = position;
-		body._previousStepRotation = rotation;
+		RestartSteps(body, *owner);
 
 		RehomeColliders();
 
@@ -2459,28 +2448,19 @@ namespace Shalltear {
 			}
 
 			const PhysicsBackend::BodyHandle backendBody{body->_bodyBits};
-			const Vec3 position = owner->GetWorldPosition();
-			const Quat rotation = owner->GetWorldRotation();
-
 			if (sceneOwned) {
+				RestartSteps(*body, *owner);
 				// per step (stale target should still move body)
-				PhysicsBackend::SetBodyTargetTransform(backendBody, position, rotation, deltaSeconds);
-				body->_syncedPosition = position;
-				body->_syncedRotation = rotation;
+				PhysicsBackend::SetBodyTargetTransform(backendBody, body->_syncedPosition, body->_syncedRotation, deltaSeconds);
 				continue;
 			}
 
-			if (position == body->_syncedPosition && rotation == body->_syncedRotation) {
+			if (owner->GetWorldPosition() == body->_syncedPosition && owner->GetWorldRotation() == body->_syncedRotation) {
 				continue;
 			}
 
-			PhysicsBackend::SetBodyTransform(backendBody, position, rotation);
-			body->_syncedPosition = position;
-			body->_syncedRotation = rotation;
-			body->_stepPosition = position;
-			body->_stepRotation = rotation;
-			body->_previousStepPosition = position;
-			body->_previousStepRotation = rotation;
+			RestartSteps(*body, *owner);
+			PhysicsBackend::SetBodyTransform(backendBody, body->_stepPosition, body->_stepRotation);
 		}
 	}
 
@@ -2818,6 +2798,15 @@ namespace Shalltear {
 
 		body._syncedPosition = owner->GetWorldPosition();
 		body._syncedRotation = owner->GetWorldRotation();
+	}
+
+	void PhysicsWorld::RestartSteps(Rigidbody& body, const SceneObject& owner) {
+		body._syncedPosition = owner.GetWorldPosition();
+		body._syncedRotation = owner.GetWorldRotation();
+		body._stepPosition = body._syncedPosition;
+		body._stepRotation = body._syncedRotation;
+		body._previousStepPosition = body._syncedPosition;
+		body._previousStepRotation = body._syncedRotation;
 	}
 
 } // namespace Shalltear

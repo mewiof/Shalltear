@@ -269,6 +269,14 @@ TEST_F(EditorGizmosFixture, CameraFrustumFollowsCamerasProjection) {
 	EXPECT_GT(Reach(), farther);
 }
 
+TEST_F(EditorGizmosFixture, CameraFrustumReachesDistantFarPlane) {
+	Handle<SceneObject> object = MakeObject("Camera");
+	object->AddComponent<Camera>()->SetFarPlane(200000.0f);
+	EditorSelection::Select(Handle<Object>(object.Get()));
+	Draw();
+	EXPECT_GT(Reach(), 200000.0f);
+}
+
 TEST_F(EditorGizmosFixture, LightsSelectedGizmoShowsExtentTypeMeans) {
 	Handle<SceneObject> object = MakeObject("Light");
 	Handle<Light> light = object->AddComponent<Light>();

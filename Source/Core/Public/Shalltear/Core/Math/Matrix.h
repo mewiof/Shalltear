@@ -367,7 +367,7 @@ namespace Shalltear {
 
 		[[nodiscard]] constexpr Vec3 ProjectPoint(const Vec3& p) const noexcept {
 			Vec4 v = *this * Vec4(p, 1.0f);
-			if (Math::Abs(v.w) <= Math::EPSILON) {
+			if (v.w == 0.0f) {
 				return Vec3::Zero();
 			}
 			return v.XYZ() / v.w;

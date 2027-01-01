@@ -362,6 +362,20 @@ TEST(ViewportOpsRayTest, ProjectAndUnprojectRoundTrip) {
 	}
 }
 
+TEST(ViewportOpsRayTest, RayHitsItsPixelAtLongRange) {
+	TestView view = MakeView(Vec3(1.0f, 2.0f, -6.0f), 25.0f, -10.0f);
+	const Vec3 world(2.0f, 1.0f, 30.0f);
+	for (const f32 farPlane : {1000.0f, 200000.0f, 1e7f}) {
+		view.projection = Mat4::PerspectiveReverseZ(60.0f, 2.0f, 0.1f, farPlane);
+		Vec2 px{};
+		ASSERT_TRUE(Ops::ProjectToViewport(view.projection * view.view, world, view.sizePx, px));
+		const Ray ray = Ops::BuildViewportRay(view.view, view.projection, px, view.sizePx);
+		const f32 along = Vec3::Dot(world - ray.origin, ray.direction);
+		EXPECT_GT(along, 0.0f);
+		EXPECT_LT((world - ray.GetPoint(along)).Length(), 0.02f);
+	}
+}
+
 TEST(ViewportOpsRayTest, PointsBehindTheEyeDoNotProject) {
 	TestView view = MakeView();
 	Mat4 viewProjection = view.projection * view.view;

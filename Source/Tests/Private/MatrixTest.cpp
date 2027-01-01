@@ -189,6 +189,14 @@ TEST(MatrixTest, PerspectiveDepthRange) {
 	EXPECT_NEAR(center.y, 0.0f, 1e-5f);
 }
 
+TEST(MatrixTest, ProjectPointReachesDistantFarPlane) {
+	for (const f32 farPlane : {1000.0f, 200000.0f, 1e7f}) {
+		const Mat4 inverse = Mat4::PerspectiveReverseZ(90.0f, 1.0f, 0.1f, farPlane).Inverse();
+		EXPECT_VEC3_NEAR((inverse.ProjectPoint(Vec3(0.5f, -0.25f, 0.0f)) / farPlane), 0.5f, -0.25f, 1.0f);
+	}
+	EXPECT_EQ(Mat4().ProjectPoint(Vec3::One()), Vec3::Zero());
+}
+
 TEST(MatrixTest, Orthographic) {
 	Mat4 proj = Mat4::Orthographic(-10.0f, 10.0f, -5.0f, 5.0f, 0.0f, 100.0f);
 	EXPECT_VEC3_NEAR(proj.TransformPoint(Vec3(-10.0f, -5.0f, 0.0f)), -1.0f, -1.0f, 0.0f);

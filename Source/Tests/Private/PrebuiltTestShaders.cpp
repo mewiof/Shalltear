@@ -26,7 +26,7 @@ using namespace Shalltear;
 
 namespace {
 
-	constexpr const char* FIXTURE_FOLDER = "Fixtures/Graphics/";
+	constexpr const char* FIXTURE_FOLDERS[] = {"Fixtures/Graphics/", "Fixtures/VisualEffects/"};
 	constexpr const char* NEW_SHADER = "New Shader.hlsl";
 
 	bool WriteNewShaderSource(const std::filesystem::path& path) {
@@ -49,9 +49,9 @@ int Shalltear::TestHelpers::CookTestShaders(const char* output) {
 		return 2;
 	}
 	const fs::path engineAssets = Checkout::Find("EngineAssets");
-	const fs::path fixtures = Checkout::Find("Source/Tests/Fixtures/Graphics");
-	if (engineAssets.empty() || fixtures.empty()) {
-		std::fprintf(stderr, "EngineAssets or Source/Tests/Fixtures/Graphics not found. Run from inside checkout\n");
+	const fs::path tests = Checkout::Find("Source/Tests/Fixtures").parent_path();
+	if (engineAssets.empty() || tests.empty()) {
+		std::fprintf(stderr, "EngineAssets or Source/Tests/Fixtures not found. Run from inside checkout\n");
 		return 3;
 	}
 	ImportTier::Install();
@@ -64,10 +64,12 @@ int Shalltear::TestHelpers::CookTestShaders(const char* output) {
 	std::error_code ec;
 	const fs::path root = fs::temp_directory_path() /
 						  ("shalltear_test_shaders_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-	fs::create_directories(root / FIXTURE_FOLDER, ec);
-	for (const auto& entry : fs::directory_iterator(fixtures, ec)) {
-		if (entry.path().extension() == ".hlsl" || entry.path().extension() == ".hlsli") {
-			fs::copy_file(entry.path(), root / FIXTURE_FOLDER / entry.path().filename(), fs::copy_options::overwrite_existing, ec);
+	for (const char* folder : FIXTURE_FOLDERS) {
+		fs::create_directories(root / folder, ec);
+		for (const auto& entry : fs::directory_iterator(tests / folder, ec)) {
+			if (entry.path().extension() == ".hlsl" || entry.path().extension() == ".hlsli") {
+				fs::copy_file(entry.path(), root / folder / entry.path().filename(), fs::copy_options::overwrite_existing, ec);
+			}
 		}
 	}
 	if (!WriteNewShaderSource(root / NEW_SHADER)) {
@@ -81,9 +83,11 @@ int Shalltear::TestHelpers::CookTestShaders(const char* output) {
 	AssetDatabase::Initialize();
 
 	std::vector<str> sources{"project://" + str(NEW_SHADER)};
-	for (const auto& entry : fs::directory_iterator(root / FIXTURE_FOLDER, ec)) {
-		if (entry.path().extension() == ".hlsl") {
-			sources.push_back("project://" + str(FIXTURE_FOLDER) + entry.path().filename().generic_string());
+	for (const char* folder : FIXTURE_FOLDERS) {
+		for (const auto& entry : fs::directory_iterator(root / folder, ec)) {
+			if (entry.path().extension() == ".hlsl") {
+				sources.push_back("project://" + str(folder) + entry.path().filename().generic_string());
+			}
 		}
 	}
 	for (const auto& entry : fs::recursive_directory_iterator(engineAssets / "Shaders", ec)) {

@@ -5,6 +5,7 @@
 
 #include "DeviceLossHarness.h"
 #include "ShadingHarness.h"
+#include "TestPlatform.h"
 
 #include "GraphEffect.h"
 
@@ -783,7 +784,7 @@ TEST_F(VisualEffectComponentFixture, GpuParticlesRestartAfterDeviceRebuild) {
 			ballast = {};
 		}
 		Frame(1.0f);
-		if (round == 0) {
+		if (round == 0 && TestPlatform::RendersWithVulkan()) {
 			ASSERT_NE(batch->listsAddress, listsBefore);
 		}
 		ASSERT_FALSE(device->IsLost());

@@ -48,7 +48,7 @@ SHADER_FILE = "ShalltearTestShaders.slprebuilt"
 COOK_SHADERS_FLAG = "--shalltear-cook-test-shaders"
 COOK_TIMEOUT = 1800
 FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
-SHADER_INPUTS =("EngineAssets/Shaders", "Source/Tests/Fixtures/Graphics", "CMake/Toolchains/WebVersions.json")
+SHADER_INPUTS =("EngineAssets/Shaders", "Source/Tests/Fixtures/Graphics", "Source/Tests/Fixtures/VisualEffects", "CMake/Toolchains/WebVersions.json")
 HOST_TREES =(("build-static-release", "build-static", "build-release", "build") if toolchain.HOST_IS_WINDOWS else
 			  ("build-linux-static-release", "build-linux-static", "build-linux-release", "build-linux"))
 

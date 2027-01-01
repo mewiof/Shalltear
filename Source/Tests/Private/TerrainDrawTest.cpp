@@ -39,6 +39,40 @@ TEST_F(TerrainDrawTest, DrawsOncePerPass) {
 	RenderSystem::DestroyViewTarget(target);
 }
 
+TEST_F(TerrainDrawTest, LongRangeDrawsBelowHeight0) {
+	if (!Ready()) {
+		GTEST_SKIP() << "no Vulkan device or engine shaders didn't import";
+	}
+	Handle<Scene> scene = SceneSystem::CreateScene("Ground");
+	AddSun(scene, Vec3(50.0f, 30.0f, 0.0f), false);
+	MakeTerrain(scene, Shape::Rolling, 1)->GetOwner()->SetLocalPosition(Vec3(0.0f, -200.0f, 0.0f));
+	SceneSystem::EndFrame();
+	const Vec3 eye(100.0f, 10.0f, 100.0f);
+	ASSERT_TRUE(Settle(eye));
+	const ViewTargetId target = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(target, INVALID_VIEW_TARGET);
+	const auto lit = [&](f32 farPlane) {
+		ViewDesc desc = Looking(eye, Vec3(500.0f, -200.0f, 500.0f), 60.0f);
+		desc.projection = Mat4::PerspectiveReverseZ(60.0f, 1.0f, 0.1f, farPlane);
+		RenderSystem::SubmitView(target, desc);
+		RenderSystem::RenderAll();
+		Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		EXPECT_TRUE(RenderSystem::ReadbackViewTarget(target, pixels, size));
+		u32 count = 0;
+		for (size_t at = 0; at + 3 < pixels.size(); at += 4) {
+			count += pixels[at] > 24 ? 1u : 0u;
+		}
+		return count;
+	};
+	const u32 expected = lit(5000.0f);
+	ASSERT_GT(expected, 1000u);
+	EXPECT_EQ(lit(20000.0f), expected);
+	EXPECT_EQ(lit(1e6f), expected);
+	EXPECT_EQ(lit(100.0f), 0u);
+	RenderSystem::DestroyViewTarget(target);
+}
+
 TEST_F(TerrainDrawTest, LitTerrainMatchesAtTexels) {
 	if (!Ready()) {
 		GTEST_SKIP() << "no Vulkan device or engine shaders didn't import";

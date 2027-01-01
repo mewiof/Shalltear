@@ -810,6 +810,48 @@ TEST_F(OffscreenViewFixture, ViewDrawsOnlyScenesItNames) {
 	SceneSystem::UnloadScene(level);
 }
 
+TEST_F(OffscreenViewFixture, LongRangeDrawsBelowHeight0) {
+	if (!RenderSystem::IsRenderingAvailable()) {
+		GTEST_SKIP() << "no Vulkan device available";
+	}
+	Handle<Scene> level = SceneSystem::CreateScene("Level");
+	Handle<SceneObject> cube = AddCube(level, 0.0f);
+	if (!cube.IsValid()) {
+		GTEST_SKIP();
+	}
+	cube->SetLocalPosition(Vec3(0.0f, -2.0f, 0.0f));
+	Handle<SceneObject> eye = SceneSystem::CreateObject("Eye", level);
+	eye->SetLocalPosition(Vec3(0.0f, -2.0f, -5.0f));
+	Handle<Camera> camera = eye->AddComponent<Camera>();
+	camera->SetBackgroundType(BackgroundType::SolidColor);
+	SceneSystem::EndFrame();
+
+	ViewTargetId target = RenderSystem::CreateViewTarget({64, 64});
+	ASSERT_NE(target, INVALID_VIEW_TARGET);
+	const auto lit = [&](f32 nearPlane, f32 farPlane) {
+		camera->SetNearPlane(nearPlane);
+		camera->SetFarPlane(farPlane);
+		RenderSystem::SubmitCameras(target, {&camera, 1});
+		RenderSystem::RenderAll();
+		Vector<u8> pixels{GetMemoryResource(MemTag::Graphics)};
+		Vec2I size{};
+		EXPECT_TRUE(RenderSystem::ReadbackViewTarget(target, pixels, size));
+		u32 left = 0;
+		u32 right = 0;
+		CountHalves(pixels, size, left, right);
+		return left + right;
+	};
+	const u32 expected = lit(0.1f, 1000.0f);
+	ASSERT_GT(expected, 40u);
+	EXPECT_EQ(lit(0.1f, 20000.0f), expected);
+	EXPECT_EQ(lit(0.01f, 2000.0f), expected);
+	EXPECT_EQ(lit(0.01f, 1e7f), expected);
+	EXPECT_EQ(lit(0.1f, 3.0f), 0u);
+
+	RenderSystem::DestroyViewTarget(target);
+	SceneSystem::UnloadScene(level);
+}
+
 TEST_F(OffscreenViewFixture, DeadFilterSceneDrawsAll) {
 	if (!RenderSystem::IsRenderingAvailable()) {
 		GTEST_SKIP() << "no Vulkan device available";

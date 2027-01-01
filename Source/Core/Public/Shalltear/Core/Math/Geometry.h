@@ -95,8 +95,8 @@ namespace Shalltear {
 
 		[[nodiscard]] Plane Normalized() const noexcept {
 			f32 length = normal.Length();
-			if (length <= Math::EPSILON) {
-				return Plane();
+			if (length == 0.0f) {
+				return *this;
 			}
 			f32 inverse = 1.0f / length;
 			return Plane(normal * inverse, distance * inverse);

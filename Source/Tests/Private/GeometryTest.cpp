@@ -31,6 +31,17 @@ TEST(GeometryTest, PlaneFromPoints) {
 	EXPECT_NEAR(plane.distance, 0.0f, 1e-5f);
 }
 
+TEST(GeometryTest, PlaneNormalizesShortNormals) {
+	for (const f32 scale : {1e6f, 1.0f, 1e-5f, 1e-8f, 1e-15f}) {
+		const Plane plane = Plane(Vec3(0.0f, -0.6f, 0.8f) * scale, -3.0f * scale).Normalized();
+		EXPECT_VEC3_NEAR(plane.normal, 0.0f, -0.6f, 0.8f);
+		EXPECT_NEAR(plane.distance, -3.0f, 1e-4f);
+	}
+	const Plane noNormal = Plane(Vec3::Zero(), -2.0f).Normalized();
+	EXPECT_EQ(noNormal.normal, Vec3::Zero());
+	EXPECT_EQ(noNormal.distance, -2.0f);
+}
+
 TEST(GeometryTest, PlaneRaycast) {
 	Plane floor = Plane::FromPointNormal(Vec3::Zero(), Vec3::Up());
 	f32 enter = 0.0f;
@@ -178,6 +189,51 @@ TEST(GeometryTest, FrustumMovesWithCamera) {
 	Frustum frustum = Frustum::FromMatrix(Mat4::Perspective(60.0f, 1.0f, 0.1f, 100.0f) * view);
 	EXPECT_TRUE(frustum.Contains(Vec3(100.0f, 0.0f, 10.0f)));
 	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, 0.0f, 10.0f)));
+}
+
+TEST(GeometryTest, FrustumWorksAtLongRange) {
+	const Vec3 eye(30.0f, 5.0f, -40.0f);
+	const Quat rotation = Quat::FromEuler(12.0f, 35.0f, 0.0f);
+	const Mat4 view = Mat4::TRS(eye, rotation, Vec3::One()).Inverse();
+	const auto ahead = [&](f32 depth) { return eye + rotation * Vec3(0.3f, -0.4f, 1.0f) * depth; };
+	const f32 ranges[][2] = {{0.1f, 1000.0f}, {0.1f, 20000.0f}, {0.01f, 2000.0f}, {0.01f, 1e7f}};
+	for (const auto& range : ranges) {
+		const f32 farPlane = range[1];
+		const Frustum frustum = Frustum::FromMatrix(Mat4::PerspectiveReverseZ(60.0f, 1.5f, range[0], farPlane) * view);
+		for (const f32 depth : {20.0f, farPlane * 0.5f, farPlane * 0.99f}) {
+			ASSERT_LT(ahead(depth).y, 0.0f);
+			EXPECT_TRUE(frustum.Contains(ahead(depth)));
+			EXPECT_TRUE(frustum.Intersects(Sphere(ahead(depth), 1.0f)));
+			EXPECT_TRUE(frustum.Intersects(AABB::FromCenterExtents(ahead(depth), Vec3::One())));
+		}
+		const Vec3 beyond = ahead(farPlane * 1.01f);
+		EXPECT_FALSE(frustum.Contains(beyond));
+		EXPECT_FALSE(frustum.Intersects(Sphere(beyond, 1.0f)));
+		EXPECT_FALSE(frustum.Intersects(AABB::FromCenterExtents(beyond, Vec3::One())));
+		EXPECT_FALSE(frustum.Contains(ahead(range[0] * 0.5f)));
+	}
+}
+
+TEST(GeometryTest, FrustumWorksWithoutFarPlane) {
+	Mat4 projection = Mat4::PerspectiveReverseZ(90.0f, 1.0f, 0.1f, 100.0f);
+	projection(2, 2) = 0.0f;
+	projection(2, 3) = 0.1f;
+	const Frustum frustum = Frustum::FromMatrix(projection);
+	EXPECT_TRUE(frustum.Contains(Vec3(0.0f, -10.0f, 20.0f)));
+	EXPECT_TRUE(frustum.Intersects(Sphere(Vec3(0.0f, -1e6f, 2e6f), 1.0f)));
+	EXPECT_TRUE(frustum.Intersects(AABB::FromCenterExtents(Vec3(0.0f, -1e6f, 2e6f), Vec3::One())));
+	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, 0.0f, 0.05f)));
+	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, -30.0f, 20.0f)));
+}
+
+TEST(GeometryTest, OrthographicFrustumWorksAtLongRange) {
+	const Frustum frustum = Frustum::FromMatrix(Mat4::OrthographicReverseZ(-10.0f, 10.0f, -10.0f, 10.0f, -200000.0f, 200000.0f));
+	EXPECT_TRUE(frustum.Contains(Vec3(0.0f, -5.0f, 0.0f)));
+	EXPECT_TRUE(frustum.Contains(Vec3(0.0f, -5.0f, -199000.0f)));
+	EXPECT_TRUE(frustum.Contains(Vec3(0.0f, -5.0f, 199000.0f)));
+	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, -5.0f, -201000.0f)));
+	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, -5.0f, 201000.0f)));
+	EXPECT_FALSE(frustum.Contains(Vec3(0.0f, -15.0f, 0.0f)));
 }
 
 TEST(GeometryTest, RectIAccessors) {

@@ -130,12 +130,19 @@ namespace Shalltear {
 
 		struct LoadScopeCtx {
 			std::unordered_map<u64, u64> map;
+			// parts of prefab instances, original -> copy
+			std::unordered_map<u64, u64> copies;
 			Scene* scene = nullptr;
 			SceneInternal::SceneAssetBinder assets;
 		};
 
 		bool LoadScopeToHandle(void* user, const Guid& guid, StringHash, u64* outId) {
 			LoadScopeCtx* ctx = static_cast<LoadScopeCtx*>(user);
+			if (guid.high == SLT_LIVE_SENTINEL) {
+				const auto copy = ctx->copies.find(guid.low);
+				*outId = copy != ctx->copies.end() ? copy->second : guid.low;
+				return true;
+			}
 			if (guid.high != SLT_LOCAL_SENTINEL) {
 				return ctx->assets.Resolve(ctx->scene, guid, outId);
 			}
@@ -951,59 +958,6 @@ namespace Shalltear {
 			return document;
 		}
 
-		SceneDocument* BuildDocumentFromSubtree(SceneObject& root, bool binary) {
-			SceneDocument* document = NewDocument(root.name, binary);
-			document->isPrefab = true;
-
-			u64 nextId = 1;
-			RowMap map;
-			struct Minter {
-				u64* nextId;
-				RowMap* map;
-				void Visit(SceneObject& node) {
-					if (node.IsPendingDestroy()) {
-						return;
-					}
-					SceneInternalAccess::LocalIdOf(node) = (*nextId)++;
-					map->objects[node.GetInstanceId()] = {node.GetLocalId(), SceneObject::GetReflectType()->name.GetValue()};
-					for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-						if (slot.ptr->IsPendingDestroy()) {
-							continue;
-						}
-						SceneInternalAccess::LocalIdOf(*slot.ptr) = (*nextId)++;
-						map->objects[slot.ptr->GetInstanceId()] = {slot.ptr->GetLocalId(), slot.type->name.GetValue()};
-					}
-					for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-						Visit(*child);
-					}
-				}
-			};
-			Minter minter{&nextId, &map};
-			minter.Visit(root);
-
-			ScopedHandleResolver scope({&SaveScopeToGuid, nullptr, &map});
-			struct Emitter {
-				SceneDocument* document;
-				const RowMap* map;
-				void Visit(SceneObject& node, u64 parentRowId) {
-					if (node.IsPendingDestroy()) {
-						return;
-					}
-					SceneDocumentRow row = BuildObjectRow(*document, *map, node, parentRowId);
-					u64 rowId = row.id;
-					document->rows.push_back(std::move(row));
-					for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-						Visit(*child, rowId);
-					}
-				}
-			};
-			Emitter emitter{document, &map};
-			emitter.Visit(root, 0);
-			document->nextLocalId = nextId;
-			ReportPreservedRows(*document, root.name);
-			return document;
-		}
-
 		SceneDocument* BuildVariantDocument(const Guid& basePrefab, const Path& path) {
 			SceneDocument* document = NewDocument(SceneNameFromPath(path), false);
 			document->isPrefab = true;
@@ -1204,6 +1158,11 @@ namespace Shalltear {
 			const SceneDocument* document = nullptr;
 			Scene* scene = nullptr;
 
+			bool isCopy = false;
+			SceneObject* copyParent = nullptr;
+			// instance row -> original instance root
+			std::unordered_map<u64, u64> originals;
+
 			std::unordered_set<u64> layerOwned;
 			std::unordered_set<u64> skipped;
 
@@ -1279,7 +1238,7 @@ namespace Shalltear {
 					SceneInternalAccess::LocalIdOf(target) = 0;
 					return false;
 				}
-				SceneInternalAccess::LocalIdOf(target) = rowId;
+				SceneInternalAccess::LocalIdOf(target) = it.isCopy ? 0 : rowId;
 				it.loadCtx.map[rowId] = target.GetInstanceId();
 				return true;
 			}
@@ -1389,6 +1348,15 @@ namespace Shalltear {
 				if (!record) {
 					return nullptr;
 				}
+				if (it.isCopy) {
+					record->sceneRowId = 0;
+					auto* source = static_cast<SceneObject*>(ObjectRegistry::Resolve(it.originals[row.id]));
+					for (const auto& [key, original] : FindInstanceRecord(*source)->correspondence) {
+						if (const auto copy = record->correspondence.find(key); copy != record->correspondence.end()) {
+							it.loadCtx.copies[original->GetInstanceId()] = copy->second->GetInstanceId();
+						}
+					}
+				}
 				for (const AddedObjectOp& op : row.overrides.addedObjects) {
 					const auto added = it.addedRoots.find(op.rootRowId);
 					if (added == it.addedRoots.end() || added->second == NO_PLACE) {
@@ -1422,7 +1390,7 @@ namespace Shalltear {
 				if (IsAddedRow(it, row)) {
 					return;
 				}
-				SceneObject* parent = nullptr;
+				SceneObject* parent = it.copyParent;
 				if (row.parent != 0) {
 					auto found = it.objectByRowId.find(row.parent);
 					if (found == it.objectByRowId.end()) {
@@ -1432,7 +1400,7 @@ namespace Shalltear {
 					}
 				}
 				LinkRow(it, place, parent, -1);
-				if (SceneObject* top = it.built[place].object; top && !parent) {
+				if (SceneObject* top = it.built[place].object; top && parent == it.copyParent) {
 					it.tops.push_back(top);
 				}
 			}
@@ -1472,6 +1440,9 @@ namespace Shalltear {
 						SceneInternalAccess::DeriveScaleKind(*entry.object);
 						SceneInternalAccess::MarkWorldDirty(*entry.object);
 					}
+				}
+				if (it.isCopy) {
+					return;
 				}
 				u64 maxRowId = 0;
 				for (const SceneDocumentRow& row : it.document->rows) {
@@ -1560,6 +1531,20 @@ namespace Shalltear {
 			}
 			DestroySceneIntegration(integration);
 			return true;
+		}
+
+		SceneObject* InstantiateCopy(const SceneDocument& document, const RowMap& map, Scene& scene, SceneObject* parent) {
+			SceneIntegration* integration = CreateSceneIntegration(document, scene);
+			integration->isCopy = true;
+			integration->copyParent = parent;
+			for (const auto& [instanceId, rowId] : map.instanceRoots) {
+				integration->originals[rowId] = instanceId;
+			}
+			while (!StepSceneIntegration(*integration, std::chrono::steady_clock::time_point::max())) {
+			}
+			SceneObject* copy = integration->tops.empty() ? nullptr : integration->tops.front();
+			DestroySceneIntegration(integration);
+			return copy;
 		}
 
 		namespace {

@@ -695,7 +695,7 @@ namespace Shalltear {
 					u64 resolved = 0;
 					const Guid& guid = op.value.handleGuid;
 					// target may not be loaded yet
-					if (ctx.fixups && !declaringDoc && guid.high == SLT_LOCAL_SENTINEL) {
+					if (ctx.fixups && !declaringDoc && (guid.high == SLT_LOCAL_SENTINEL || guid.high == SLT_LIVE_SENTINEL)) {
 						ctx.fixups->push_back({fieldPtr, op.value.handlePointee, guid});
 						deferred = true;
 						continue;
@@ -1301,6 +1301,16 @@ namespace Shalltear {
 			return GetState().ownerById.contains(instanceId);
 		}
 
+		bool CopyRowToGuid(void* user, u64 instanceId, Guid* outGuid, StringHash* outPointeeType) {
+			const RowMap* map = static_cast<const RowMap*>(user);
+			if (!map->objects.contains(instanceId) && GetState().ownerById.contains(instanceId)) {
+				*outGuid = Guid{instanceId, SLT_LIVE_SENTINEL};
+				*outPointeeType = StringHash();
+				return true;
+			}
+			return PrefabRowToGuid(user, instanceId, outGuid, outPointeeType);
+		}
+
 		struct RowDomain {
 			u64 seed = 0;
 			Vector<PrefabFileRef> hops{GetMemoryResource(MemTag::Scene)};
@@ -1791,102 +1801,22 @@ namespace Shalltear {
 			return Handle<SceneObject>();
 		}
 
-		if (sourceScene && SceneInternalAccess::PrefabRecordOf(*source) != 0) {
-			PrefabInstanceRecord* record = FindInstanceRecord(*source);
-			if (record) {
-				RecordInstanceOverridesInternal(*record);
-
-				ComposeContext ctx;
-				ctx.scene = targetScene;
-				PrefabAsset* leafAsset = nullptr;
-				SceneObject* root = ComposeChain(ctx, record->prefabGuid, &record->liveOverrides, nullptr,
-												 Guid{}, parent, -1, 0, {}, {}, &leafAsset);
-				if (!root) {
-					return Handle<SceneObject>();
-				}
-				for (const AddedObjectOp& op : record->liveOverrides.addedObjects) {
-					SceneObject* addedRoot = op.liveRoot.Get();
-					if (!addedRoot) {
-						continue;
-					}
-					u64 relKey = FoldPath(0, op.parent);
-					auto corrIt = ctx.correspondence.find(relKey);
-					if (corrIt == ctx.correspondence.end()) {
-						continue;
-					}
-					Handle<SceneObject> cloned = Instantiate(Handle<SceneObject>(addedRoot),
-															 Handle<SceneObject>(static_cast<SceneObject*>(corrIt->second)));
-					if (SceneObject* clonedRoot = cloned.Get()) {
-						clonedRoot->SetSiblingIndex(op.insertIndex);
-					}
-				}
-				CreateRecord(ctx, *targetScene, *root, record->prefabGuid, leafAsset, 0);
-				DeriveAndDispatch(ctx, *root, true);
-				return Handle<SceneObject>(root);
-			}
+		if (PrefabInstanceRecord* record = FindInstanceRecord(*source)) {
+			RecordInstanceOverridesInternal(*record);
 		}
+		RefreshOverridesBelow(*source);
 
-		std::unordered_map<u64, u64> savedIds;
-		struct IdSnapshotter {
-			std::unordered_map<u64, u64>* saved;
-			void Visit(SceneObject& node) {
-				(*saved)[node.GetInstanceId()] = node.GetLocalId();
-				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-					(*saved)[slot.ptr->GetInstanceId()] = slot.ptr->GetLocalId();
-				}
-				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-					Visit(*child);
-				}
-			}
-		};
-		IdSnapshotter snapshotter{&savedIds};
-		snapshotter.Visit(*source);
-
-		SceneDocument* document = BuildDocumentFromSubtree(*source, false);
-
-		struct IdRestorer {
-			const std::unordered_map<u64, u64>* saved;
-			void Visit(SceneObject& node) {
-				SceneInternalAccess::LocalIdOf(node) = saved->at(node.GetInstanceId());
-				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-					SceneInternalAccess::LocalIdOf(*slot.ptr) = saved->at(slot.ptr->GetInstanceId());
-				}
-				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-					Visit(*child);
-				}
-			}
-		};
-		IdRestorer restorer{&savedIds};
-		restorer.Visit(*source);
-
-		struct IdScrubber {
-			static void Visit(SceneObject& node) {
-				SceneInternalAccess::LocalIdOf(node) = 0;
-				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-					SceneInternalAccess::LocalIdOf(*slot.ptr) = 0;
-				}
-				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-					Visit(*child);
-				}
-			}
-		};
-
-		document->isPrefab = false;
-		Scene* scene = targetScene;
-		u32 rootCountBefore = static_cast<u32>(SceneInternalAccess::RootsOf(*scene).size());
-		InstantiateDocument(*document, *scene);
+		RowMap map;
+		SceneDocument* document = NewDocument(source->name, true);
+		RowMapper{map, document->nextLocalId}(*source);
+		{
+			ScopedHandleResolver scope({&CopyRowToGuid, nullptr, &map});
+			EmitSubtree(*document, map, *source, 0);
+		}
+		SceneObject* clone = InstantiateCopy(*document, map, *targetScene, parent);
 		Delete(document);
-		Vector<SceneObject*>& roots = SceneInternalAccess::RootsOf(*scene);
-		if (roots.size() <= rootCountBefore) {
+		if (!clone) {
 			return Handle<SceneObject>();
-		}
-		SceneObject* clone = roots[rootCountBefore];
-		IdScrubber::Visit(*clone);
-		if (parent) {
-			roots.erase(roots.begin() + rootCountBefore);
-			SceneInternalAccess::ParentOf(*clone) = parent;
-			SceneInternalAccess::ChildrenOf(*parent).push_back(clone);
-			MarkStructureChanged(SceneInternalAccess::SceneOf(*clone));
 		}
 		DeriveActiveSubtree(*clone);
 		DispatchIslandAttach(*clone);

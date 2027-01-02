@@ -30,6 +30,9 @@ namespace Shalltear {
 
 	constexpr u64 SLT_OPAQUE_SENTINEL = 0x534C544F50415145ULL;
 
+	// guid.low = live instance id, never in a file
+	constexpr u64 SLT_LIVE_SENTINEL = 0x534C544C49564549ULL;
+
 	struct SceneDocumentBlob {
 		JSONValue json;
 		std::vector<u8> binary;
@@ -130,14 +133,15 @@ namespace Shalltear {
 
 		SceneDocument* BuildDocumentFromScene(Scene& scene, bool binary);
 
-		SceneDocument* BuildDocumentFromSubtree(SceneObject& root, bool binary);
-
 		SceneDocument* NewDocument(std::string_view name, bool binary);
 		void ReportPreservedRows(const SceneDocument& document, std::string_view what);
 
 		SceneDocument* BuildVariantDocument(const Guid& basePrefab, const Path& path);
 
 		bool InstantiateDocument(const SceneDocument& document, Scene& scene);
+
+		// needs the map that document was built with
+		SceneObject* InstantiateCopy(const SceneDocument& document, const RowMap& map, Scene& scene, SceneObject* parent);
 
 		std::unordered_set<u64> ComputeLayerOwnedRows(const SceneDocument& document);
 

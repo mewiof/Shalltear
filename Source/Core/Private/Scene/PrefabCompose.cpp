@@ -1597,6 +1597,13 @@ namespace Shalltear {
 			PrefabInstanceRecord* record = CreateRecord(ctx, scene, *root, row.prefab, leafAsset, row.id);
 
 			record->liveOverrides = row.overrides;
+			for (PropertyOverrideOp& op : record->liveOverrides.properties) {
+				OverrideValue& value = op.value;
+				if (value.handleGuid.high == SLT_LOCAL_SENTINEL || value.handleGuid.high == SLT_LIVE_SENTINEL) {
+					fixups.push_back({&value.liveTarget, value.handlePointee, value.handleGuid});
+					value.handleGuid = Guid{};
+				}
+			}
 			for (AddedObjectOp& op : record->liveOverrides.addedObjects) {
 				op.liveRoot = Handle<SceneObject>();
 				op.rootRowId = 0;

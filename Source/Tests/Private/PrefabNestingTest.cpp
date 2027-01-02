@@ -433,6 +433,19 @@ TEST_F(PrefabNestingFixture, LinksToAddedObjectsSurviveReload) {
 	}
 }
 
+TEST_F(PrefabNestingFixture, LoadedLinksSurvivePrefabChange) {
+	Handle<SceneObject> plain = Make("Plain");
+	Handle<SceneObject> unit = Place(_unit);
+	PartAt(unit)->target = plain;
+	PartAt(unit, "Body")->part = Handle<Component>(PartAt(plain).Get());
+	for (bool binary : {false, true}) {
+		Reload(binary);
+		SceneSystem::NotifyPrefabChanged(_unit);
+		EXPECT_EQ(PartAt(Find("Unit"))->target.GetInstanceId(), Find("Plain").GetInstanceId());
+		EXPECT_EQ(PartAt(Find("Unit"), "Body")->part.GetInstanceId(), PartAt(Find("Plain")).GetInstanceId());
+	}
+}
+
 TEST_F(PrefabNestingFixture, AdditionsGoWithTheirPlace) {
 	Handle<SceneObject> unit = Place(_unit);
 	Handle<SceneObject> holder = Make("Holder", At(unit, "Turret"));

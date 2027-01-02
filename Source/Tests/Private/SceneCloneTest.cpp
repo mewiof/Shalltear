@@ -242,6 +242,15 @@ TEST_F(SceneCloneFixture, CloneKeepsOutsideLinks) {
 	AssetDatabase::UnloadAsset(text);
 }
 
+TEST_F(SceneCloneFixture, CloneLinksSurvivePrefabChange) {
+	Handle<SceneObject> plain = Make("Plain");
+	Handle<SceneObject> unit = SceneSystem::Instantiate(_unit, _scene);
+	PartOf(unit)->target = plain;
+	Handle<SceneObject> clone = SceneSystem::Instantiate(unit);
+	SceneSystem::NotifyPrefabChanged(_unit);
+	EXPECT_EQ(PartOf(clone)->target.GetInstanceId(), plain.GetInstanceId());
+}
+
 TEST_F(SceneCloneFixture, CloneKeepsUnknownComponents) {
 	Make("Holder", SceneSystem::Instantiate(_unit, _scene));
 	Make("Plain");

@@ -1278,6 +1278,26 @@ namespace Shalltear {
 			return true;
 		}
 
+		PrefabFileRef RootRowOf(const Guid& prefab) {
+			PrefabFileRef root;
+			std::vector<PrefabAsset*> chain;
+			if (!WalkChain(prefab, chain)) {
+				return root;
+			}
+			const SceneDocument& document = *chain.front()->GetFragment();
+			const std::unordered_set<u64> layerOwned = ComputeLayerOwnedRows(document);
+			for (const SceneDocumentRow& row : document.rows) {
+				if (row.parent == 0 && row.kind == SceneDocumentRow::Kind::Object && !layerOwned.contains(row.id)) {
+					root = PrefabFileRef{chain.front()->assetId, row.id};
+					break;
+				}
+			}
+			for (PrefabAsset* asset : chain) {
+				AssetDatabase::UnloadAsset(asset);
+			}
+			return root;
+		}
+
 		void RemergeRecord(Scene& scene, u32 recordIndex1Based) {
 			PrefabInstanceRecord* record = SceneInternalAccess::InstancesOf(scene)[recordIndex1Based - 1];
 			if (!record) {
@@ -1294,6 +1314,21 @@ namespace Shalltear {
 				ctx.reusePool[key] = object;
 			}
 			ctx.reuseTypes = &record->keyTypes;
+
+			// a replaced file can have another root row
+			const u64 oldRootKey = SceneInternalAccess::PrefabKeyOf(*liveRoot);
+			const PrefabFileRef rootRow = RootRowOf(record->prefabGuid);
+			if (const u64 rootKey = FoldRef(0, rootRow.file, rootRow.localId); rootRow.file.IsValid() && rootKey != oldRootKey) {
+				const PrefabTargetPath oldPath = record->keyPaths[oldRootKey];
+				for (PropertyOverrideOp& op : record->liveOverrides.properties) {
+					if (SamePath(op.target, oldPath)) {
+						op.target.leaf = rootRow;
+					}
+				}
+				ctx.reusePool.erase(oldRootKey);
+				ctx.reusePool[rootKey] = liveRoot;
+				record->keyTypes[rootKey] = SceneObject::GetReflectType()->name.GetValue();
+			}
 
 			SceneObject* parent = SceneInternalAccess::ParentOf(*liveRoot);
 			std::vector<Guid> chainGuids;
@@ -1763,6 +1798,39 @@ namespace Shalltear {
 		return guid;
 	}
 
+	static void RefreshAllOverrides() {
+		for (const Handle<Scene>& scene : GetState().allScenes) {
+			if (Scene* loaded = scene.Get()) {
+				RefreshInstanceOverrides(*loaded);
+			}
+		}
+	}
+
+	// takes ownership of document. Caller notifies instances of the old file
+	static PrefabAsset* WriteAndLoadPrefab(SceneDocument* document, const Path& path) {
+		const Guid existing = AssetDatabase::LookupGuid(path);
+		const Asset* replaced = existing.IsValid() ? AssetDatabase::FindLoadedByGuid(existing) : nullptr;
+		if (replaced) {
+			RefreshAllOverrides();
+		}
+		const Guid guid = WritePrefabDocument(document, path);
+		Asset* loaded = guid.IsValid() ? AssetDatabase::LoadAssetByGuid(guid) : nullptr;
+		PrefabAsset* prefab = loaded && TypeRegistry::IsDerivedFrom(loaded->GetType(), PrefabAsset::GetReflectType())
+								  ? static_cast<PrefabAsset*>(loaded)
+								  : nullptr;
+		if (prefab && loaded == replaced) {
+			prefab->Import(FileSystem::Resolve(path));
+		}
+		if (!prefab || !prefab->GetFragment()) {
+			SLT_LOG_ERROR("Scene", "Couldn't load '{}' after the save", path.ToString());
+			if (loaded) {
+				AssetDatabase::UnloadAsset(loaded);
+			}
+			return nullptr;
+		}
+		return prefab;
+	}
+
 	bool SceneSystem::IsPrefabLinked(Handle<SceneObject> object) {
 		SceneObject* node = object.Get();
 		if (!node) {
@@ -1796,13 +1864,13 @@ namespace Shalltear {
 			return Guid{};
 		}
 
-		Guid guid = WritePrefabDocument(BuildDocumentFromSubtree(*root, false), path);
-
-		PrefabAsset* leafAsset = static_cast<PrefabAsset*>(AssetDatabase::LoadAssetByGuid(guid));
+		const Guid existing = AssetDatabase::LookupGuid(path);
+		const bool replaces = existing.IsValid() && AssetDatabase::FindLoadedByGuid(existing);
+		PrefabAsset* leafAsset = WriteAndLoadPrefab(BuildDocumentFromSubtree(*root, false), path);
 		if (!leafAsset) {
-			SLT_LOG_ERROR("Scene", "SavePrefab: reload of '{}' failed", path.ToString());
 			return Guid{};
 		}
+		const Guid guid = leafAsset->assetId;
 
 		ComposeContext ctx;
 		ctx.scene = scene;
@@ -1846,6 +1914,9 @@ namespace Shalltear {
 
 		std::vector<Guid> chainGuids{guid};
 		CreateRecord(ctx, *scene, *root, guid, std::move(chainGuids), leafAsset, 0);
+		if (replaces) {
+			NotifyPrefabChanged(guid);
+		}
 		return guid;
 	}
 
@@ -2076,11 +2147,7 @@ namespace Shalltear {
 			return false;
 		}
 
-		for (const Handle<Scene>& sceneHandle : state.allScenes) {
-			if (Scene* loadedScene = sceneHandle.Get()) {
-				RefreshInstanceOverrides(*loadedScene);
-			}
-		}
+		RefreshAllOverrides();
 
 		if (!MergeRecordIntoLeaf(record, record->asset->_fragment)) {
 			return false;
@@ -2113,11 +2180,7 @@ namespace Shalltear {
 			return false;
 		}
 
-		for (const Handle<Scene>& sceneHandle : state.allScenes) {
-			if (Scene* loadedScene = sceneHandle.Get()) {
-				RefreshInstanceOverrides(*loadedScene);
-			}
-		}
+		RefreshAllOverrides();
 
 		PrefabInstanceRecord record;
 		record.prefabGuid = prefabId;
@@ -2160,7 +2223,14 @@ namespace Shalltear {
 		if (PathHoldsAModel(path, "CreatePrefabVariant")) {
 			return Guid{};
 		}
-		return WritePrefabDocument(BuildVariantDocument(basePrefab, path), path);
+		PrefabAsset* variant = WriteAndLoadPrefab(BuildVariantDocument(basePrefab, path), path);
+		if (!variant) {
+			return Guid{};
+		}
+		const Guid guid = variant->assetId;
+		NotifyPrefabChanged(guid);
+		AssetDatabase::UnloadAsset(variant);
+		return guid;
 	}
 
 	Guid SceneSystem::SavePrefabVariant(Handle<SceneObject> rootHandle, const Path& path) {
@@ -2194,19 +2264,11 @@ namespace Shalltear {
 			return Guid{};
 		}
 
-		Guid guid = WritePrefabDocument(BuildVariantDocument(record->prefabGuid, path), path);
-		Asset* loaded = guid.IsValid() ? AssetDatabase::LoadAssetByGuid(guid) : nullptr;
-		PrefabAsset* variant = loaded && TypeRegistry::IsDerivedFrom(loaded->GetType(), PrefabAsset::GetReflectType())
-								   ? static_cast<PrefabAsset*>(loaded)
-								   : nullptr;
-		if (!variant || !variant->_fragment) {
-			SLT_LOG_ERROR("Scene", "SavePrefabVariant: reload of '{}' failed", path.ToString());
-			if (loaded) {
-				AssetDatabase::UnloadAsset(loaded);
-			}
+		PrefabAsset* variant = WriteAndLoadPrefab(BuildVariantDocument(record->prefabGuid, path), path);
+		if (!variant) {
 			return Guid{};
 		}
-
+		const Guid guid = variant->assetId;
 		AssetDatabase::UnloadAsset(record->asset);
 		record->asset = variant;
 		record->prefabGuid = guid;

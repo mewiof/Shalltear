@@ -999,6 +999,71 @@ TEST_F(PrefabFixture, RelinkedInstanceReloadsAsInstanceOfVariant) {
 	EXPECT_EQ(BodyStatsOf(unit)->label, "variant");
 }
 
+TEST_F(PrefabFixture, SaveOverPrefabInUse) {
+	const Guid guid = MakeBasePrefab();
+	Handle<SceneObject> instance = SceneSystem::Instantiate(guid, _scene);
+	instance->FindChildByName("Body")->GetComponent<PfStatsComponent>()->speed = 9.0f;
+
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+	Handle<SceneObject> body = SceneSystem::CreateObject("Body", _scene, unit);
+	body->AddComponent<PfStatsComponent>()->power = 99.0f;
+	SceneSystem::CreateObject("Hat", _scene, unit);
+	ASSERT_EQ(SceneSystem::SavePrefab(unit, Path("project://unit.prefab")), guid);
+	SceneSystem::EndFrame();
+
+	for (Handle<SceneObject> shown : {instance, unit, SceneSystem::Instantiate(guid, _scene)}) {
+		EXPECT_EQ(shown->GetChildCount(), 2u);
+		EXPECT_TRUE(shown->FindChildByName("Hat").IsValid());
+		Handle<PfStatsComponent> stats = shown->FindChildByName("Body")->GetComponent<PfStatsComponent>();
+		EXPECT_FLOAT_EQ(stats->power, 99.0f);
+		EXPECT_FLOAT_EQ(stats->speed, shown.GetInstanceId() == instance.GetInstanceId() ? 9.0f : 0.0f);
+	}
+}
+
+TEST_F(PrefabFixture, InstanceStaysAfterPrefabIsReplaced) {
+	const Path file("project://used.prefab");
+	const Guid base = MakeBasePrefab();
+	const Guid used = SceneSystem::SavePrefabVariant(SceneSystem::Instantiate(base, _scene), file);
+	ASSERT_TRUE(used.IsValid());
+	Handle<SceneObject> instance = SceneSystem::Instantiate(used, _scene);
+	instance->SetLocalPosition(Vec3{7.0f, 0.0f, 0.0f});
+	SceneSystem::CreateObject("Mine", _scene, instance);
+	auto expect = [&instance](const char* name, const char* child) {
+		SceneSystem::EndFrame();
+		ASSERT_TRUE(instance.IsValid());
+		EXPECT_EQ(instance->name, name);
+		EXPECT_TRUE(instance->FindChildByName(child).IsValid());
+		EXPECT_TRUE(instance->FindChildByName("Mine").IsValid());
+		EXPECT_FLOAT_EQ(instance->GetLocalPosition().x, 7.0f);
+	};
+
+	Handle<SceneObject> lamp = SceneSystem::CreateObject("Lamp", _scene);
+	SceneSystem::CreateObject("Bulb", _scene, lamp);
+	ASSERT_EQ(SceneSystem::SavePrefab(lamp, file), used);
+	expect("Lamp", "Bulb");
+	EXPECT_EQ(instance->GetChildCount(), 2u);
+
+	Handle<SceneObject> unit = SceneSystem::Instantiate(base, _scene);
+	unit->FindChildByName("Body")->GetComponent<PfStatsComponent>()->power = 6.0f;
+	ASSERT_EQ(SceneSystem::SavePrefabVariant(unit, file), used);
+	expect("Unit", "Turret");
+	EXPECT_FLOAT_EQ(instance->FindChildByName("Body")->GetComponent<PfStatsComponent>()->power, 6.0f);
+	EXPECT_EQ(unit->name, "Unit");
+
+	ASSERT_EQ(SceneSystem::CreatePrefabVariant(base, file), used);
+	expect("Unit", "Turret");
+	EXPECT_FLOAT_EQ(instance->FindChildByName("Body")->GetComponent<PfStatsComponent>()->power, 1.0f);
+
+	const Path scene("project://replaced.scene");
+	ASSERT_TRUE(SceneSystem::SaveScene(_scene, scene));
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	_scene = SceneSystem::LoadScene(scene);
+	ASSERT_TRUE(_scene.IsValid());
+	instance = _scene->GetRoot(1);
+	expect("Unit", "Turret");
+}
+
 TEST_F(PrefabFixture, SaveVariantNeedsInstanceRoot) {
 	Guid base = MakeBasePrefab();
 	Handle<SceneObject> plain = SceneSystem::CreateObject("Plain", _scene);

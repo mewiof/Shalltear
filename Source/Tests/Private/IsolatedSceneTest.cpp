@@ -414,7 +414,7 @@ namespace {
 		 "owner"},
 		{"Source/Core/Private/Scene/SceneMigration.cpp", 3,
 		 "survives module reload"},
-		{"Source/Core/Private/Scene/PrefabCompose.cpp", 3,
+		{"Source/Core/Private/Scene/PrefabCompose.cpp", 2,
 		 "re-merge on prefab change"},
 	};
 

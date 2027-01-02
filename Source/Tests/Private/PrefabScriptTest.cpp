@@ -151,6 +151,7 @@ namespace {
 		size_t _sceneBytes = 0;
 		Handle<Scene> _scene;
 		Guid _unit;
+		Guid _box;
 
 		void SetUp() override {
 			static std::atomic<u64> counter{0};
@@ -176,7 +177,11 @@ namespace {
 			ScriptOf(hand)->target = unit;
 			_unit = SceneSystem::SavePrefab(unit, Path("project://Unit.prefab"));
 			ASSERT_TRUE(_unit.IsValid());
+			Handle<SceneObject> box = SceneSystem::CreateObject("Box", _scene);
+			_box = SceneSystem::SavePrefab(box, Path("project://Box.prefab"));
+			ASSERT_TRUE(_box.IsValid());
 			SceneSystem::Destroy(unit);
+			SceneSystem::Destroy(box);
 			SceneSystem::EndFrame();
 		}
 
@@ -581,6 +586,37 @@ TEST_F(PrefabScriptFixture, RevertWithoutScripts) {
 	ExpectOriginal(all);
 	EXPECT_FLOAT_EQ(ScriptOf(row)->speed, 1.0f);
 	EXPECT_TRUE(At(row, "Claw").IsValid());
+}
+
+TEST_F(PrefabScriptFixture, AddedScriptSurvivesSave) {
+	for (bool binary : {false, true}) {
+		Handle<SceneObject> plain = Make("Plain", 5.0f);
+		Handle<SceneObject> box = Place(_box, "Box");
+		box->AddComponent(TypeRegistry::FindType(ScriptName));
+		Change(box, plain, plain);
+		OpenWithoutScripts(binary);
+		for (u32 pass = 0; pass < 2; ++pass) {
+			Save(binary);
+			Close();
+			Load();
+		}
+		LoadScripts();
+		ExpectChanged(Find("Box"), Find("Plain"), Find("Plain"));
+		Close();
+		_scene = SceneSystem::CreateScene("Scripts");
+	}
+}
+
+TEST_F(PrefabScriptFixture, AddedScriptReachesPrefab) {
+	Handle<SceneObject> box = Place(_box, "Box");
+	box->AddComponent(TypeRegistry::FindType(ScriptName));
+	Change(box, {}, {});
+	OpenWithoutScripts();
+	ASSERT_TRUE(SceneSystem::ApplyInstanceOverridesToBase(Find("Box")));
+	Close();
+	LoadScripts();
+	_scene = SceneSystem::CreateScene("Scripts");
+	ExpectChanged(Place(_box, "Fresh"), {}, {});
 }
 
 TEST_F(PrefabScriptFixture, RemovedScriptStaysRemoved) {

@@ -431,7 +431,7 @@ namespace Shalltear {
 					rowValue.AddMember("id", JSONValue::MakeNumber(static_cast<f64>(componentRow->id)));
 					pool.push_back(HexOf(componentRow->type.GetValue()));
 					rowValue.AddMember("type", JSONValue::MakeString(pool.back()));
-					rowValue.AddMember("fields", componentRow->fields.json);
+					rowValue.AddMember("fields", WriteBlobJSON(componentRow->fields, pool));
 					opValue.AddMember("component", std::move(rowValue));
 					added.Push(std::move(opValue));
 				}
@@ -533,6 +533,7 @@ namespace Shalltear {
 				}
 				componentRow.type = StringHash(typeHash);
 				componentRow.fields.json = rowValue["fields"];
+				NormalizeOpaqueBlob(componentRow.fields, false);
 				op.componentRowId = componentRow.id;
 				document.looseComponents.push_back(std::move(componentRow));
 				out.addedComponents.push_back(std::move(op));

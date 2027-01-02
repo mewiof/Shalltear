@@ -123,6 +123,7 @@ namespace Shalltear {
 							  BlobRow rowKind, bool reencode, std::vector<u8>& scratch, std::span<const u8>& out);
 
 		void NormalizeOpaqueBlob(SceneDocumentBlob& blob, bool binaryDocument);
+		JSONValue WriteBlobJSON(const SceneDocumentBlob& blob, std::deque<str>& pool);
 
 		bool CookDocumentAsset(const SceneDocument* document, std::string_view virtualPath, CookWriter& payload);
 		SceneDocument* LoadCookedDocument(CookReader& payload, std::string_view virtualPath);

@@ -107,6 +107,17 @@ namespace Shalltear {
 			blob.json = JSONValue();
 		}
 
+		JSONValue WriteBlobJSON(const SceneDocumentBlob& blob, std::deque<str>& pool) {
+			if (!blob.isOpaque) {
+				return blob.json;
+			}
+			pool.push_back(BytesToHex(blob.opaque));
+			JSONValue value = JSONValue::MakeObject();
+			value.AddMember("_opaque", JSONValue::MakeString(pool.back()));
+			value.AddMember("_opaqueBinary", JSONValue::MakeBool(blob.opaqueIsBinary));
+			return value;
+		}
+
 	} // namespace SceneInternal
 
 	namespace {
@@ -629,14 +640,7 @@ namespace Shalltear {
 						JSONValue componentValue = JSONValue::MakeObject();
 						componentValue.AddMember("id", JSONValue::MakeNumber(static_cast<f64>(componentRow.id)));
 						componentValue.AddMember("type", JSONValue::MakeString(pooled(U64ToHex(componentRow.type.GetValue()))));
-						if (componentRow.fields.isOpaque) {
-							JSONValue opaque = JSONValue::MakeObject();
-							opaque.AddMember("_opaque", JSONValue::MakeString(pooled(BytesToHex(componentRow.fields.opaque))));
-							opaque.AddMember("_opaqueBinary", JSONValue::MakeBool(componentRow.fields.opaqueIsBinary));
-							componentValue.AddMember("fields", std::move(opaque));
-						} else {
-							componentValue.AddMember("fields", componentRow.fields.json);
-						}
+						componentValue.AddMember("fields", WriteBlobJSON(componentRow.fields, pool));
 						components.Push(std::move(componentValue));
 					}
 					rowValue.AddMember("components", std::move(components));

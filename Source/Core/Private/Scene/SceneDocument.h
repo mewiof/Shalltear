@@ -180,7 +180,10 @@ namespace Shalltear {
 
 		void DestroySceneIntegration(SceneIntegration* integration);
 
-		void RefreshInstanceOverrides(Scene& scene);
+		void RefreshInstanceOverrides(Scene& scene, const void* ownerModule = nullptr);
+
+		// with last recorded overrides. Caller finalizes the root
+		SceneObject* ComposeDetachedInstance(const PrefabInstanceRecord& record, std::unordered_map<u64, Object*>& outParts);
 
 		// caller adds the row's objects + components
 		PrefabInstanceRecord* ComposeInstanceRow(const SceneDocumentRow& row, Scene& scene, SceneObject* parent,

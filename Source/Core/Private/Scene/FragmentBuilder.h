@@ -23,6 +23,9 @@ namespace Shalltear {
 
 		constexpr u64 FRAGMENT_ROW_HANDLE_TAG = 1ull << 63;
 
+		// model's rows below this are numbered by node
+		constexpr u64 FRAGMENT_NAMED_ROW_BASE = 1'000'000'000ull;
+
 		class SHALLTEAR_CORE_API FragmentBuilder {
 		public:
 			FragmentBuilder(std::string_view name, PrefabKind kind);

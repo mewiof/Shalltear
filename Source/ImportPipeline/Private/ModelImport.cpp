@@ -149,9 +149,9 @@ namespace Shalltear {
 		constexpr u64 ObjectRowId(size_t node) { return 2 * static_cast<u64>(node) + 2; }
 		constexpr u64 ComponentRowId(size_t node) { return 2 * static_cast<u64>(node) + 3; }
 
-		constexpr u64 SKELETON_COMPONENT_ROW_ID = 1'000'000'000ull;
+		constexpr u64 SKELETON_COMPONENT_ROW_ID = SceneInternal::FRAGMENT_NAMED_ROW_BASE;
 
-		constexpr u64 CONTRIBUTED_COMPONENT_ROW_BASE = 2'000'000'000ull;
+		constexpr u64 CONTRIBUTED_COMPONENT_ROW_BASE = SceneInternal::FRAGMENT_NAMED_ROW_BASE + 1'000'000'000ull;
 		constexpr u64 CONTRIBUTED_COMPONENT_ROW_SPAN = 1'000'000'000ull;
 		constexpr u64 ContributedComponentRowId(StringHash type) {
 			return CONTRIBUTED_COMPONENT_ROW_BASE + (type.GetValue() % CONTRIBUTED_COMPONENT_ROW_SPAN);

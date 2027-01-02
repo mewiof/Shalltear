@@ -10,6 +10,7 @@
 #include "TestPlatform.h"
 #include "UITestUtil.h"
 
+#include "Shalltear/Core/Asset/AssetDatabase.h"
 #include "Shalltear/Core/Event.h"
 #include "Shalltear/Core/Graphics/Light.h"
 #include "Shalltear/Core/FileSystem.h"
@@ -401,6 +402,60 @@ TEST_F(CSharpReloadTest, RenamedClassBecomesUnresolvedThenReturns) {
 	Handle<Component> back = holder->GetComponentAt(0);
 	ASSERT_EQ(back->GetType(), Type("Spinner"));
 	EXPECT_FLOAT_EQ(CSharpScenarios::Read<f32>(back, "speed"), 7.5f);
+}
+
+namespace {
+
+	struct ScopedAssets {
+		Handle<Scene>& world;
+
+		ScopedAssets(const fs::path& root, Handle<Scene>& scene)
+			: world(scene) {
+			FileSystem::Mount("project", Path(root.generic_string()));
+			AssetDatabase::Initialize();
+		}
+		~ScopedAssets() {
+			SceneSystem::UnloadScene(world);
+			SceneSystem::EndFrame();
+			AssetDatabase::CollectGarbage();
+			AssetDatabase::Terminate();
+		}
+	};
+
+} // namespace
+
+TEST_F(CSharpReloadTest, PrefabValuesSurviveRenamedClass) {
+	if (!Ready()) {
+		GTEST_SKIP() << "pinned .NET SDK not found";
+	}
+	ASSERT_EQ(Reload("first"), CSharpReload::Outcome::Loaded);
+	ScopedAssets assets(_root, _world);
+	const Path path("project://Spinners.scene");
+	Handle<SceneObject> holder = Add("Spinner", "Holder")->GetOwner();
+	const Guid prefab = SceneSystem::SavePrefab(holder, Path("project://Spinner.prefab"));
+	ASSERT_TRUE(prefab.IsValid());
+	Handle<SceneObject> copy = SceneSystem::Instantiate(prefab, _world);
+	copy->name = "Copy";
+	CSharpScenarios::Write<f32>(copy->GetComponentAt(0), "speed", 7.5f);
+	CSharpScenarios::Write<str>(copy->GetComponentAt(0), "label", "copy");
+	CSharpScenarios::Write<Handle<SceneObject>>(copy->GetComponentAt(0), "target", holder);
+
+	ASSERT_EQ(Reload("renamed"), CSharpReload::Outcome::Loaded);
+	ASSERT_EQ(copy->GetComponentAt(0)->GetType(), UnresolvedComponent::GetReflectType());
+	for (u32 pass = 0; pass < 2; ++pass) {
+		ASSERT_TRUE(SceneSystem::SaveScene(_world, path));
+		SceneSystem::UnloadScene(_world);
+		SceneSystem::EndFrame();
+		_world = SceneSystem::LoadScene(path);
+		ASSERT_TRUE(_world.IsValid());
+	}
+	ASSERT_EQ(Reload("first"), CSharpReload::Outcome::Loaded);
+	Handle<Component> spinner = _world->FindObjectByName("Copy")->GetComponentAt(0);
+	ASSERT_EQ(spinner->GetType(), Type("Spinner"));
+	EXPECT_FLOAT_EQ(CSharpScenarios::Read<f32>(spinner, "speed"), 7.5f);
+	EXPECT_EQ(CSharpScenarios::Read<str>(spinner, "label"), "copy");
+	EXPECT_EQ(CSharpScenarios::Read<i32>(spinner, "count"), 3);
+	EXPECT_EQ(CSharpScenarios::Read<Handle<SceneObject>>(spinner, "target"), _world->FindObjectByName("Holder"));
 }
 
 TEST_F(CSharpReloadTest, TwoReloadsInARow) {

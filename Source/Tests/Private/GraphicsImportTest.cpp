@@ -43,6 +43,11 @@ namespace {
 		return {};
 	}
 
+	struct ScopedSceneSystem {
+		ScopedSceneSystem() { SceneSystem::Initialize(); }
+		~ScopedSceneSystem() { SceneSystem::Terminate(); }
+	};
+
 	class GraphicsImportFixture : public ::testing::Test {
 	protected:
 		std::filesystem::path _root;
@@ -1333,6 +1338,47 @@ TEST_F(GraphicsImportFixture, ModelPrefabRefusesWriteBack) {
 		SceneSystem::EndFrame();
 	}
 	SceneSystem::Terminate();
+}
+
+TEST_F(GraphicsImportFixture, NodeOverridesGoWithNode) {
+	const Path model("project://hierarchy.gltf");
+	const Path path("project://nodes.scene");
+	ASSERT_TRUE(StageFixture("hierarchy.gltf"));
+	const str original = FileSystem::ReadTextFile(model);
+	ASSERT_TRUE(AppendNodeToStagedModel("project://hierarchy.gltf", "Antenna"));
+	ScopedSceneSystem scenes;
+	const Guid guid = ImportModel("project://hierarchy.gltf");
+	ASSERT_TRUE(guid.IsValid());
+	Handle<Scene> scene = SceneSystem::CreateScene("Nodes");
+	auto reopen = [&] {
+		ASSERT_TRUE(SceneSystem::SaveScene(scene, path));
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+		AssetDatabase::CollectGarbage();
+	};
+	for (const char* name : {"Moved", "Cut"}) {
+		Handle<SceneObject> root = SceneSystem::Instantiate(guid, scene);
+		root->name = name;
+		root->FindChildByName("Body")->SetLocalPosition(Vec3(9.0f, 0.0f, 0.0f));
+	}
+	scene->FindObjectByName("Moved")->FindChildByName("Antenna")->SetLocalPosition(Vec3(7.0f, 7.0f, 7.0f));
+	SceneSystem::Destroy(scene->FindObjectByName("Cut")->FindChildByName("Antenna"));
+	SceneSystem::EndFrame();
+	reopen();
+	ASSERT_TRUE(FileSystem::WriteTextFile(model, original));
+	scene = SceneSystem::LoadScene(path);
+	ASSERT_TRUE(scene.IsValid());
+	EXPECT_FALSE(scene->FindObjectByName("Moved")->FindChildByName("Antenna").IsValid());
+	reopen();
+	ASSERT_TRUE(AppendNodeToStagedModel("project://hierarchy.gltf", "Wheel"));
+	scene = SceneSystem::LoadScene(path);
+	ASSERT_TRUE(scene.IsValid());
+	for (const char* name : {"Moved", "Cut"}) {
+		Handle<SceneObject> root = scene->FindObjectByName(name);
+		ASSERT_TRUE(root->FindChildByName("Wheel").IsValid());
+		EXPECT_TRUE(Vec3::Approximately(root->FindChildByName("Wheel")->GetLocalPosition(), Vec3(0.0f, 4.0f, 0.0f)));
+		EXPECT_TRUE(Vec3::Approximately(root->FindChildByName("Body")->GetLocalPosition(), Vec3(9.0f, 0.0f, 0.0f)));
+	}
 }
 
 TEST_F(GraphicsImportFixture, ReimportKeepsRowIds) {

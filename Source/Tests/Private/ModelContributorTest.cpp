@@ -12,6 +12,7 @@
 #include "Shalltear/Core/Graphics/MaterialAsset.h"
 #include "Shalltear/Core/Graphics/SkeletonAsset.h"
 #include "Shalltear/Core/Memory.h"
+#include "Shalltear/Core/Scene.h"
 #include "Shalltear/Core/Scene/Prefab.h"
 
 #include <atomic>
@@ -79,6 +80,28 @@ namespace {
 	}
 
 	void ContributeNothing(const ModelContribution&) {}
+
+	class McRigComponent : public Component {
+	public:
+		f32 weight = 1.0f;
+
+		SLT_REFLECT_COMPONENT(McRigComponent, Component)
+		SLT_REFLECT_FIELD(weight)
+		SLT_END_REFLECT()
+
+		McRigComponent() = default;
+	};
+
+	SLT_REGISTER_TYPE(McRigComponent)
+
+	struct ScopedSceneSystem {
+		ScopedSceneSystem() { SceneSystem::Initialize(); }
+		~ScopedSceneSystem() { SceneSystem::Terminate(); }
+	};
+
+	void ContributeRig(const ModelContribution& contribution) {
+		contribution.AddRootComponent(McRigComponent::GetReflectType()->name);
+	}
 
 	ModelContributorDesc MakeDesc(const char* id, u32 version, bool wantsTracks, const void* owner,
 								  ModelContributorFn fn = &ContributeNothing, void* user = nullptr) {
@@ -405,4 +428,47 @@ TEST_F(ModelContributionFixture, SetToggleMovesArtifactKey) {
 	ImportArtifactHeader restored{};
 	ASSERT_TRUE(ReadArtifactHeader(guid, restored));
 	EXPECT_EQ(restored.key, plain.key);
+}
+
+TEST_F(ModelContributionFixture, InstanceOverridesWaitForContributor) {
+	ASSERT_TRUE(StageFixture("Fox.glb"));
+	const Path path("project://rigs.scene");
+	auto enable = [this] { return ModelContributors::Register(MakeDesc("test.rig", 1, false, &_owner, &ContributeRig)); };
+	auto rigOf = [](Handle<Scene> scene, const char* name) { return scene->FindObjectByName(name)->GetComponent<McRigComponent>(); };
+	auto close = [this](Handle<Scene> scene) {
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+		Restart();
+	};
+	ASSERT_TRUE(enable());
+	ScopedSceneSystem scenes;
+	Asset* model = AssetDatabase::LoadAsset(Path("project://Fox.glb"));
+	ASSERT_NE(model, nullptr);
+	Handle<Scene> scene = SceneSystem::CreateScene("Rigs");
+	for (const char* name : {"Changed", "Bare"}) {
+		SceneSystem::Instantiate(model->assetId, scene)->name = name;
+		ASSERT_TRUE(rigOf(scene, name).IsValid());
+	}
+	AssetDatabase::UnloadAsset(model);
+	rigOf(scene, "Changed")->weight = 42.0f;
+	SceneSystem::Destroy(Handle<Component>(rigOf(scene, "Bare").Get()));
+	SceneSystem::EndFrame();
+	ASSERT_TRUE(SceneSystem::SaveScene(scene, path));
+	const str before = FileSystem::ReadTextFile(FileSystem::Resolve(path), MemTag::Asset);
+	ModelContributors::UnregisterOwnedBy(&_owner);
+	close(scene);
+
+	scene = SceneSystem::LoadScene(path);
+	ASSERT_TRUE(scene.IsValid());
+	EXPECT_FALSE(rigOf(scene, "Changed").IsValid());
+	ASSERT_TRUE(SceneSystem::SaveScene(scene, path));
+	EXPECT_EQ(FileSystem::ReadTextFile(FileSystem::Resolve(path), MemTag::Asset), before);
+	ASSERT_TRUE(enable());
+	close(scene);
+
+	scene = SceneSystem::LoadScene(path);
+	ASSERT_TRUE(scene.IsValid());
+	ASSERT_TRUE(rigOf(scene, "Changed").IsValid());
+	EXPECT_FLOAT_EQ(rigOf(scene, "Changed")->weight, 42.0f);
+	EXPECT_FALSE(rigOf(scene, "Bare").IsValid());
 }

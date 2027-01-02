@@ -616,6 +616,41 @@ TEST_F(HotReloadFixture, PartDestroyedInReloadIsRemoved) {
 	EXPECT_TRUE(diff.properties.empty());
 }
 
+TEST_F(HotReloadFixture, InstanceOverridesSurviveLostModule) {
+	FileSystem::WriteTextFile(FileSystem::Resolve(Path("project://tuning.hrdata")), R"({"damage": 9})");
+	Asset* tuning = AssetDatabase::LoadAsset(Path("project://tuning.hrdata"));
+	ASSERT_NE(tuning, nullptr);
+	const Guid tuningId = tuning->assetId;
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+	Handle<Component> mover = AddBehavior(unit);
+	Set<Handle<Asset>>(AddBehavior(SceneSystem::CreateObject("Hand", _scene, unit)), StringHash("data"), Handle<Asset>(tuning));
+	ASSERT_TRUE(SceneSystem::SavePrefab(unit, Path("project://hr_unit.prefab")).IsValid());
+	Set<i32>(mover, StringHash("counter"), 42);
+	Set<Handle<Asset>>(mover, StringHash("data"), Handle<Asset>(tuning));
+	AssetDatabase::UnloadAsset(tuning);
+	const TypeInfo* dataType = TypeRegistry::FindType(StringHash("HotReloadDataAsset"));
+	Variant damage{i32(33)};
+	ASSERT_TRUE(SetField(tuning, dataType, StringHash("damage"), &damage));
+
+	Path gone{GONE_DLL};
+	Path v1{V1_DLL};
+	for (const Path* binary : {&gone, &v1}) {
+		ASSERT_TRUE(ModuleSystem::Reload(_module, binary));
+		ASSERT_TRUE(SceneSystem::SaveScene(_scene, Path("project://tuned.scene")));
+		SceneSystem::UnloadScene(_scene);
+		SceneSystem::EndFrame();
+		ASSERT_TRUE(ModuleSystem::Reload(_module, &v1));
+		_scene = SceneSystem::LoadScene(Path("project://tuned.scene"));
+		ASSERT_TRUE(_scene.IsValid());
+		mover = _scene->FindObjectByName("Unit")->GetComponentAt(0);
+		ASSERT_EQ(mover->GetType(), BehaviorType());
+		EXPECT_EQ(Get<i32>(mover, StringHash("counter")), 42);
+		const Asset* data = Get<Handle<Asset>>(mover, StringHash("data")).Get();
+		ASSERT_NE(data, nullptr);
+		EXPECT_EQ(data->assetId, tuningId);
+	}
+}
+
 TEST_F(HotReloadFixture, LateModuleFindsPrefabParts) {
 	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
 	Handle<SceneObject> hand = SceneSystem::CreateObject("Hand", _scene, unit);

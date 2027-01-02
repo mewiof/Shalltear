@@ -546,6 +546,7 @@ namespace Shalltear {
 
 		SceneInternal::MigrationSnapshot snapshot;
 		AssetInternal::AssetMigrationSnapshot assets;
+		SceneInternal::RecordModuleOverrides(entry->image);
 		{
 			ScopedHandleResolver scope(SceneInternal::MigrationResolverScope());
 			AssetInternal::CaptureAndDemolishModuleAssets(entry->image, assets);
@@ -653,6 +654,7 @@ namespace Shalltear {
 
 		SceneInternal::MigrationSnapshot snapshot;
 		AssetInternal::AssetMigrationSnapshot assets;
+		SceneInternal::RecordModuleOverrides(owner);
 		{
 			ScopedHandleResolver scope(SceneInternal::MigrationResolverScope());
 			AssetInternal::CaptureAndDemolishModuleAssets(owner, assets);

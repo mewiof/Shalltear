@@ -36,6 +36,9 @@ namespace Shalltear::SceneInternal {
 
 	HandleResolverScope MigrationResolverScope();
 
+	// can load module's assets again (damn crash after their capture)
+	void RecordModuleOverrides(const void* moduleImage);
+
 	void CaptureAndDemolishModuleComponents(const void* moduleImage, MigrationSnapshot& out);
 
 	u32 RebuildPreservedComponents();

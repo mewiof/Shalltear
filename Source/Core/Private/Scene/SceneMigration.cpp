@@ -97,6 +97,58 @@ namespace Shalltear::SceneInternal {
 			return true;
 		}
 
+		// staged part id -> live part id
+		using Counterparts = std::unordered_map<u64, u64>;
+
+		bool CounterpartToGuid(void* user, u64 instanceId, Guid* outGuid, StringHash* outPointeeType) {
+			const auto& counterparts = *static_cast<const Counterparts*>(user);
+			const auto live = counterparts.find(instanceId);
+			if (live == counterparts.end()) {
+				return MigrationToGuid(nullptr, instanceId, outGuid, outPointeeType);
+			}
+			*outGuid = live->second != 0 ? Guid{live->second, SLT_MIGRATION_SENTINEL} : Guid{};
+			*outPointeeType = StringHash();
+			return true;
+		}
+
+		bool IsLoadedNow(Object& part) {
+			return IsPreservedComponentType(part.GetType()) &&
+				   TypeRegistry::FindType(static_cast<UnresolvedComponent&>(part).GetUnresolvedType()) != nullptr;
+		}
+
+		// part's row has prefab's values only
+		void ComposePreservedParts(Scene& scene) {
+			for (const PrefabInstanceRecord* record : SceneInternalAccess::InstancesOf(scene)) {
+				if (!record || std::none_of(record->correspondence.begin(), record->correspondence.end(),
+											[](const auto& part) { return IsLoadedNow(*part.second); })) {
+					continue;
+				}
+				std::unordered_map<u64, Object*> staged;
+				SceneObject* root = ComposeDetachedInstance(*record, staged);
+				if (!root) {
+					continue;
+				}
+				Counterparts counterparts;
+				for (const auto& [key, part] : staged) {
+					const auto live = record->correspondence.find(key);
+					counterparts[part->GetInstanceId()] = live != record->correspondence.end() ? live->second->GetInstanceId() : 0;
+				}
+				ScopedHandleResolver scope({&CounterpartToGuid, nullptr, &counterparts});
+				for (const auto& [key, part] : record->correspondence) {
+					const auto source = staged.find(key);
+					if (source == staged.end() || !IsLoadedNow(*part) || IsPreservedComponentType(source->second->GetType())) {
+						continue;
+					}
+					SI::BinaryWriter writer;
+					SI::BinaryWriteObject(writer, source->second, source->second->GetType(), 0);
+					auto& preserved = static_cast<UnresolvedComponent&>(*part);
+					SceneInternalAccess::BlobIsBinaryOf(preserved) = true;
+					SceneInternalAccess::BlobBytesOf(preserved).assign(writer.Data().begin(), writer.Data().end());
+				}
+				FinalizeSubtree(*root, false);
+			}
+		}
+
 		void MapSceneLocalIds(Scene& scene, std::unordered_map<u64, u64>& out) {
 			struct Walk {
 				std::unordered_map<u64, u64>* map;
@@ -212,6 +264,7 @@ namespace Shalltear::SceneInternal {
 			if (candidates.empty()) {
 				continue;
 			}
+			ComposePreservedParts(*scene);
 
 			std::vector<Component*> rebuilt;
 			{
@@ -294,6 +347,14 @@ namespace Shalltear::SceneInternal {
 			SLT_LOG_INFO("Module", "{} preserved component row(s) rebuilt", reclaimed);
 		}
 		return reclaimed;
+	}
+
+	void RecordModuleOverrides(const void* moduleImage) {
+		for (const Handle<Scene>& handle : GetState().allScenes) {
+			if (Scene* scene = handle.Get()) {
+				RefreshInstanceOverrides(*scene, moduleImage);
+			}
+		}
 	}
 
 	void CaptureAndDemolishModuleComponents(const void* moduleImage, MigrationSnapshot& out) {

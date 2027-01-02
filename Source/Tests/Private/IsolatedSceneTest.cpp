@@ -412,7 +412,7 @@ namespace {
 		{"Source/Core/Private/Scene/SceneInternal.h", 1, "declaration"},
 		{"Source/Core/Private/Scene/SceneSystem.cpp", 6,
 		 "owner"},
-		{"Source/Core/Private/Scene/SceneMigration.cpp", 3,
+		{"Source/Core/Private/Scene/SceneMigration.cpp", 4,
 		 "survives module reload"},
 		{"Source/Core/Private/Scene/PrefabCompose.cpp", 2,
 		 "re-merge on prefab change"},

@@ -1,3 +1,4 @@
+#include "FragmentBuilder.h"
 #include "SceneDocument.h"
 #include "SceneInternal.h"
 #include "Shalltear/Core/Asset/AssetDatabase.h"
@@ -30,6 +31,18 @@ namespace Shalltear {
 			return FoldRef(key, path.leaf.file, path.leaf.localId);
 		}
 
+		bool SamePath(const PrefabTargetPath& a, const PrefabTargetPath& b) {
+			if (!(a.leaf == b.leaf) || a.hops.size() != b.hops.size()) {
+				return false;
+			}
+			for (size_t i = 0; i < a.hops.size(); ++i) {
+				if (!(a.hops[i] == b.hops[i])) {
+					return false;
+				}
+			}
+			return true;
+		}
+
 		struct ComposeContext {
 			Scene* scene = nullptr;
 			bool detached = false;
@@ -51,6 +64,7 @@ namespace Shalltear {
 			std::vector<Guid> activeStack;
 
 			std::vector<Guid> prefabs;
+			std::vector<Guid> models;
 			std::vector<SI::HandleFixupJob>* fixups = nullptr;
 
 			bool failed = false;
@@ -660,7 +674,7 @@ namespace Shalltear {
 					continue;
 				}
 				auto typeIt = ctx.keyTypeInfos.find(key);
-				if (typeIt == ctx.keyTypeInfos.end()) {
+				if (typeIt == ctx.keyTypeInfos.end() || !typeIt->second || IsPreservedComponentType(typeIt->second)) {
 					continue;
 				}
 				if (target != synced) {
@@ -742,6 +756,9 @@ namespace Shalltear {
 			}
 			for (const PrefabAsset* prefab : chain) {
 				AddUnique(ctx.prefabs, prefab->assetId);
+				if (prefab->GetKind() == PrefabKind::Model) {
+					AddUnique(ctx.models, prefab->assetId);
+				}
 			}
 
 			ChainDomain domain;
@@ -1043,6 +1060,15 @@ namespace Shalltear {
 			return liveIt != record.correspondence.end() ? liveIt->second : nullptr;
 		}
 
+		bool IsLostRow(const ComposeContext& staging, u64 key, const PrefabTargetPath& path) {
+			if (staging.correspondence.contains(key)) {
+				return false;
+			}
+			// another node can get the number
+			return path.leaf.localId >= FRAGMENT_NAMED_ROW_BASE ||
+				   std::find(staging.models.begin(), staging.models.end(), path.leaf.file) == staging.models.end();
+		}
+
 		bool DiffInstanceInternal(PrefabInstanceRecord& record, const Guid& stagingGuid,
 								  OverrideLayer& fresh, PrefabInstanceDiff* sink) {
 			SceneObject* liveRoot = record.root.Get();
@@ -1069,15 +1095,56 @@ namespace Shalltear {
 			}
 			DiffMaps maps{&liveIdToKey, &stagingCtx.idToKey, &record.correspondence};
 
-			std::vector<u64> stagingKeys;
-			stagingKeys.reserve(stagingCtx.correspondence.size());
+			std::vector<u64> keys;
+			keys.reserve(stagingCtx.correspondence.size());
 			for (const auto& [key, object] : stagingCtx.correspondence) {
-				stagingKeys.push_back(key);
+				keys.push_back(key);
 			}
-			std::sort(stagingKeys.begin(), stagingKeys.end());
+			const Vector<PropertyOverrideOp>& last = record.liveOverrides.properties;
+			std::vector<u64> lastKeys(last.size());
+			for (size_t i = 0; i < last.size(); ++i) {
+				if (i > 0 && SamePath(last[i].target, last[i - 1].target)) {
+					lastKeys[i] = lastKeys[i - 1];
+					continue;
+				}
+				lastKeys[i] = FoldPath(0, last[i].target);
+				if (IsLostRow(stagingCtx, lastKeys[i], last[i].target)) {
+					keys.push_back(lastKeys[i]);
+				}
+			}
+			std::sort(keys.begin(), keys.end());
+			keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
 
-			for (u64 key : stagingKeys) {
-				Object* stagingObject = stagingCtx.correspondence[key];
+			auto copyLast = [&](u64 key) {
+				for (size_t i = 0; i < last.size(); ++i) {
+					if (lastKeys[i] != key) {
+						continue;
+					}
+					OverrideValue& value = fresh.properties.emplace_back(last[i]).value;
+					if (const auto part = liveIdToKey.find(value.liveTarget.GetInstanceId()); part != liveIdToKey.end()) {
+						value.handleGuid = Guid{part->second, SLT_PREFAB_KEY_SENTINEL};
+						value.liveTarget = Handle<Object>();
+					}
+				}
+			};
+			for (const RemovedObjectOp& op : record.liveOverrides.removedObjects) {
+				if (IsLostRow(stagingCtx, FoldPath(0, op.target), op.target)) {
+					fresh.removedObjects.push_back(op);
+				}
+			}
+			for (const RemovedComponentOp& op : record.liveOverrides.removedComponents) {
+				if (IsLostRow(stagingCtx, FoldPath(0, op.target), op.target)) {
+					fresh.removedComponents.push_back(op);
+				}
+			}
+
+			for (u64 key : keys) {
+				const auto staged = stagingCtx.correspondence.find(key);
+				if (staged == stagingCtx.correspondence.end()) {
+					copyLast(key);
+					continue;
+				}
+				Object* stagingObject = staged->second;
 				auto liveIt = record.correspondence.find(key);
 				Object* liveObject = liveIt != record.correspondence.end() ? liveIt->second : nullptr;
 				bool liveIsObject = stagingCtx.keyTypes[key] == SceneObject::GetReflectType()->name.GetValue();
@@ -1148,6 +1215,10 @@ namespace Shalltear {
 					continue;
 				}
 				const TypeInfo* type = stagingCtx.keyTypeInfos[key];
+				if (IsPreservedComponentType(type) || IsPreservedComponentType(liveObject->GetType())) {
+					copyLast(key);
+					continue;
+				}
 				SyncFieldsBeforeRead(liveObject, type);
 				SyncFieldsBeforeRead(stagingObject, type);
 				RowDiffer{path, maps, fresh, sink, liveObject, {}}.DiffType(type, liveObject, stagingObject);
@@ -1392,6 +1463,16 @@ namespace Shalltear {
 				for (const Guid& guid : nested.chainGuids) {
 					AddUnique(record.chainGuids, guid);
 				}
+				for (const PropertyOverrideOp& op : nested.liveOverrides.properties) {
+					if (op.value.liveTarget.GetInstanceId() == 0) {
+						continue;
+					}
+					PropertyOverrideOp& link = record.liveOverrides.properties.emplace_back(op);
+					link.target.hops = domain.hops;
+					for (const PrefabFileRef& hop : op.target.hops) {
+						link.target.hops.push_back(hop);
+					}
+				}
 
 				nested.correspondence.clear();
 				const u32 index = SceneInternalAccess::PrefabRecordOf(root);
@@ -1460,18 +1541,6 @@ namespace Shalltear {
 				}
 			};
 			KeyWalker{&record}.Visit(root);
-		}
-
-		bool SamePath(const PrefabTargetPath& a, const PrefabTargetPath& b) {
-			if (!(a.leaf == b.leaf) || a.hops.size() != b.hops.size()) {
-				return false;
-			}
-			for (size_t i = 0; i < a.hops.size(); ++i) {
-				if (!(a.hops[i] == b.hops[i])) {
-					return false;
-				}
-			}
-			return true;
 		}
 
 		PrefabFileRef RootRowOf(const Guid& prefab) {
@@ -1561,13 +1630,26 @@ namespace Shalltear {
 
 	namespace SceneInternal {
 
-		void RefreshInstanceOverrides(Scene& scene) {
+		void RefreshInstanceOverrides(Scene& scene, const void* ownerModule) {
+			auto hasPart = [ownerModule](const PrefabInstanceRecord& record) {
+				return std::any_of(record.correspondence.begin(), record.correspondence.end(),
+								   [ownerModule](const auto& part) { return part.second->GetType()->ownerModule == ownerModule; });
+			};
 			Vector<PrefabInstanceRecord*>& records = SceneInternalAccess::InstancesOf(scene);
 			for (PrefabInstanceRecord* record : records) {
-				if (record) {
+				if (record && (!ownerModule || hasPart(*record))) {
 					RecordInstanceOverridesInternal(*record);
 				}
 			}
+		}
+
+		SceneObject* ComposeDetachedInstance(const PrefabInstanceRecord& record, std::unordered_map<u64, Object*>& outParts) {
+			ComposeContext ctx;
+			ctx.detached = true;
+			SceneObject* root = ComposeChain(ctx, record.prefabGuid, &record.liveOverrides, nullptr,
+											 Guid{}, nullptr, -1, 0, {}, {}, nullptr);
+			outParts = std::move(ctx.correspondence);
+			return root;
 		}
 
 		Object* FindInstancePart(const PrefabInstanceRecord& record, const PrefabTargetPath& path, StringHash type) {
@@ -2088,6 +2170,13 @@ namespace Shalltear {
 		for (const RemovedComponentOp& op : applied.removedComponents) {
 			target.removedComponents.push_back(op);
 		}
+		OverrideLayer links;
+		for (const PropertyOverrideOp& op : applied.properties) {
+			if (op.value.liveTarget.GetInstanceId() != 0) {
+				links.properties.push_back(op);
+			}
+		}
+		record->liveOverrides = std::move(links);
 
 		AssetDatabase::SaveAsset(leaf);
 		SceneSystem::NotifyPrefabChanged(leaf->assetId);

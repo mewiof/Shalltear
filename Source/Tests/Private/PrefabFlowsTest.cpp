@@ -463,7 +463,7 @@ TEST_F(PrefabFlowsFixture, ClosingStageWithSelection) {
 	EXPECT_EQ(EditorSelection::GetSelectionCount(), 0u);
 }
 
-TEST_F(PrefabFlowsFixture, NestedInstanceDroppedOnApply) {
+TEST_F(PrefabFlowsFixture, StageSavesNestedInstance) {
 	Guid outer = WritePrefabFile("project://Assets/Prefabs/Outer.prefab", "Outer");
 	Guid inner = WritePrefabFile("project://Assets/Prefabs/Inner.prefab", "Inner");
 
@@ -473,10 +473,11 @@ TEST_F(PrefabFlowsFixture, NestedInstanceDroppedOnApply) {
 	ASSERT_EQ(prefabScene->GetRoot(0)->GetChildCount(), 2u);
 	ASSERT_TRUE(EditorSceneOps::SavePrefabScene(prefabScene));
 
-	EXPECT_EQ(BytesOf("project://Assets/Prefabs/Outer.prefab").find("Inner"), str::npos);
+	EXPECT_NE(BytesOf("project://Assets/Prefabs/Outer.prefab").find(inner.ToString()), str::npos);
 	Handle<SceneObject> instance = SceneSystem::Instantiate(outer, _scene);
 	ASSERT_TRUE(instance.IsValid());
-	EXPECT_EQ(instance->GetChildCount(), 1u);
+	ASSERT_EQ(instance->GetChildCount(), 2u);
+	EXPECT_EQ(instance->GetChild(1)->name, "Inner");
 }
 
 TEST_F(PrefabFlowsFixture, CreatePrefabWritesAssetAndLinksSubtree) {

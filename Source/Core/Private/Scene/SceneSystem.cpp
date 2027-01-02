@@ -386,38 +386,62 @@ namespace Shalltear {
 			DoomComponentInPlace(slotType ? slotType : Component::GetReflectType(), component);
 		}
 
-		void PurgeFinalizedFromRecord(SceneObject& node) {
-			bool anyKeyed = SceneInternalAccess::PrefabKeyOf(node) != 0;
-			for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-				anyKeyed = anyKeyed || SceneInternalAccess::PrefabKeyOf(*slot.ptr) != 0;
+		PrefabInstanceRecord* FindInstanceRecord(SceneObject& instanceRoot) {
+			const u32 index = SceneInternalAccess::PrefabRecordOf(instanceRoot);
+			Scene* scene = SceneInternalAccess::SceneOf(instanceRoot);
+			if (index == 0 || !scene || index > SceneInternalAccess::InstancesOf(*scene).size()) {
+				return nullptr;
 			}
-			if (!anyKeyed) {
-				return;
-			}
-			PrefabInstanceRecord* record = nullptr;
-			for (SceneObject* ancestor = SceneInternalAccess::ParentOf(node); ancestor;
-				 ancestor = SceneInternalAccess::ParentOf(*ancestor)) {
-				u32 index = SceneInternalAccess::PrefabRecordOf(*ancestor);
-				Scene* scene = SceneInternalAccess::SceneOf(*ancestor);
-				if (index != 0 && scene && index <= SceneInternalAccess::InstancesOf(*scene).size()) {
-					record = SceneInternalAccess::InstancesOf(*scene)[index - 1];
-					break;
+			return SceneInternalAccess::InstancesOf(*scene)[index - 1];
+		}
+
+		namespace {
+
+			// 2 instances of a prefab have the same damn keys
+			bool DropRow(PrefabInstanceRecord* record, u64 key, const Object& row) {
+				if (!record) {
+					return false;
 				}
+				const auto known = record->correspondence.find(key);
+				if (known == record->correspondence.end() || known->second != &row) {
+					return false;
+				}
+				record->correspondence.erase(known);
+				record->keyPaths.erase(key);
+				record->keyTypes.erase(key);
+				return true;
 			}
-			if (!record) {
-				return;
-			}
-			auto purge = [record](u64 key) {
+
+			void PurgeRow(SceneObject& holder, u64 key, const Object& row) {
 				if (key == 0) {
 					return;
 				}
-				record->correspondence.erase(key);
-				record->keyPaths.erase(key);
-				record->keyTypes.erase(key);
-			};
-			purge(SceneInternalAccess::PrefabKeyOf(node));
+				for (SceneObject* node = &holder; node; node = SceneInternalAccess::ParentOf(*node)) {
+					if (DropRow(FindInstanceRecord(*node), key, row)) {
+						return;
+					}
+				}
+				if (Scene* scene = SceneInternalAccess::SceneOf(holder)) {
+					for (PrefabInstanceRecord* record : SceneInternalAccess::InstancesOf(*scene)) {
+						if (DropRow(record, key, row)) {
+							return;
+						}
+					}
+				}
+			}
+
+		} // anonymous namespace
+
+		void PurgeFinalizedFromRecord(SceneObject& node) {
+			PurgeRow(node, SceneInternalAccess::PrefabKeyOf(node), node);
 			for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-				purge(SceneInternalAccess::PrefabKeyOf(*slot.ptr));
+				PurgeRow(node, SceneInternalAccess::PrefabKeyOf(*slot.ptr), *slot.ptr);
+			}
+		}
+
+		void PurgeFinalizedFromRecord(Component& component) {
+			if (SceneObject* owner = SceneInternalAccess::OwnerOf(component)) {
+				PurgeRow(*owner, SceneInternalAccess::PrefabKeyOf(component), component);
 			}
 		}
 
@@ -429,6 +453,15 @@ namespace Shalltear {
 			PrefabInstanceRecord*& slot = records[recordIndex1Based - 1];
 			if (!slot) {
 				return;
+			}
+			for (const auto& [key, row] : slot->correspondence) {
+				if (slot->keyTypes[key] == SceneObject::GetReflectType()->name.GetValue()) {
+					SceneInternalAccess::PrefabKeyOf(static_cast<SceneObject&>(*row)) = 0;
+					SceneInternalAccess::LocalIdOf(static_cast<SceneObject&>(*row)) = 0;
+				} else {
+					SceneInternalAccess::PrefabKeyOf(static_cast<Component&>(*row)) = 0;
+					SceneInternalAccess::LocalIdOf(static_cast<Component&>(*row)) = 0;
+				}
 			}
 			if (slot->asset) {
 				AssetDatabase::UnloadAsset(slot->asset);

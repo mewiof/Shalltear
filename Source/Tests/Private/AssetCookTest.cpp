@@ -1322,6 +1322,58 @@ TEST_F(DocumentCookFixture, CookedSceneCarriesPrefabInstancesAddedComponent) {
 	AssetDatabase::UnloadAsset(loaded);
 }
 
+TEST_F(DocumentCookFixture, CookedSceneKeepsNestedInstances) {
+	Handle<Scene> scene = SceneSystem::CreateScene("Level1");
+	auto makePrefab = [&scene](const char* name) {
+		Handle<SceneObject> object = SceneSystem::CreateObject(name, scene);
+		object->AddComponent<AcStatsComponent>()->title = name;
+		const Guid guid = SceneSystem::SavePrefab(object, Path(std::format("project://Assets/{}.prefab", name)));
+		SceneSystem::Destroy(object);
+		SceneSystem::EndFrame();
+		return guid;
+	};
+	const Guid unit = makePrefab("Unit");
+	const Guid gear = makePrefab("Gear");
+	Handle<SceneObject> instance = SceneSystem::Instantiate(unit, scene);
+	SceneSystem::Instantiate(gear, scene, instance);
+	ASSERT_TRUE(SceneSystem::ApplyInstanceOverridesToBase(instance));
+	Handle<SceneObject> nested = SceneSystem::Instantiate(gear, scene, instance);
+	nested->GetComponent<AcStatsComponent>()->health = 8.0f;
+	ASSERT_TRUE(SceneSystem::SaveScene(scene, Path("project://Assets/Level1.scene"), false));
+
+	AssetDatabase::ScanProjectDirectory();
+	Asset* loaded = AssetDatabase::LoadAssetByGuid(AssetDatabase::LookupGuid(Path("project://Assets/Level1.scene")));
+	ASSERT_NE(loaded, nullptr);
+	SceneAsset restored;
+	Buffer payload;
+	ASSERT_TRUE(CookThrough(*loaded, restored, payload));
+	EXPECT_TRUE(ExpectBinaryPayload(payload));
+	AssetDatabase::UnloadAsset(loaded);
+
+	Asset* prefab = AssetDatabase::LoadAssetByGuid(unit);
+	PrefabAsset restoredPrefab;
+	Buffer prefabPayload;
+	ASSERT_TRUE(CookThrough(*prefab, restoredPrefab, prefabPayload));
+	AssetDatabase::UnloadAsset(prefab);
+	SceneSystem::UnloadScene(scene);
+	SceneSystem::EndFrame();
+	AssetDatabase::CollectGarbage();
+	ASSERT_TRUE(FileSystem::WriteFile(Absolute("project://Assets/Unit.prefab"), prefabPayload));
+	ASSERT_TRUE(FileSystem::WriteFile(Absolute("project://Assets/Cooked.scene"), payload));
+
+	Handle<Scene> reloaded = SceneSystem::LoadScene(Path("project://Assets/Cooked.scene"));
+	ASSERT_TRUE(reloaded.IsValid());
+	ASSERT_EQ(reloaded->GetRootCount(), 1u);
+	instance = reloaded->GetRoot(0);
+	ASSERT_EQ(instance->GetChildCount(), 2u);
+	for (u32 i = 0; i < 2; ++i) {
+		Handle<SceneObject> child = instance->GetChild(i);
+		EXPECT_EQ(child->GetComponent<AcStatsComponent>()->title, "Gear");
+		EXPECT_EQ(SceneSystem::IsPrefabInstanceRoot(child), i == 1);
+	}
+	EXPECT_FLOAT_EQ(instance->GetChild(1)->GetComponent<AcStatsComponent>()->health, 8.0f);
+}
+
 TEST_F(DocumentCookFixture, CookedSceneCarriesViewportRectOverride) {
 	Handle<Scene> scene = SceneSystem::CreateScene("Level1");
 	Handle<SceneObject> rig = SceneSystem::CreateObject("Rig", scene);

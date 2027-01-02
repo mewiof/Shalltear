@@ -218,9 +218,12 @@ namespace Shalltear {
 		void MakeSceneVisible(Scene& scene);
 		void DestroySceneNow(Scene& scene); // roots must already be finalized
 
+		PrefabInstanceRecord* FindInstanceRecord(SceneObject& instanceRoot);
+
 		void ReleaseInstanceRecord(Scene& scene, u32 recordIndex1Based);
 
 		void PurgeFinalizedFromRecord(SceneObject& node);
+		void PurgeFinalizedFromRecord(Component& component);
 
 		void RegisterSceneImporters();
 		void UnregisterSceneImporters();

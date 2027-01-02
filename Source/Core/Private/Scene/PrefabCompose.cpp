@@ -50,6 +50,9 @@ namespace Shalltear {
 
 			std::vector<Guid> activeStack;
 
+			std::vector<Guid> prefabs;
+			std::vector<SI::HandleFixupJob>* fixups = nullptr;
+
 			bool failed = false;
 		};
 
@@ -66,6 +69,13 @@ namespace Shalltear {
 		void RegisterKeyInDomains(std::vector<DomainStackEntry>& domains, const Guid& file, u64 rowId, u64 absKey) {
 			for (DomainStackEntry& entry : domains) {
 				entry.domain->relToAbs[FoldRef(entry.relSeed, file, rowId)] = absKey;
+			}
+		}
+
+		template <typename List>
+		void AddUnique(List& list, const Guid& guid) {
+			if (std::find(list.begin(), list.end(), guid) == list.end()) {
+				list.push_back(guid);
 			}
 		}
 
@@ -139,21 +149,20 @@ namespace Shalltear {
 			return true;
 		}
 
+		// caller adds the layer's objects if instanceLayerDoc is null
 		SceneObject* ComposeChain(ComposeContext& ctx, const Guid& prefabGuid,
 								  const OverrideLayer* instanceLayer, const SceneDocument* instanceLayerDoc,
-								  const Guid& instanceLayerFile, bool stampInstanceLayer,
+								  const Guid& instanceLayerFile,
 								  SceneObject* parent, i32 insertIndex,
 								  u64 absSeed, std::vector<DomainStackEntry> parentDomains,
-								  const std::vector<PrefabFileRef>& hops,
-								  std::vector<Guid>* outChainGuids, PrefabAsset** outLeafAsset);
+								  const std::vector<PrefabFileRef>& hops, PrefabAsset** outLeafAsset);
 
 		SceneObject* BuildFragmentRows(ComposeContext& ctx, const SceneDocument& document,
 									   const std::vector<const SceneDocumentRow*>& rows,
 									   const Guid& declaringFile, u64 absSeed,
 									   std::vector<DomainStackEntry>& domains,
 									   const std::vector<PrefabFileRef>& hops,
-									   SceneObject* rootParent, i32 rootInsertIndex,
-									   bool stampKeys) {
+									   SceneObject* rootParent, i32 rootInsertIndex) {
 			FragmentBuildResult result;
 			std::unordered_map<u64, SceneObject*> objectByRowId;
 			struct DeferredInstance {
@@ -171,64 +180,58 @@ namespace Shalltear {
 					continue;
 				}
 
-				u64 key = stampKeys ? FoldRef(absSeed, declaringFile, row->id) : 0;
+				const u64 key = FoldRef(absSeed, declaringFile, row->id);
 				SceneObject* object = nullptr;
 				bool reused = false;
-				if (key != 0) {
-					auto poolIt = ctx.reusePool.find(key);
-					if (poolIt != ctx.reusePool.end()) {
-						auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(key) : HashMap<u64, u64>::const_iterator{};
-						bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() && typeIt->second == row->type.GetValue();
-						if (typeMatches) {
-							object = static_cast<SceneObject*>(poolIt->second);
-							reused = true;
-						}
-						ctx.reusePool.erase(poolIt);
+				auto poolIt = ctx.reusePool.find(key);
+				if (poolIt != ctx.reusePool.end()) {
+					auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(key) : HashMap<u64, u64>::const_iterator{};
+					bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() && typeIt->second == row->type.GetValue();
+					if (typeMatches) {
+						object = static_cast<SceneObject*>(poolIt->second);
+						reused = true;
 					}
+					ctx.reusePool.erase(poolIt);
 				}
 				if (!object) {
 					object = static_cast<SceneObject*>(TypeRegistry::CreateObjectInstance(type, MemTag::Scene));
 					ctx.newObjectIds.insert(object->GetInstanceId());
 				}
 
-				SceneInternalAccess::LocalIdOf(*object) = stampKeys ? row->id : 0;
+				SceneInternalAccess::LocalIdOf(*object) = row->id;
 				SceneInternalAccess::PrefabKeyOf(*object) = key;
 				objectByRowId[row->id] = object;
 				result.localIds[row->id] = object->GetInstanceId();
-				if (key != 0) {
-					ctx.correspondence[key] = object;
-					ctx.keyTypes[key] = row->type.GetValue();
-					ctx.keyTypeInfos[key] = type;
-					ctx.idToKey[object->GetInstanceId()] = key;
-					PrefabTargetPath path;
-					for (const PrefabFileRef& hop : hops) {
-						path.hops.push_back(hop);
-					}
-					path.leaf = PrefabFileRef{declaringFile, row->id};
-					ctx.keyPaths[key] = std::move(path);
-					RegisterKeyInDomains(domains, declaringFile, row->id, key);
+				ctx.correspondence[key] = object;
+				ctx.keyTypes[key] = row->type.GetValue();
+				ctx.keyTypeInfos[key] = type;
+				ctx.idToKey[object->GetInstanceId()] = key;
+				PrefabTargetPath path;
+				for (const PrefabFileRef& hop : hops) {
+					path.hops.push_back(hop);
 				}
+				path.leaf = PrefabFileRef{declaringFile, row->id};
+				ctx.keyPaths[key] = std::move(path);
+				RegisterKeyInDomains(domains, declaringFile, row->id, key);
 
 				for (const SceneDocumentComponentRow& componentRow : row->components) {
 					const TypeInfo* componentType = TypeRegistry::FindType(componentRow.type);
-					u64 componentKey = stampKeys ? FoldRef(absSeed, declaringFile, componentRow.id) : 0;
+					const u64 componentKey = FoldRef(absSeed, declaringFile, componentRow.id);
 					Component* component = nullptr;
-					if (componentKey != 0) {
-						auto poolIt = ctx.reusePool.find(componentKey);
-						if (poolIt != ctx.reusePool.end()) {
-							auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(componentKey) : HashMap<u64, u64>::const_iterator{};
-							bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() && typeIt->second == componentRow.type.GetValue();
-							if (typeMatches) {
-								bool pooledIsPreserved = IsPreservedComponentType(poolIt->second->GetType());
-								if (pooledIsPreserved != (componentType == nullptr)) {
-									typeMatches = false;
-								}
+					auto componentPoolIt = ctx.reusePool.find(componentKey);
+					if (componentPoolIt != ctx.reusePool.end()) {
+						auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(componentKey) : HashMap<u64, u64>::const_iterator{};
+						bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() && typeIt->second == componentRow.type.GetValue();
+						if (typeMatches) {
+							bool pooledIsPreserved = IsPreservedComponentType(componentPoolIt->second->GetType());
+							if (pooledIsPreserved != (componentType == nullptr)) {
+								typeMatches = false;
 							}
-							if (typeMatches) {
-								component = static_cast<Component*>(poolIt->second);
-							}
-							ctx.reusePool.erase(poolIt);
 						}
+						if (typeMatches) {
+							component = static_cast<Component*>(componentPoolIt->second);
+						}
+						ctx.reusePool.erase(componentPoolIt);
 					}
 					if (!component) {
 						component = componentType ? CreateComponentInstance(componentType) : nullptr;
@@ -239,23 +242,21 @@ namespace Shalltear {
 						AttachComponentRaw(*object, componentType, *component);
 						ctx.newComponents.push_back({component, componentType});
 					}
-					SceneInternalAccess::LocalIdOf(*component) = stampKeys ? componentRow.id : 0;
+					SceneInternalAccess::LocalIdOf(*component) = componentRow.id;
 					SceneInternalAccess::PrefabKeyOf(*component) = componentKey;
 					result.localIds[componentRow.id] = component->GetInstanceId();
 					builtComponents.push_back({componentRow.id, component});
-					if (componentKey != 0) {
-						ctx.correspondence[componentKey] = component;
-						ctx.keyTypes[componentKey] = componentRow.type.GetValue();
-						ctx.keyTypeInfos[componentKey] = componentType;
-						ctx.idToKey[component->GetInstanceId()] = componentKey;
-						PrefabTargetPath path;
-						for (const PrefabFileRef& hop : hops) {
-							path.hops.push_back(hop);
-						}
-						path.leaf = PrefabFileRef{declaringFile, componentRow.id};
-						ctx.keyPaths[componentKey] = std::move(path);
-						RegisterKeyInDomains(domains, declaringFile, componentRow.id, componentKey);
+					ctx.correspondence[componentKey] = component;
+					ctx.keyTypes[componentKey] = componentRow.type.GetValue();
+					ctx.keyTypeInfos[componentKey] = componentType;
+					ctx.idToKey[component->GetInstanceId()] = componentKey;
+					PrefabTargetPath componentPath;
+					for (const PrefabFileRef& hop : hops) {
+						componentPath.hops.push_back(hop);
 					}
+					componentPath.leaf = PrefabFileRef{declaringFile, componentRow.id};
+					ctx.keyPaths[componentKey] = std::move(componentPath);
+					RegisterKeyInDomains(domains, declaringFile, componentRow.id, componentKey);
 				}
 				result.built.push_back({row, object, reused, std::move(builtComponents)});
 			}
@@ -284,10 +285,9 @@ namespace Shalltear {
 					for (DomainStackEntry& entry : nestedDomains) {
 						entry.relSeed = FoldRef(entry.relSeed, declaringFile, row->id);
 					}
-					SceneObject* nestedRoot = ComposeChain(ctx, row->prefab, &row->overrides, &document,
-														   declaringFile, true,
+					SceneObject* nestedRoot = ComposeChain(ctx, row->prefab, &row->overrides, &document, declaringFile,
 														   parent, isSubsetRoot ? rootInsertIndex : -1,
-														   nestedSeed, nestedDomains, nestedHops, nullptr, nullptr);
+														   nestedSeed, nestedDomains, nestedHops, nullptr);
 					if (isSubsetRoot && !builtRoot) {
 						builtRoot = nestedRoot;
 					}
@@ -469,9 +469,8 @@ namespace Shalltear {
 		}
 
 		void ApplyLayer(ComposeContext& ctx, ChainDomain& domain, const OverrideLayer& layer,
-						const SceneDocument* declaringDoc, const Guid& declaringFile,
-						std::vector<DomainStackEntry>& domains, const std::vector<PrefabFileRef>& hops,
-						bool stampAdditions) {
+						const SceneDocument* declaringDoc, const Guid& declaringFile, const SceneObject* root,
+						std::vector<DomainStackEntry>& domains, const std::vector<PrefabFileRef>& hops) {
 			auto resolveTarget = [&](const PrefabTargetPath& path) -> std::pair<u64, Object*> {
 				u64 relKey = FoldPath(0, path);
 				auto absIt = domain.relToAbs.find(relKey);
@@ -488,6 +487,9 @@ namespace Shalltear {
 					continue;
 				}
 				SceneObject* object = static_cast<SceneObject*>(target);
+				if (object == root) {
+					continue;
+				}
 				bool isNewObject = ctx.newObjectIds.count(object->GetInstanceId()) != 0;
 				struct KeyReaper {
 					ComposeContext* ctx;
@@ -547,9 +549,6 @@ namespace Shalltear {
 			}
 
 			for (const AddedObjectOp& op : layer.addedObjects) {
-				if (op.liveRoot.GetInstanceId() != 0) {
-					continue;
-				}
 				if (!declaringDoc || op.rootRowId == 0) {
 					continue;
 				}
@@ -563,12 +562,9 @@ namespace Shalltear {
 					continue;
 				}
 				BuildFragmentRows(ctx, *declaringDoc, rows, declaringFile, domain.absSeed, domains, hops,
-								  static_cast<SceneObject*>(parentTarget), static_cast<i32>(op.insertIndex), stampAdditions);
+								  static_cast<SceneObject*>(parentTarget), static_cast<i32>(op.insertIndex));
 			}
 			for (const AddedComponentOp& op : layer.addedComponents) {
-				if (op.liveComponent.GetInstanceId() != 0) {
-					continue;
-				}
 				if (!declaringDoc || op.componentRowId == 0) {
 					continue;
 				}
@@ -588,24 +584,22 @@ namespace Shalltear {
 					continue;
 				}
 				SceneObject* owner = static_cast<SceneObject*>(ownerTarget);
-				u64 key = stampAdditions ? FoldRef(domain.absSeed, declaringFile, componentRow->id) : 0;
+				const u64 key = FoldRef(domain.absSeed, declaringFile, componentRow->id);
 
 				Component* component = nullptr;
-				if (key != 0) {
-					auto poolIt = ctx.reusePool.find(key);
-					if (poolIt != ctx.reusePool.end()) {
-						auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(key) : HashMap<u64, u64>::const_iterator{};
-						bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() &&
-										   typeIt->second == componentRow->type.GetValue();
-						if (typeMatches && IsPreservedComponentType(poolIt->second->GetType()) !=
-											   (TypeRegistry::FindType(componentRow->type) == nullptr)) {
-							typeMatches = false;
-						}
-						if (typeMatches) {
-							component = static_cast<Component*>(poolIt->second);
-						}
-						ctx.reusePool.erase(poolIt);
+				auto poolIt = ctx.reusePool.find(key);
+				if (poolIt != ctx.reusePool.end()) {
+					auto typeIt = ctx.reuseTypes ? ctx.reuseTypes->find(key) : HashMap<u64, u64>::const_iterator{};
+					bool typeMatches = ctx.reuseTypes && typeIt != ctx.reuseTypes->end() &&
+									   typeIt->second == componentRow->type.GetValue();
+					if (typeMatches && IsPreservedComponentType(poolIt->second->GetType()) !=
+										   (TypeRegistry::FindType(componentRow->type) == nullptr)) {
+						typeMatches = false;
 					}
+					if (typeMatches) {
+						component = static_cast<Component*>(poolIt->second);
+					}
+					ctx.reusePool.erase(poolIt);
 				}
 				const TypeInfo* componentType = TypeRegistry::FindType(componentRow->type);
 				bool preserved = false;
@@ -619,21 +613,19 @@ namespace Shalltear {
 					AttachComponentRaw(*owner, componentType, *component);
 					ctx.newComponents.push_back({component, componentType});
 				}
-				SceneInternalAccess::LocalIdOf(*component) = stampAdditions ? componentRow->id : 0;
+				SceneInternalAccess::LocalIdOf(*component) = componentRow->id;
 				SceneInternalAccess::PrefabKeyOf(*component) = key;
-				if (key != 0) {
-					ctx.correspondence[key] = component;
-					ctx.keyTypes[key] = componentRow->type.GetValue();
-					ctx.keyTypeInfos[key] = componentType;
-					ctx.idToKey[component->GetInstanceId()] = key;
-					PrefabTargetPath path;
-					for (const PrefabFileRef& hop : hops) {
-						path.hops.push_back(hop);
-					}
-					path.leaf = PrefabFileRef{declaringFile, componentRow->id};
-					ctx.keyPaths[key] = std::move(path);
-					RegisterKeyInDomains(domains, declaringFile, componentRow->id, key);
+				ctx.correspondence[key] = component;
+				ctx.keyTypes[key] = componentRow->type.GetValue();
+				ctx.keyTypeInfos[key] = componentType;
+				ctx.idToKey[component->GetInstanceId()] = key;
+				PrefabTargetPath path;
+				for (const PrefabFileRef& hop : hops) {
+					path.hops.push_back(hop);
 				}
+				path.leaf = PrefabFileRef{declaringFile, componentRow->id};
+				ctx.keyPaths[key] = std::move(path);
+				RegisterKeyInDomains(domains, declaringFile, componentRow->id, key);
 				if (!preserved && !IsPreservedComponentType(componentType)) {
 					std::vector<SI::HandleFixupJob> fixups;
 					ReadBlob(*declaringDoc, componentRow->fields, component, componentType, fixups);
@@ -651,11 +643,15 @@ namespace Shalltear {
 			Object* synced = nullptr;
 			const TypeInfo* syncedType = nullptr;
 			bool wrote = false;
+			bool deferred = false;
 			auto finishSynced = [&]() {
 				if (wrote) {
 					SyncFieldsAfterWrite(synced, syncedType);
 				}
-				wrote = false;
+				if (deferred) {
+					ctx.fixups->push_back({synced, StringHash(), Guid{}, syncedType});
+				}
+				wrote = deferred = false;
 			};
 			for (u64 slot : order) {
 				const PropertyOverrideOp& op = layer.properties[static_cast<u32>(slot)];
@@ -698,6 +694,12 @@ namespace Shalltear {
 				if (op.value.isHandle) {
 					u64 resolved = 0;
 					const Guid& guid = op.value.handleGuid;
+					// target may not be loaded yet
+					if (ctx.fixups && !declaringDoc && guid.high == SLT_LOCAL_SENTINEL) {
+						ctx.fixups->push_back({fieldPtr, op.value.handlePointee, guid});
+						deferred = true;
+						continue;
+					}
 					if (Object* live = op.value.liveTarget.Get()) {
 						resolved = live->GetInstanceId();
 					} else if (guid.high == SLT_PREFAB_KEY_SENTINEL) {
@@ -721,11 +723,10 @@ namespace Shalltear {
 
 		SceneObject* ComposeChain(ComposeContext& ctx, const Guid& prefabGuid,
 								  const OverrideLayer* instanceLayer, const SceneDocument* instanceLayerDoc,
-								  const Guid& instanceLayerFile, bool stampInstanceLayer,
+								  const Guid& instanceLayerFile,
 								  SceneObject* parent, i32 insertIndex,
 								  u64 absSeed, std::vector<DomainStackEntry> parentDomains,
-								  const std::vector<PrefabFileRef>& hops,
-								  std::vector<Guid>* outChainGuids, PrefabAsset** outLeafAsset) {
+								  const std::vector<PrefabFileRef>& hops, PrefabAsset** outLeafAsset) {
 			for (const Guid& active : ctx.activeStack) {
 				if (active == prefabGuid) {
 					SLT_LOG_ERROR("Scene", "nested prefab cycle at {}. Row skipped", prefabGuid);
@@ -738,6 +739,9 @@ namespace Shalltear {
 			if (!WalkChain(prefabGuid, chain)) {
 				ctx.activeStack.pop_back();
 				return nullptr;
+			}
+			for (const PrefabAsset* prefab : chain) {
+				AddUnique(ctx.prefabs, prefab->assetId);
 			}
 
 			ChainDomain domain;
@@ -762,7 +766,7 @@ namespace Shalltear {
 			SLT_CORE_ASSERT_MSG(rootRows == 1, "root prefab must declare 1 root object");
 
 			SceneObject* root = BuildFragmentRows(ctx, rootDoc, rows, rootFile, absSeed, domains, hops,
-												  parent, insertIndex, true);
+												  parent, insertIndex);
 			if (!root) {
 				for (PrefabAsset* prefab : chain) {
 					AssetDatabase::UnloadAsset(prefab);
@@ -772,19 +776,14 @@ namespace Shalltear {
 			}
 
 			for (PrefabAsset* prefab : chain) {
-				ApplyLayer(ctx, domain, prefab->GetOverrides(), prefab->GetFragment(), prefab->assetId,
-						   domains, hops, true);
+				ApplyLayer(ctx, domain, prefab->GetOverrides(), prefab->GetFragment(), prefab->assetId, root,
+						   domains, hops);
 			}
 			if (instanceLayer) {
-				ApplyLayer(ctx, domain, *instanceLayer, instanceLayerDoc, instanceLayerFile,
-						   domains, hops, stampInstanceLayer);
+				ApplyLayer(ctx, domain, *instanceLayer, instanceLayerDoc, instanceLayerFile, root,
+						   domains, hops);
 			}
 
-			if (outChainGuids) {
-				for (PrefabAsset* prefab : chain) {
-					outChainGuids->push_back(prefab->assetId);
-				}
-			}
 			for (size_t i = 0; i < chain.size(); ++i) {
 				bool isLeaf = i + 1 == chain.size();
 				if (isLeaf && outLeafAsset) {
@@ -836,14 +835,6 @@ namespace Shalltear {
 			}
 		}
 
-		PrefabInstanceRecord* FindRecord(Scene& scene, SceneObject& root) {
-			u32 index = SceneInternalAccess::PrefabRecordOf(root);
-			if (index == 0 || index > SceneInternalAccess::InstancesOf(scene).size()) {
-				return nullptr;
-			}
-			return SceneInternalAccess::InstancesOf(scene)[index - 1];
-		}
-
 		void StoreContextInRecord(ComposeContext& ctx, PrefabInstanceRecord& record) {
 			record.correspondence.clear();
 			record.keyPaths.clear();
@@ -860,13 +851,10 @@ namespace Shalltear {
 		}
 
 		PrefabInstanceRecord* CreateRecord(ComposeContext& ctx, Scene& scene, SceneObject& root,
-										   const Guid& prefabGuid, std::vector<Guid>&& chainGuids,
-										   PrefabAsset* leafAsset, u64 sceneRowId) {
+										   const Guid& prefabGuid, PrefabAsset* leafAsset, u64 sceneRowId) {
 			PrefabInstanceRecord* record = New<PrefabInstanceRecord>(MemTag::Scene);
 			record->prefabGuid = prefabGuid;
-			for (const Guid& guid : chainGuids) {
-				record->chainGuids.push_back(guid);
-			}
+			record->chainGuids.assign(ctx.prefabs.begin(), ctx.prefabs.end());
 			record->root = Handle<SceneObject>(&root);
 			record->asset = leafAsset;
 			record->sceneRowId = sceneRowId;
@@ -1065,7 +1053,7 @@ namespace Shalltear {
 			ComposeContext stagingCtx;
 			stagingCtx.detached = true;
 			SceneObject* stagingRoot = ComposeChain(stagingCtx, stagingGuid, nullptr, nullptr,
-													Guid{}, false, nullptr, -1, 0, {}, {}, nullptr, nullptr);
+													Guid{}, nullptr, -1, 0, {}, {}, nullptr);
 			if (!stagingRoot) {
 				return false;
 			}
@@ -1165,67 +1153,66 @@ namespace Shalltear {
 				RowDiffer{path, maps, fresh, sink, liveObject, {}}.DiffType(type, liveObject, stagingObject);
 			}
 
+			// parts can be moved out of the instance
 			struct AdditionScanner {
-				PrefabInstanceRecord* record;
-				std::unordered_map<u64, u64>* liveIdToKey;
-				const std::unordered_map<u64, Object*>* stagingByKey;
-				OverrideLayer* fresh;
+				const ComposeContext& staging;
+				const HashMap<u64, Object*>& liveByKey;
+				OverrideLayer& fresh;
 				PrefabInstanceDiff* sink;
 
 				bool IsAddition(u64 key) const {
-					return key == 0 || stagingByKey->find(key) == stagingByKey->end();
+					return key == 0 || !staging.correspondence.contains(key);
 				}
 
-				void Visit(SceneObject& node, bool nodeIsAddition) {
-					if (!nodeIsAddition) {
-						for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-							u64 key = SceneInternalAccess::PrefabKeyOf(*slot.ptr);
-							if (slot.ptr->IsPendingDestroy() || !IsAddition(key)) {
-								continue;
-							}
-							if (sink) {
-								sink->addedComponents.push_back(Handle<Component>(slot.ptr));
-							}
-							if (key != 0) {
-								continue;
-							}
+				void Visit(SceneObject& stagingNode) {
+					const u64 key = SceneInternalAccess::PrefabKeyOf(stagingNode);
+					if (const auto live = liveByKey.find(key); live != liveByKey.end()) {
+						Scan(static_cast<SceneObject&>(*live->second), staging.keyPaths.at(key));
+					}
+					for (SceneObject* child : SceneInternalAccess::ChildrenOf(stagingNode)) {
+						Visit(*child);
+					}
+				}
+
+				void Scan(SceneObject& node, const PrefabTargetPath& path) {
+					if (node.IsPendingDestroy()) {
+						return;
+					}
+					for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
+						const u64 key = SceneInternalAccess::PrefabKeyOf(*slot.ptr);
+						if (slot.ptr->IsPendingDestroy() || !IsAddition(key)) {
+							continue;
+						}
+						if (sink) {
+							sink->addedComponents.push_back(Handle<Component>(slot.ptr));
+						}
+						if (key == 0) {
 							AddedComponentOp op;
-							auto keyIt = liveIdToKey->find(node.GetInstanceId());
-							if (keyIt == liveIdToKey->end()) {
-								continue;
-							}
-							op.owner = record->keyPaths[keyIt->second];
+							op.owner = path;
 							op.liveComponent = Handle<Component>(slot.ptr);
-							fresh->addedComponents.push_back(std::move(op));
+							fresh.addedComponents.push_back(std::move(op));
 						}
 					}
 					for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-						if (child->IsPendingDestroy()) {
+						const u64 key = SceneInternalAccess::PrefabKeyOf(*child);
+						const bool isInstance = SceneInternalAccess::PrefabRecordOf(*child) != 0;
+						if (child->IsPendingDestroy() || (!isInstance && !IsAddition(key))) {
 							continue;
 						}
-						u64 childKey = SceneInternalAccess::PrefabKeyOf(*child);
-						bool childIsAddition = IsAddition(childKey);
-						if (childIsAddition && !nodeIsAddition) {
-							if (sink) {
-								sink->addedObjects.push_back(Handle<SceneObject>(child));
-							}
-							auto keyIt = liveIdToKey->find(node.GetInstanceId());
-							if (childKey == 0 && keyIt != liveIdToKey->end()) {
-								AddedObjectOp op;
-								op.parent = record->keyPaths[keyIt->second];
-								op.insertIndex = child->GetSiblingIndex();
-								op.liveRoot = Handle<SceneObject>(child);
-								fresh->addedObjects.push_back(std::move(op));
-							}
+						if (sink) {
+							sink->addedObjects.push_back(Handle<SceneObject>(child));
 						}
-						if (!childIsAddition) {
-							Visit(*child, false);
+						if (key == 0 || isInstance) {
+							AddedObjectOp op;
+							op.parent = path;
+							op.insertIndex = child->GetSiblingIndex();
+							op.liveRoot = Handle<SceneObject>(child);
+							fresh.addedObjects.push_back(std::move(op));
 						}
 					}
 				}
 			};
-			AdditionScanner scanner{&record, &liveIdToKey, &stagingCtx.correspondence, &fresh, sink};
-			scanner.Visit(*liveRoot, false);
+			AdditionScanner{stagingCtx, record.correspondence, fresh, sink}.Visit(*stagingRoot);
 
 			FinalizeSubtree(*stagingRoot, false);
 			return true;
@@ -1238,6 +1225,205 @@ namespace Shalltear {
 			}
 			record.liveOverrides = std::move(fresh);
 			return true;
+		}
+
+		void RefreshOverridesBelow(SceneObject& node) {
+			for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
+				if (PrefabInstanceRecord* record = FindInstanceRecord(*child)) {
+					RecordInstanceOverridesInternal(*record);
+				}
+				RefreshOverridesBelow(*child);
+			}
+		}
+
+		const TypeInfo* SlotTypeOf(Component& component) {
+			for (const auto& slot : SceneInternalAccess::ComponentsOf(*SceneInternalAccess::OwnerOf(component))) {
+				if (slot.ptr == &component) {
+					return slot.type;
+				}
+			}
+			return component.GetType();
+		}
+
+		template <typename Fn>
+		void ForEachAddition(const OverrideLayer& layer, Fn&& fn) {
+			for (const AddedObjectOp& op : layer.addedObjects) {
+				if (SceneObject* object = op.liveRoot.Get(); object && !object->IsPendingDestroy()) {
+					fn(*object);
+				}
+			}
+			for (const AddedComponentOp& op : layer.addedComponents) {
+				if (Component* component = op.liveComponent.Get(); component && !component->IsPendingDestroy()) {
+					fn(*component);
+				}
+			}
+		}
+
+		struct RowMapper {
+			RowMap& map;
+			u64& nextId;
+
+			void operator()(Component& component) {
+				map.objects[component.GetInstanceId()] = {nextId++, SlotTypeOf(component)->name.GetValue()};
+			}
+
+			void operator()(SceneObject& node) {
+				if (node.IsPendingDestroy()) {
+					return;
+				}
+				if (PrefabInstanceRecord* record = FindInstanceRecord(node)) {
+					map.instanceRoots[node.GetInstanceId()] = nextId++;
+					ForEachAddition(record->liveOverrides, *this);
+					return;
+				}
+				map.objects[node.GetInstanceId()] = {nextId++, SceneObject::GetReflectType()->name.GetValue()};
+				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
+					if (!slot.ptr->IsPendingDestroy()) {
+						(*this)(*slot.ptr);
+					}
+				}
+				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
+					(*this)(*child);
+				}
+			}
+		};
+
+		// a 2nd recording stores the links this drops
+		bool PrefabRowToGuid(void* user, u64 instanceId, Guid* outGuid, StringHash* outPointeeType) {
+			const RowMap* map = static_cast<const RowMap*>(user);
+			if (const auto row = map->objects.find(instanceId); row != map->objects.end()) {
+				*outGuid = Guid{row->second.id, SLT_LOCAL_SENTINEL};
+				*outPointeeType = StringHash(row->second.type);
+				return true;
+			}
+			*outGuid = Guid{};
+			*outPointeeType = StringHash();
+			return GetState().ownerById.contains(instanceId);
+		}
+
+		struct RowDomain {
+			u64 seed = 0;
+			Vector<PrefabFileRef> hops{GetMemoryResource(MemTag::Scene)};
+		};
+
+		struct PrefabRowAdopter {
+			const RowMap& map;
+			Guid file;
+			PrefabInstanceRecord& record;
+
+			void Claim(Object& row, u64& prefabKey, u64 key, u64 type, PrefabTargetPath&& path) {
+				prefabKey = key;
+				record.correspondence[key] = &row;
+				record.keyTypes[key] = type;
+				record.keyPaths[key] = std::move(path);
+			}
+
+			template <typename Row>
+			void ClaimNew(Row& row, u64 type, const RowDomain& domain) {
+				const u64 rowId = map.objects.at(row.GetInstanceId()).id;
+				SceneInternalAccess::LocalIdOf(row) = rowId;
+				PrefabTargetPath path;
+				path.hops = domain.hops;
+				path.leaf = PrefabFileRef{file, rowId};
+				Claim(row, SceneInternalAccess::PrefabKeyOf(row), FoldRef(domain.seed, file, rowId), type, std::move(path));
+			}
+
+			void Adopt(Component& component, const RowDomain& domain) {
+				const TypeInfo* type = SlotTypeOf(component);
+				const StringHash declared = IsPreservedComponentType(type)
+												? SceneInternalAccess::UnresolvedTypeOf(static_cast<UnresolvedComponent&>(component))
+												: type->name;
+				ClaimNew(component, declared.GetValue(), domain);
+			}
+
+			void AdoptPlain(SceneObject& node, const RowDomain& domain) {
+				ClaimNew(node, SceneObject::GetReflectType()->name.GetValue(), domain);
+				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
+					if (!slot.ptr->IsPendingDestroy()) {
+						Adopt(*slot.ptr, domain);
+					}
+				}
+				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
+					Adopt(*child, domain);
+				}
+			}
+
+			void Adopt(SceneObject& node, const RowDomain& domain) {
+				if (node.IsPendingDestroy()) {
+					return;
+				}
+				if (PrefabInstanceRecord* nested = FindInstanceRecord(node)) {
+					AdoptInstance(node, *nested, domain);
+				} else {
+					AdoptPlain(node, domain);
+				}
+			}
+
+			void AdoptInstance(SceneObject& root, PrefabInstanceRecord& nested, const RowDomain& outer) {
+				const PrefabFileRef row{file, map.instanceRoots.at(root.GetInstanceId())};
+				RowDomain domain{FoldRef(outer.seed, row.file, row.localId), outer.hops};
+				domain.hops.push_back(row);
+				ForEachAddition(nested.liveOverrides, [&](auto& added) { Adopt(added, domain); });
+
+				for (const auto& [key, live] : nested.correspondence) {
+					const PrefabTargetPath& known = nested.keyPaths[key];
+					PrefabTargetPath path;
+					path.hops = domain.hops;
+					for (const PrefabFileRef& hop : known.hops) {
+						path.hops.push_back(hop);
+					}
+					path.leaf = known.leaf;
+					const u64 type = nested.keyTypes[key];
+					u64& prefabKey = type == SceneObject::GetReflectType()->name.GetValue()
+										 ? SceneInternalAccess::PrefabKeyOf(static_cast<SceneObject&>(*live))
+										 : SceneInternalAccess::PrefabKeyOf(static_cast<Component&>(*live));
+					Claim(*live, prefabKey, FoldPath(domain.seed, known), type, std::move(path));
+				}
+				for (const Guid& guid : nested.chainGuids) {
+					AddUnique(record.chainGuids, guid);
+				}
+
+				nested.correspondence.clear();
+				const u32 index = SceneInternalAccess::PrefabRecordOf(root);
+				SceneInternalAccess::PrefabRecordOf(root) = 0;
+				ReleaseInstanceRecord(*SceneInternalAccess::SceneOf(root), index);
+			}
+		};
+
+		void CollectPrefabs(const Guid& prefab, std::vector<Guid>& out) {
+			std::vector<PrefabAsset*> chain;
+			if (std::find(out.begin(), out.end(), prefab) != out.end() || !WalkChain(prefab, chain)) {
+				return;
+			}
+			for (const PrefabAsset* asset : chain) {
+				AddUnique(out, asset->assetId);
+			}
+			for (PrefabAsset* asset : chain) {
+				for (const SceneDocumentRow& row : asset->GetFragment()->rows) {
+					if (row.kind == SceneDocumentRow::Kind::Instance) {
+						CollectPrefabs(row.prefab, out);
+					}
+				}
+				AssetDatabase::UnloadAsset(asset);
+			}
+		}
+
+		SceneObject* FindInstanceUsing(SceneObject& node, const Guid& prefab) {
+			if (node.IsPendingDestroy()) {
+				return nullptr;
+			}
+			if (const PrefabInstanceRecord* record = FindInstanceRecord(node)) {
+				const Vector<Guid>& used = record->chainGuids;
+				if (std::find(used.begin(), used.end(), prefab) != used.end()) {
+					return &node;
+				}
+			}
+			for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
+				if (SceneObject* found = FindInstanceUsing(*child, prefab)) {
+					return found;
+				}
+			}
+			return nullptr;
 		}
 
 		void CollectGraphCorrespondence(SceneObject& root, PrefabInstanceRecord& record) {
@@ -1331,9 +1517,8 @@ namespace Shalltear {
 			}
 
 			SceneObject* parent = SceneInternalAccess::ParentOf(*liveRoot);
-			std::vector<Guid> chainGuids;
 			SceneObject* composedRoot = ComposeChain(ctx, record->prefabGuid, &record->liveOverrides, nullptr,
-													 Guid{}, false, parent, -1, 0, {}, {}, &chainGuids, nullptr);
+													 Guid{}, parent, -1, 0, {}, {}, nullptr);
 			if (!composedRoot) {
 				SLT_LOG_ERROR("Scene", "re-merge failed for prefab {}", record->prefabGuid);
 				return;
@@ -1357,10 +1542,7 @@ namespace Shalltear {
 				}
 			}
 
-			record->chainGuids = Vector<Guid>{GetMemoryResource(MemTag::Scene)};
-			for (const Guid& guid : chainGuids) {
-				record->chainGuids.push_back(guid);
-			}
+			record->chainGuids.assign(ctx.prefabs.begin(), ctx.prefabs.end());
 			StoreContextInRecord(ctx, *record);
 			DeriveAndDispatch(ctx, *liveRoot, false);
 		}
@@ -1378,22 +1560,31 @@ namespace Shalltear {
 			}
 		}
 
-		SceneObject* ComposeInstanceRow(const SceneDocument& document, const SceneDocumentRow& row,
-										Scene& scene, SceneObject* parent) {
+		SceneObject* FindInstanceObject(const PrefabInstanceRecord& record, const PrefabTargetPath& path) {
+			const u64 key = FoldPath(0, path);
+			const auto type = record.keyTypes.find(key);
+			if (type == record.keyTypes.end() || type->second != SceneObject::GetReflectType()->name.GetValue()) {
+				return nullptr;
+			}
+			const auto live = record.correspondence.find(key);
+			return live != record.correspondence.end() ? static_cast<SceneObject*>(live->second) : nullptr;
+		}
+
+		PrefabInstanceRecord* ComposeInstanceRow(const SceneDocumentRow& row, Scene& scene, SceneObject* parent,
+												 i32 insertIndex, std::vector<SI::HandleFixupJob>& fixups) {
 			ComposeContext ctx;
 			ctx.scene = &scene;
+			ctx.fixups = &fixups;
 
-			std::vector<Guid> chainGuids;
 			PrefabAsset* leafAsset = nullptr;
-			SceneObject* root = ComposeChain(ctx, row.prefab, &row.overrides, &document,
-											 Guid{}, false, parent, -1, 0, {}, {}, &chainGuids, &leafAsset);
+			SceneObject* root = ComposeChain(ctx, row.prefab, &row.overrides, nullptr,
+											 Guid{}, parent, insertIndex, 0, {}, {}, &leafAsset);
 			if (!root) {
 				SLT_LOG_WARN("Scene", "instance row {}: prefab {} failed to compose. Skipped", row.id, row.prefab);
 				return nullptr;
 			}
 
-			PrefabInstanceRecord* record = CreateRecord(ctx, scene, *root, row.prefab,
-														std::move(chainGuids), leafAsset, row.id);
+			PrefabInstanceRecord* record = CreateRecord(ctx, scene, *root, row.prefab, leafAsset, row.id);
 
 			record->liveOverrides = row.overrides;
 			for (AddedObjectOp& op : record->liveOverrides.addedObjects) {
@@ -1415,39 +1606,32 @@ namespace Shalltear {
 				}
 			};
 			ScaleDeriver::Visit(*root);
-			return root;
+			return record;
 		}
 
-		void EmitInstanceRow(SceneDocument& document, Scene& scene, SceneObject& instanceRoot, u64 parentId) {
-			PrefabInstanceRecord* record = FindRecord(scene, instanceRoot);
-			if (!record) {
-				SLT_LOG_WARN("Scene", "instance '{}' has no record. Not saved", instanceRoot.name);
-				return;
+		u64 EmitInstanceRow(SceneDocument& document, const RowMap& map, const PrefabInstanceRecord& record, u64 parentRowId) {
+			const SceneObject* instanceRoot = record.root.Get();
+			if (!instanceRoot) {
+				return 0;
 			}
-			if (record->sceneRowId == 0) {
-				record->sceneRowId = SceneInternalAccess::NextLocalIdOf(scene)++;
-			}
-
 			SceneDocumentRow row;
-			row.id = record->sceneRowId;
-			row.parent = parentId;
+			row.id = map.instanceRoots.at(instanceRoot->GetInstanceId());
+			row.parent = parentRowId;
 			row.kind = SceneDocumentRow::Kind::Instance;
-			row.prefab = record->prefabGuid;
+			row.prefab = record.prefabGuid;
 
-			std::unordered_map<u64, u64> liveIdToKey;
-			for (const auto& [key, object] : record->correspondence) {
-				liveIdToKey[object->GetInstanceId()] = key;
-			}
-
-			OverrideLayer& live = record->liveOverrides;
+			const OverrideLayer& live = record.liveOverrides;
 			for (const PropertyOverrideOp& op : live.properties) {
+				if (document.isPrefab && op.value.liveTarget.GetInstanceId() != 0) {
+					continue;
+				}
 				row.overrides.properties.push_back(op);
 				PropertyOverrideOp& fileOp = row.overrides.properties.back();
 				if (Object* target = fileOp.value.liveTarget.Get()) {
 					if (!HandleResolver::ToGuid(target->GetInstanceId(), &fileOp.value.handleGuid,
 												&fileOp.value.handlePointee)) {
 						SLT_LOG_WARN("Scene", "an override on '{}' points at something this file can't reference (another scene's row, or a row inside a prefab instance). Writing null",
-									 instanceRoot.name);
+									 instanceRoot->name);
 						fileOp.value.handleGuid = Guid{};
 					}
 				}
@@ -1460,61 +1644,16 @@ namespace Shalltear {
 				row.overrides.removedComponents.push_back(op);
 			}
 
-			struct SubtreeEmitter {
-				SceneDocument* document;
-				Scene* scene;
-				void Visit(SceneObject& node, u64 parentRowId) {
-					if (node.IsPendingDestroy()) {
-						return;
-					}
-					u64& localId = SceneInternalAccess::LocalIdOf(node);
-					if (localId == 0) {
-						localId = SceneInternalAccess::NextLocalIdOf(*scene)++;
-					}
-					SceneDocumentRow subtreeRow;
-					subtreeRow.id = localId;
-					subtreeRow.parent = parentRowId;
-					subtreeRow.kind = SceneDocumentRow::Kind::Object;
-					subtreeRow.type = SceneObject::GetReflectType()->name;
-					if (document->binary) {
-						SI::BinaryWriter writer;
-						SI::BinaryWriteObject(writer, &node, SceneObject::GetReflectType(), 0);
-						subtreeRow.fields.binary = writer.Data();
-					} else {
-						subtreeRow.fields.json = SI::TextBuildObject(&node, SceneObject::GetReflectType(), document->pool, 0);
-					}
-					for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-						if (slot.ptr->IsPendingDestroy()) {
-							continue;
-						}
-						u64& componentLocalId = SceneInternalAccess::LocalIdOf(*slot.ptr);
-						if (componentLocalId == 0) {
-							componentLocalId = SceneInternalAccess::NextLocalIdOf(*scene)++;
-						}
-						subtreeRow.components.push_back(
-							BuildComponentRow(*document, *slot.ptr, slot.type, componentLocalId));
-					}
-					u64 rowId = subtreeRow.id;
-					document->rows.push_back(std::move(subtreeRow));
-					for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-						Visit(*child, rowId);
-					}
-				}
-			};
-
 			for (const AddedObjectOp& op : live.addedObjects) {
 				SceneObject* liveRoot = op.liveRoot.Get();
-				if (!liveRoot || liveRoot->IsPendingDestroy()) {
+				if (!liveRoot) {
 					continue;
 				}
 				AddedObjectOp fileOp;
 				fileOp.parent = op.parent;
 				fileOp.insertIndex = op.insertIndex;
-				SubtreeEmitter emitter{&document, &scene};
-				size_t firstRow = document.rows.size();
-				emitter.Visit(*liveRoot, 0);
-				if (document.rows.size() > firstRow) {
-					fileOp.rootRowId = document.rows[firstRow].id;
+				fileOp.rootRowId = EmitSubtree(document, map, *liveRoot, 0);
+				if (fileOp.rootRowId != 0) {
 					row.overrides.addedObjects.push_back(std::move(fileOp));
 				}
 			}
@@ -1524,23 +1663,8 @@ namespace Shalltear {
 				if (!liveComponent || liveComponent->IsPendingDestroy()) {
 					continue;
 				}
-				SceneObject* owner = SceneInternalAccess::OwnerOf(*liveComponent);
-				const TypeInfo* componentType = nullptr;
-				for (const auto& slot : SceneInternalAccess::ComponentsOf(*owner)) {
-					if (slot.ptr == liveComponent) {
-						componentType = slot.type;
-						break;
-					}
-				}
-				if (!componentType) {
-					continue;
-				}
-				u64& componentLocalId = SceneInternalAccess::LocalIdOf(*liveComponent);
-				if (componentLocalId == 0) {
-					componentLocalId = SceneInternalAccess::NextLocalIdOf(scene)++;
-				}
 				SceneDocumentComponentRow componentRow =
-					BuildComponentRow(document, *liveComponent, componentType, componentLocalId);
+					BuildComponentRow(document, *liveComponent, SlotTypeOf(*liveComponent), map.objects.at(liveComponent->GetInstanceId()).id);
 				AddedComponentOp fileOp;
 				fileOp.owner = op.owner;
 				fileOp.componentRowId = componentRow.id;
@@ -1548,7 +1672,9 @@ namespace Shalltear {
 				row.overrides.addedComponents.push_back(std::move(fileOp));
 			}
 
+			const u64 rowId = row.id;
 			document.rows.push_back(std::move(row));
+			return rowId;
 		}
 
 	} // namespace SceneInternal
@@ -1577,14 +1703,13 @@ namespace Shalltear {
 
 		ComposeContext ctx;
 		ctx.scene = scene;
-		std::vector<Guid> chainGuids;
 		PrefabAsset* leafAsset = nullptr;
-		SceneObject* root = ComposeChain(ctx, prefabId, nullptr, nullptr, Guid{}, false,
-										 parent, -1, 0, {}, {}, &chainGuids, &leafAsset);
+		SceneObject* root = ComposeChain(ctx, prefabId, nullptr, nullptr, Guid{},
+										 parent, -1, 0, {}, {}, &leafAsset);
 		if (!root) {
 			return Handle<SceneObject>();
 		}
-		CreateRecord(ctx, *scene, *root, prefabId, std::move(chainGuids), leafAsset, 0);
+		CreateRecord(ctx, *scene, *root, prefabId, leafAsset, 0);
 
 		if (position != Vec3::Zero() || rotation != Quat::Identity()) {
 			root->SetLocalPosition(position);
@@ -1623,8 +1748,8 @@ namespace Shalltear {
 
 		ComposeContext ctx;
 		ctx.detached = true;
-		SceneObject* root = ComposeChain(ctx, prefabId, nullptr, nullptr, Guid{}, false,
-										 nullptr, -1, 0, {}, {}, nullptr, nullptr);
+		SceneObject* root = ComposeChain(ctx, prefabId, nullptr, nullptr, Guid{},
+										 nullptr, -1, 0, {}, {}, nullptr);
 		if (!root) {
 			return Handle<SceneObject>();
 		}
@@ -1667,16 +1792,15 @@ namespace Shalltear {
 		}
 
 		if (sourceScene && SceneInternalAccess::PrefabRecordOf(*source) != 0) {
-			PrefabInstanceRecord* record = FindRecord(*sourceScene, *source);
+			PrefabInstanceRecord* record = FindInstanceRecord(*source);
 			if (record) {
 				RecordInstanceOverridesInternal(*record);
 
 				ComposeContext ctx;
 				ctx.scene = targetScene;
-				std::vector<Guid> chainGuids;
 				PrefabAsset* leafAsset = nullptr;
 				SceneObject* root = ComposeChain(ctx, record->prefabGuid, &record->liveOverrides, nullptr,
-												 Guid{}, false, parent, -1, 0, {}, {}, &chainGuids, &leafAsset);
+												 Guid{}, parent, -1, 0, {}, {}, &leafAsset);
 				if (!root) {
 					return Handle<SceneObject>();
 				}
@@ -1696,7 +1820,7 @@ namespace Shalltear {
 						clonedRoot->SetSiblingIndex(op.insertIndex);
 					}
 				}
-				CreateRecord(ctx, *targetScene, *root, record->prefabGuid, std::move(chainGuids), leafAsset, 0);
+				CreateRecord(ctx, *targetScene, *root, record->prefabGuid, leafAsset, 0);
 				DeriveAndDispatch(ctx, *root, true);
 				return Handle<SceneObject>(root);
 			}
@@ -1844,6 +1968,8 @@ namespace Shalltear {
 		return node && SceneInternalAccess::PrefabRecordOf(*node) != 0;
 	}
 
+	static bool MergeRecordIntoLeaf(PrefabInstanceRecord* record, SceneDocument* leafDoc);
+
 	Guid SceneSystem::SavePrefab(Handle<SceneObject> rootHandle, const Path& path) {
 		SLT_SCENE_ASSERT_MAIN_THREAD();
 		SLT_CORE_ASSERT_MSG(IsStructuralMutationLegal(), "SavePrefab is illegal inside lifecycle hooks");
@@ -1863,59 +1989,37 @@ namespace Shalltear {
 		if (PathHoldsAModel(path, "SavePrefab")) {
 			return Guid{};
 		}
-
 		const Guid existing = AssetDatabase::LookupGuid(path);
+		if (SceneObject* inside = existing.IsValid() ? FindInstanceUsing(*root, existing) : nullptr) {
+			SLT_LOG_WARN("Scene", "SavePrefab: '{}' would contain itself. Remove '{}' (or save to another file)", path.ToString(), inside->name);
+			return Guid{};
+		}
+
+		RefreshOverridesBelow(*root);
+		RowMap map;
+		SceneDocument* document = NewDocument(root->name, false);
+		document->isPrefab = true;
+		RowMapper{map, document->nextLocalId}(*root);
+		{
+			ScopedHandleResolver scope({&PrefabRowToGuid, nullptr, &map});
+			EmitSubtree(*document, map, *root, 0);
+		}
+		ReportPreservedRows(*document, root->name);
 		const bool replaces = existing.IsValid() && AssetDatabase::FindLoadedByGuid(existing);
-		PrefabAsset* leafAsset = WriteAndLoadPrefab(BuildDocumentFromSubtree(*root, false), path);
+		PrefabAsset* leafAsset = WriteAndLoadPrefab(document, path);
 		if (!leafAsset) {
 			return Guid{};
 		}
 		const Guid guid = leafAsset->assetId;
 
 		ComposeContext ctx;
-		ctx.scene = scene;
-		struct KeyStamper {
-			ComposeContext* ctx;
-			Guid file;
-			void Visit(SceneObject& node) {
-				if (node.IsPendingDestroy()) {
-					return;
-				}
-				u64 key = FoldRef(0, file, node.GetLocalId());
-				SceneInternalAccess::PrefabKeyOf(node) = key;
-				ctx->correspondence[key] = &node;
-				ctx->keyTypes[key] = SceneObject::GetReflectType()->name.GetValue();
-				ctx->keyTypeInfos[key] = SceneObject::GetReflectType();
-				ctx->idToKey[node.GetInstanceId()] = key;
-				PrefabTargetPath path;
-				path.leaf = PrefabFileRef{file, node.GetLocalId()};
-				ctx->keyPaths[key] = std::move(path);
-				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-					if (slot.ptr->IsPendingDestroy()) {
-						continue;
-					}
-					u64 componentKey = FoldRef(0, file, slot.ptr->GetLocalId());
-					SceneInternalAccess::PrefabKeyOf(*slot.ptr) = componentKey;
-					ctx->correspondence[componentKey] = slot.ptr;
-					ctx->keyTypes[componentKey] = slot.type->name.GetValue();
-					ctx->keyTypeInfos[componentKey] = slot.type;
-					ctx->idToKey[slot.ptr->GetInstanceId()] = componentKey;
-					PrefabTargetPath componentPath;
-					componentPath.leaf = PrefabFileRef{file, slot.ptr->GetLocalId()};
-					ctx->keyPaths[componentKey] = std::move(componentPath);
-				}
-				for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-					Visit(*child);
-				}
-			}
-		};
-		KeyStamper stamper{&ctx, guid};
-		stamper.Visit(*root);
+		ctx.prefabs.push_back(guid);
+		PrefabInstanceRecord* record = CreateRecord(ctx, *scene, *root, guid, leafAsset, 0);
+		PrefabRowAdopter{map, guid, *record}.AdoptPlain(*root, RowDomain{});
 
-		std::vector<Guid> chainGuids{guid};
-		CreateRecord(ctx, *scene, *root, guid, std::move(chainGuids), leafAsset, 0);
-		if (replaces) {
-			NotifyPrefabChanged(guid);
+		if (RecordInstanceOverridesInternal(*record) && (replaces || !record->liveOverrides.properties.empty())) {
+			MergeRecordIntoLeaf(record, leafAsset->_fragment);
+			RecordInstanceOverridesInternal(*record);
 		}
 		return guid;
 	}
@@ -1960,6 +2064,39 @@ namespace Shalltear {
 
 	} // anonymous namespace
 
+	static void WriteAdditions(PrefabInstanceRecord& record, SceneDocument& document, const Guid& file) {
+		const OverrideLayer added = record.liveOverrides;
+		RowMap map;
+		ForEachAddition(added, RowMapper{map, document.nextLocalId});
+		{
+			ScopedHandleResolver scope({&PrefabRowToGuid, nullptr, &map});
+			for (const AddedObjectOp& op : added.addedObjects) {
+				SceneObject* liveRoot = op.liveRoot.Get();
+				AddedObjectOp fileOp;
+				fileOp.parent = op.parent;
+				fileOp.insertIndex = op.insertIndex;
+				fileOp.rootRowId = liveRoot ? EmitSubtree(document, map, *liveRoot, 0) : 0;
+				if (fileOp.rootRowId != 0) {
+					document.prefabOverrides.addedObjects.push_back(std::move(fileOp));
+				}
+			}
+			for (const AddedComponentOp& op : added.addedComponents) {
+				Component* component = op.liveComponent.Get();
+				if (!component || component->IsPendingDestroy()) {
+					continue;
+				}
+				AddedComponentOp fileOp;
+				fileOp.owner = op.owner;
+				fileOp.componentRowId = map.objects.at(component->GetInstanceId()).id;
+				document.looseComponents.push_back(
+					BuildComponentRow(document, *component, SlotTypeOf(*component), fileOp.componentRowId));
+				document.prefabOverrides.addedComponents.push_back(std::move(fileOp));
+			}
+		}
+		PrefabRowAdopter adopter{map, file, record};
+		ForEachAddition(added, [&adopter](auto& row) { adopter.Adopt(row, RowDomain{}); });
+	}
+
 	static bool MergeRecordIntoLeaf(PrefabInstanceRecord* record, SceneDocument* leafDoc) {
 		PrefabAsset* leaf = record->asset;
 
@@ -1967,16 +2104,21 @@ namespace Shalltear {
 			SLT_LOG_WARN("Scene", "'{}' is a model prefab, rebuilt from its source file on every import. Override on the instance (or make a Prefab Variant)", leaf->virtualPath);
 			return false;
 		}
-
-		OverrideLayer applied = record->liveOverrides;
-
-		std::unordered_map<u64, u64> liveIdToKey;
-		for (const auto& [key, object] : record->correspondence) {
-			liveIdToKey[object->GetInstanceId()] = key;
+		for (const AddedObjectOp& op : record->liveOverrides.addedObjects) {
+			SceneObject* added = op.liveRoot.Get();
+			if (const SceneObject* inside = added ? FindInstanceUsing(*added, leaf->assetId) : nullptr) {
+				SLT_LOG_ERROR("Scene", "'{}' would contain itself. Remove '{}' from it", leaf->virtualPath, inside->name);
+				return false;
+			}
 		}
 
-		OverrideLayer& target = leafDoc->prefabOverrides;
 		leafDoc->isPrefab = true;
+		if (!record->liveOverrides.addedObjects.empty() || !record->liveOverrides.addedComponents.empty()) {
+			WriteAdditions(*record, *leafDoc, leaf->assetId);
+			RecordInstanceOverridesInternal(*record);
+		}
+		const OverrideLayer applied = record->liveOverrides;
+		OverrideLayer& target = leafDoc->prefabOverrides;
 
 		DropCutElements(target.properties, applied.properties);
 		std::unordered_map<u64, u64> slots;
@@ -2006,128 +2148,6 @@ namespace Shalltear {
 			target.removedComponents.push_back(op);
 		}
 
-		for (const AddedObjectOp& op : applied.addedObjects) {
-			SceneObject* liveRoot = op.liveRoot.Get();
-			if (!liveRoot || liveRoot->IsPendingDestroy()) {
-				continue;
-			}
-			struct LeafEmitter {
-				SceneDocument* document;
-				Guid file;
-				PrefabInstanceRecord* record;
-				void Visit(SceneObject& node, u64 parentRowId) {
-					if (node.IsPendingDestroy()) {
-						return;
-					}
-					u64 rowId = document->nextLocalId++;
-					SceneInternalAccess::LocalIdOf(node) = rowId;
-					u64 key = FoldRef(0, file, rowId);
-					SceneInternalAccess::PrefabKeyOf(node) = key;
-					record->correspondence[key] = &node;
-					record->keyTypes[key] = SceneObject::GetReflectType()->name.GetValue();
-					PrefabTargetPath keyPath;
-					keyPath.leaf = PrefabFileRef{file, rowId};
-					record->keyPaths[key] = std::move(keyPath);
-
-					SceneDocumentRow row;
-					row.id = rowId;
-					row.parent = parentRowId;
-					row.kind = SceneDocumentRow::Kind::Object;
-					row.type = SceneObject::GetReflectType()->name;
-					if (document->binary) {
-						SI::BinaryWriter writer;
-						SI::BinaryWriteObject(writer, &node, SceneObject::GetReflectType(), 0);
-						row.fields.binary = writer.Data();
-					} else {
-						row.fields.json = SI::TextBuildObject(&node, SceneObject::GetReflectType(), document->pool, 0);
-					}
-					for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
-						if (slot.ptr->IsPendingDestroy()) {
-							continue;
-						}
-						u64 componentRowId = document->nextLocalId++;
-						SceneInternalAccess::LocalIdOf(*slot.ptr) = componentRowId;
-						u64 componentKey = FoldRef(0, file, componentRowId);
-						SceneInternalAccess::PrefabKeyOf(*slot.ptr) = componentKey;
-						record->correspondence[componentKey] = slot.ptr;
-						record->keyTypes[componentKey] = slot.type->name.GetValue();
-						PrefabTargetPath componentPath;
-						componentPath.leaf = PrefabFileRef{file, componentRowId};
-						record->keyPaths[componentKey] = std::move(componentPath);
-
-						SceneDocumentComponentRow componentRow;
-						componentRow.id = componentRowId;
-						componentRow.type = slot.type->name;
-						if (document->binary) {
-							SI::BinaryWriter writer;
-							SI::BinaryWriteObject(writer, slot.ptr, slot.type, 0);
-							componentRow.fields.binary = writer.Data();
-						} else {
-							componentRow.fields.json = SI::TextBuildObject(slot.ptr, slot.type, document->pool, 0);
-						}
-						row.components.push_back(std::move(componentRow));
-					}
-					u64 emittedId = row.id;
-					document->rows.push_back(std::move(row));
-					for (SceneObject* child : SceneInternalAccess::ChildrenOf(node)) {
-						Visit(*child, emittedId);
-					}
-				}
-			};
-			LeafEmitter emitter{leafDoc, leaf->assetId, record};
-			size_t firstRow = leafDoc->rows.size();
-			emitter.Visit(*liveRoot, 0);
-			if (leafDoc->rows.size() > firstRow) {
-				AddedObjectOp fileOp;
-				fileOp.parent = op.parent;
-				fileOp.insertIndex = op.insertIndex;
-				fileOp.rootRowId = leafDoc->rows[firstRow].id;
-				target.addedObjects.push_back(std::move(fileOp));
-			}
-		}
-		for (const AddedComponentOp& op : applied.addedComponents) {
-			Component* liveComponent = op.liveComponent.Get();
-			if (!liveComponent || liveComponent->IsPendingDestroy()) {
-				continue;
-			}
-			SceneObject* owner = SceneInternalAccess::OwnerOf(*liveComponent);
-			const TypeInfo* componentType = nullptr;
-			for (const auto& slot : SceneInternalAccess::ComponentsOf(*owner)) {
-				if (slot.ptr == liveComponent) {
-					componentType = slot.type;
-					break;
-				}
-			}
-			if (!componentType) {
-				continue;
-			}
-			u64 rowId = leafDoc->nextLocalId++;
-			SceneInternalAccess::LocalIdOf(*liveComponent) = rowId;
-			u64 key = FoldRef(0, leaf->assetId, rowId);
-			SceneInternalAccess::PrefabKeyOf(*liveComponent) = key;
-			record->correspondence[key] = liveComponent;
-			record->keyTypes[key] = componentType->name.GetValue();
-			PrefabTargetPath keyPath;
-			keyPath.leaf = PrefabFileRef{leaf->assetId, rowId};
-			record->keyPaths[key] = std::move(keyPath);
-
-			SceneDocumentComponentRow componentRow;
-			componentRow.id = rowId;
-			componentRow.type = componentType->name;
-			if (leafDoc->binary) {
-				SI::BinaryWriter writer;
-				SI::BinaryWriteObject(writer, liveComponent, componentType, 0);
-				componentRow.fields.binary = writer.Data();
-			} else {
-				componentRow.fields.json = SI::TextBuildObject(liveComponent, componentType, leafDoc->pool, 0);
-			}
-			AddedComponentOp fileOp;
-			fileOp.owner = op.owner;
-			fileOp.componentRowId = rowId;
-			leafDoc->looseComponents.push_back(std::move(componentRow));
-			target.addedComponents.push_back(std::move(fileOp));
-		}
-
 		AssetDatabase::SaveAsset(leaf);
 		SceneSystem::NotifyPrefabChanged(leaf->assetId);
 		return true;
@@ -2141,14 +2161,12 @@ namespace Shalltear {
 		if (!state.initialized || !IsStructuralMutationLegal() || !instanceRoot) {
 			return false;
 		}
-		Scene* scene = SceneInternalAccess::SceneOf(*instanceRoot);
-		PrefabInstanceRecord* record = scene ? FindRecord(*scene, *instanceRoot) : nullptr;
+		PrefabInstanceRecord* record = FindInstanceRecord(*instanceRoot);
 		if (!record || !record->asset || !record->asset->_fragment) {
 			return false;
 		}
 
 		RefreshAllOverrides();
-
 		if (!MergeRecordIntoLeaf(record, record->asset->_fragment)) {
 			return false;
 		}
@@ -2181,7 +2199,6 @@ namespace Shalltear {
 		}
 
 		RefreshAllOverrides();
-
 		PrefabInstanceRecord record;
 		record.prefabGuid = prefabId;
 		record.root = rootHandle;
@@ -2205,19 +2222,14 @@ namespace Shalltear {
 		if (!GetState().initialized || !basePrefab.IsValid() || path.ToString().empty()) {
 			return Guid{};
 		}
-		std::vector<PrefabAsset*> chain;
-		if (!WalkChain(basePrefab, chain)) {
+		std::vector<Guid> used;
+		CollectPrefabs(basePrefab, used);
+		if (used.empty()) {
 			SLT_LOG_WARN("Scene", "CreatePrefabVariant: {} isn't a loadable prefab", basePrefab);
 			return Guid{};
 		}
-		Guid existing = AssetDatabase::LookupGuid(path);
-		bool closesCycle = false;
-		for (PrefabAsset* prefab : chain) {
-			closesCycle = closesCycle || (existing.IsValid() && prefab->assetId == existing);
-			AssetDatabase::UnloadAsset(prefab);
-		}
-		if (closesCycle) {
-			SLT_LOG_WARN("Scene", "CreatePrefabVariant: '{}' is already in the base's chain (a variant there would inherit from itself)", path.ToString());
+		if (std::find(used.begin(), used.end(), AssetDatabase::LookupGuid(path)) != used.end()) {
+			SLT_LOG_WARN("Scene", "CreatePrefabVariant: the base already uses '{}'. Save to another file", path.ToString());
 			return Guid{};
 		}
 		if (PathHoldsAModel(path, "CreatePrefabVariant")) {
@@ -2241,19 +2253,14 @@ namespace Shalltear {
 		if (!state.initialized || !IsStructuralMutationLegal() || !root || root->IsPendingDestroy() || path.ToString().empty()) {
 			return Guid{};
 		}
-		Scene* scene = SceneInternalAccess::SceneOf(*root);
-		PrefabInstanceRecord* record = scene ? FindRecord(*scene, *root) : nullptr;
+		PrefabInstanceRecord* record = FindInstanceRecord(*root);
 		if (!record || !record->asset || !record->asset->_fragment) {
 			SLT_LOG_WARN("Scene", "SavePrefabVariant: '{}' isn't a prefab instance root", root->name);
 			return Guid{};
 		}
-		if (Guid existing = AssetDatabase::LookupGuid(path); existing.IsValid()) {
-			for (const Guid& chainGuid : record->chainGuids) {
-				if (chainGuid == existing) {
-					SLT_LOG_WARN("Scene", "SavePrefabVariant: '{}' is already in the instance's chain (a variant there would inherit from itself)", path.ToString());
-					return Guid{};
-				}
-			}
+		if (Guid existing = AssetDatabase::LookupGuid(path); existing.IsValid() && FindInstanceUsing(*root, existing)) {
+			SLT_LOG_WARN("Scene", "SavePrefabVariant: the instance already uses '{}'. Save to another file", path.ToString());
+			return Guid{};
 		}
 		if (PathHoldsAModel(path, "SavePrefabVariant")) {
 			return Guid{};
@@ -2263,6 +2270,7 @@ namespace Shalltear {
 		if (!RecordInstanceOverridesInternal(*record)) {
 			return Guid{};
 		}
+		RefreshOverridesBelow(*root);
 
 		PrefabAsset* variant = WriteAndLoadPrefab(BuildVariantDocument(record->prefabGuid, path), path);
 		if (!variant) {
@@ -2272,7 +2280,6 @@ namespace Shalltear {
 		AssetDatabase::UnloadAsset(record->asset);
 		record->asset = variant;
 		record->prefabGuid = guid;
-		record->chainGuids.push_back(guid);
 
 		if (!MergeRecordIntoLeaf(record, variant->_fragment)) {
 			SLT_LOG_ERROR("Scene", "SavePrefabVariant: '{}' was written but the instance's overrides didn't merge into it", path.ToString());
@@ -2290,7 +2297,7 @@ namespace Shalltear {
 			return false;
 		}
 		Scene* scene = SceneInternalAccess::SceneOf(*instanceRoot);
-		PrefabInstanceRecord* record = scene ? FindRecord(*scene, *instanceRoot) : nullptr;
+		PrefabInstanceRecord* record = FindInstanceRecord(*instanceRoot);
 		if (!record) {
 			return false;
 		}
@@ -2307,7 +2314,7 @@ namespace Shalltear {
 			return false;
 		}
 		Scene* scene = SceneInternalAccess::SceneOf(*root);
-		if (PrefabInstanceRecord* record = scene ? FindRecord(*scene, *root) : nullptr) {
+		if (PrefabInstanceRecord* record = FindInstanceRecord(*root)) {
 			Guid staging = against.IsValid() ? against : record->prefabGuid;
 			if (against.IsValid() && against != record->prefabGuid) {
 				bool inChain = false;
@@ -2341,7 +2348,7 @@ namespace Shalltear {
 			return false;
 		}
 		Scene* scene = SceneInternalAccess::SceneOf(*instanceRoot);
-		PrefabInstanceRecord* record = scene ? FindRecord(*scene, *instanceRoot) : nullptr;
+		PrefabInstanceRecord* record = FindInstanceRecord(*instanceRoot);
 		if (!record) {
 			return false;
 		}

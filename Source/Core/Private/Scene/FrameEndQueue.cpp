@@ -115,22 +115,7 @@ namespace Shalltear {
 						break;
 					}
 					SceneObject* owner = SceneInternalAccess::OwnerOf(*component);
-
-					if (u64 key = SceneInternalAccess::PrefabKeyOf(*component); key != 0 && owner) {
-						for (SceneObject* ancestor = owner; ancestor;
-							 ancestor = SceneInternalAccess::ParentOf(*ancestor)) {
-							u32 index = SceneInternalAccess::PrefabRecordOf(*ancestor);
-							Scene* recordScene = SceneInternalAccess::SceneOf(*ancestor);
-							if (index != 0 && recordScene && index <= SceneInternalAccess::InstancesOf(*recordScene).size()) {
-								if (PrefabInstanceRecord* record = SceneInternalAccess::InstancesOf(*recordScene)[index - 1]) {
-									record->correspondence.erase(key);
-									record->keyPaths.erase(key);
-									record->keyTypes.erase(key);
-								}
-								break;
-							}
-						}
-					}
+					PurgeFinalizedFromRecord(*component);
 					{
 						HookGuard guard;
 						SceneInternalAccess::OnDetach(*component);

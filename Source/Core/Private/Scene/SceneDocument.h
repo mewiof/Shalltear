@@ -13,6 +13,7 @@
 #include <chrono>
 #include <deque>
 #include <span>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -24,6 +25,7 @@ namespace Shalltear {
 	class UnresolvedComponent;
 	class CookWriter;
 	class CookReader;
+	struct PrefabInstanceRecord;
 	struct TypeInfo;
 
 	constexpr u64 SLT_OPAQUE_SENTINEL = 0x534C544F50415145ULL;
@@ -114,9 +116,24 @@ namespace Shalltear {
 		bool CookDocumentAsset(const SceneDocument* document, std::string_view virtualPath, CookWriter& payload);
 		SceneDocument* LoadCookedDocument(CookReader& payload, std::string_view virtualPath);
 
+		// by instance id
+		struct RowMap {
+			struct Row {
+				u64 id = 0;
+				u64 type = 0;
+			};
+			std::unordered_map<u64, Row> objects;
+			std::unordered_map<u64, u64> instanceRoots;
+		};
+
+		u64 EmitSubtree(SceneDocument& document, const RowMap& map, SceneObject& root, u64 parentRowId);
+
 		SceneDocument* BuildDocumentFromScene(Scene& scene, bool binary);
 
 		SceneDocument* BuildDocumentFromSubtree(SceneObject& root, bool binary);
+
+		SceneDocument* NewDocument(std::string_view name, bool binary);
+		void ReportPreservedRows(const SceneDocument& document, std::string_view what);
 
 		SceneDocument* BuildVariantDocument(const Guid& basePrefab, const Path& path);
 
@@ -153,10 +170,13 @@ namespace Shalltear {
 
 		void RefreshInstanceOverrides(Scene& scene);
 
-		SceneObject* ComposeInstanceRow(const SceneDocument& document, const SceneDocumentRow& row,
-										Scene& scene, SceneObject* parent);
+		// caller adds the row's objects + components
+		PrefabInstanceRecord* ComposeInstanceRow(const SceneDocumentRow& row, Scene& scene, SceneObject* parent,
+												 i32 insertIndex, std::vector<SerializerInternal::HandleFixupJob>& fixups);
 
-		void EmitInstanceRow(SceneDocument& document, Scene& scene, SceneObject& instanceRoot, u64 parentId);
+		SceneObject* FindInstanceObject(const PrefabInstanceRecord& record, const PrefabTargetPath& path);
+
+		u64 EmitInstanceRow(SceneDocument& document, const RowMap& map, const PrefabInstanceRecord& record, u64 parentRowId);
 
 		JSONValue WriteOverrideLayerJSON(const OverrideLayer& layer, SceneDocument& document);
 		bool ParseOverrideLayerJSON(const JSONValue& json, OverrideLayer& out, SceneDocument& document);

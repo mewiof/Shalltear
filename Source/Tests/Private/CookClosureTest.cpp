@@ -431,6 +431,36 @@ TEST_F(CookClosureFixture, APrefabInstanceRowIsAnEdge) {
 	EXPECT_NE(std::find(edges->begin(), edges->end(), prefabGuid), edges->end());
 }
 
+TEST_F(CookClosureFixture, NestedInstancesAreEdges) {
+	Handle<Scene> authoring = SceneSystem::CreateScene("Authoring");
+	auto makePrefab = [&authoring](const char* name) {
+		return EditorSceneOps::CreatePrefabFrom(SceneSystem::CreateObject(name, authoring), Path(std::format("project://Assets/{}.prefab", name)));
+	};
+	const Guid unit = makePrefab("Unit");
+	const Guid applied = makePrefab("Applied");
+	const Guid inScene = makePrefab("InScene");
+	Rescan();
+	Handle<SceneObject> instance = SceneSystem::Instantiate(unit, authoring);
+	SceneSystem::Instantiate(applied, authoring, instance);
+	ASSERT_TRUE(SceneSystem::ApplyInstanceOverridesToBase(instance));
+	SceneSystem::UnloadScene(authoring);
+	SceneSystem::EndFrame();
+
+	Handle<Scene> level = SceneSystem::CreateScene("Level");
+	SceneSystem::Instantiate(inScene, level, SceneSystem::Instantiate(unit, level));
+	ASSERT_TRUE(SceneSystem::SaveScene(level, Path("project://Assets/Level.scene"), false));
+	SceneSystem::UnloadScene(level);
+	SceneSystem::EndFrame();
+	Rescan();
+
+	CookOps::CookClosure closure;
+	str error;
+	ASSERT_TRUE(CookOps::ComputeClosure(Roots({GuidOf("project://Assets/Level.scene")}), closure, error)) << error;
+	for (const Guid& prefab : {unit, applied, inScene}) {
+		EXPECT_TRUE(Holds(closure, prefab));
+	}
+}
+
 TEST_F(CookClosureFixture, WalkFollowsPrefabRows) {
 	StageText("Assets/Shader.txt", "stands in for a shader");
 	StageText("Assets/Tex.txt", "stands in for a texture");

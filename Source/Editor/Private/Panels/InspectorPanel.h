@@ -12,6 +12,7 @@
 #include "Shalltear/Editor/EditorEvents.h"
 #include "Shalltear/Editor/EditorInsertStrips.h"
 #include "Shalltear/Editor/EditorPanel.h"
+#include "Shalltear/Editor/EditorSceneOps.h"
 #include "Shalltear/Editor/EditTarget.h"
 #include "Shalltear/Editor/ObjectField.h"
 #include "Shalltear/Editor/PropertyRows.h"
@@ -158,10 +159,10 @@ namespace Shalltear {
 		void BuildRemovedComponentSection(UI::Context& context, UI::ElementHandle parent,
 										  const PrefabInstanceDiff::RemovedComponent& removed);
 		void RefreshOverrides(Handle<SceneObject> object);
-		RowOverride OverrideMarkFor(EditTarget target, StringHash field) const;
+		RowOverride OverrideMarkFor(EditTarget target, StringHash field,
+									std::span<const EditorSceneOps::ValueStep> steps = {}) const;
 		bool IsAddedComponent(u64 componentId) const;
 		bool HasPropertyOverrides(u64 componentId) const;
-		void RevertComponentOverrides(EditTarget component, u64 componentId);
 		static u64 MarkSetHash(const PrefabInstanceDiff& diff);
 		void BuildAssetInspector(UI::Context& context, const Guid& guid);
 		void BuildProductInspector(UI::Context& context, const Guid& guid, const Guid& sourceGuid);
@@ -207,6 +208,8 @@ namespace Shalltear {
 		void ReleaseDrawnAsset();
 
 		PrefabInstanceDiff _overrides;
+		// false below an element only the instance has
+		HashMap<u64, bool> _overridePlaces{GetMemoryResource(MemTag::Editor)};
 		Handle<SceneObject> _overridesRoot;
 		Handle<SceneObject> _drawnObject;
 		u64 _drawnMarks = 0;

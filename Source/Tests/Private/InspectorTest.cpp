@@ -13,6 +13,7 @@
 #include "Shalltear/Core/Graphics/FullScreenPass.h"
 #include "Shalltear/Core/Graphics/ObjectPass.h"
 #include "Shalltear/Core/Graphics/Light.h"
+#include "Shalltear/Core/Graphics/LODGroup.h"
 #include "Shalltear/Core/Graphics/MaterialAsset.h"
 #include "Shalltear/Core/Graphics/MeshAsset.h"
 #include "Shalltear/Core/Graphics/ShaderAsset.h"
@@ -7366,6 +7367,232 @@ TEST_F(InspectorSyncedListTest, ListGrownBehindFieldSyncGetsRows) {
 	PressAway(context, root);
 	ASSERT_EQ(list->source.size(), 1u);
 	EXPECT_EQ(list->source[0], 88);
+}
+
+namespace {
+
+	class InspectorPrefabListTest : public InspectorPrefabFixture {
+	protected:
+		MockFontSystem _fonts;
+		UniquePtr<UI::Context> _context;
+		Built _built;
+
+		void TearDown() override {
+			_context.reset();
+			InspectorPrefabFixture::TearDown();
+		}
+
+		template <typename T>
+		Handle<T> Place(const std::function<void(T&)>& author = {}) {
+			TypeRegistry::Register(const_cast<TypeInfo*>(T::GetReflectType()));
+			Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+			Handle<T> component = unit->AddComponent<T>();
+			if (author) {
+				author(*component);
+			}
+			const Guid guid = EditorSceneOps::CreatePrefabFrom(unit, Path("project://Assets/Unit.prefab"));
+			EXPECT_TRUE(guid.IsValid());
+			SceneSystem::Destroy(unit);
+			SceneSystem::EndFrame();
+			return SceneSystem::Instantiate(guid, _scene)->GetComponent<T>();
+		}
+
+		void Show(Handle<SceneObject> object) {
+			UI::ContextDesc desc;
+			desc.sizePx = {500, 2400};
+			_context = MakeUnique<UI::Context>(desc, &_fonts);
+			_built = BuildFor(*_context, object);
+		}
+
+		void Settle() {
+			_built.panel.Get()->OnTick(0.016f);
+			_context->Update();
+		}
+
+		Vector<UI::ElementHandle> MarkedLabels() {
+			Vector<UI::ElementHandle> marks{GetMemoryResource(MemTag::Editor)};
+			CollectByClass(*_context, _built.root, EditorTheme::Class::OverrideMark, marks);
+			for (UI::ElementHandle& mark : marks) {
+				mark = FindByClass(*_context, _context->MakeHandle(_context->GetElement(mark)->parent), EditorTheme::Class::FieldLabel, 0);
+			}
+			return marks;
+		}
+
+		Vector<str> Marked() {
+			Settle();
+			Vector<str> labels{GetMemoryResource(MemTag::Editor)};
+			for (UI::ElementHandle label : MarkedLabels()) {
+				labels.push_back(_context->GetTextString(label));
+			}
+			return labels;
+		}
+
+		bool RevertMarked(size_t index) {
+			RightClickElement(*_context, MarkedLabels()[index]);
+			UI::ElementHandle entry = MenuEntry(*_context, "Revert");
+			if (!_context->IsAlive(entry)) {
+				return false;
+			}
+			ClickInspectorElement(*_context, entry);
+			return true;
+		}
+
+		Handle<MaterialAsset> MakeMaterial(const str& name) {
+			const Path path("project://Assets/" + name + ".mat");
+			FileSystem::WriteTextFile(FileSystem::Resolve(path), str(R"({"shader": "", "floats": {}, "colors": {}, "textures": {}})"));
+			Asset* asset = AssetDatabase::LoadAsset(path);
+			EXPECT_NE(asset, nullptr);
+			return Handle<MaterialAsset>(static_cast<MaterialAsset*>(asset));
+		}
+	};
+
+	using Labels = Vector<str>;
+
+} // anonymous namespace
+
+TEST_F(InspectorPrefabListTest, OverriddenListRowsMarked) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	Show(lists->GetOwner());
+	EXPECT_EQ(Marked(), Labels{});
+
+	lists->counts[1] = 52;
+	lists->labels.push_back("east");
+	lists->frame.offset.x = 9.0f;
+	lists->frame.weights[0] = 0.5f;
+	Show(lists->GetOwner());
+	EXPECT_EQ(Marked(), (Labels{"counts", "Element 1", "labels", "Element 3", "frame", "offset", "weights", "Element 0"}));
+
+	UndoSystem::BeginGroup("Move Change");
+	UndoSystem::Push(MakeUnique<SetContainerElementCommand>(EditTarget(lists), "counts"_hash, 0, 31, 99, 2, "Set Element"));
+	UndoSystem::Push(MakeUnique<SetContainerElementCommand>(EditTarget(lists), "counts"_hash, 1, 52, 47, 2, "Set Element"));
+	UndoSystem::EndGroup();
+	EXPECT_EQ(Marked(), (Labels{"counts", "Element 0", "labels", "Element 3", "frame", "offset", "weights", "Element 0"}));
+}
+
+TEST_F(InspectorPrefabListTest, ElementRevertIsOneUndo) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	lists->counts = {30, 52};
+	Show(lists->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"counts", "Element 0", "Element 1"}));
+	ASSERT_TRUE(RevertMarked(2));
+	EXPECT_EQ(lists->counts, (Vector<i32>{30, 47}));
+	EXPECT_EQ(Marked(), (Labels{"counts", "Element 0"}));
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(lists->counts, (Vector<i32>{30, 52}));
+	EXPECT_FALSE(UndoSystem::CanUndo());
+	EXPECT_EQ(Marked().size(), 3u);
+}
+
+TEST_F(InspectorPrefabListTest, ListRowRevertsWholeList) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	lists->labels = {"up"};
+	lists->points.clear();
+	Show(lists->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"labels", "Element 0", "points"}));
+	ASSERT_TRUE(RevertMarked(2));
+	ASSERT_EQ(lists->points.size(), 2u);
+	EXPECT_EQ(lists->points[1], (Vec3{10.5f, 11.5f, 12.5f}));
+	ASSERT_EQ(Marked().size(), 2u);
+	ASSERT_TRUE(RevertMarked(0));
+	EXPECT_EQ(lists->labels, (Labels{"north", "south", "west"}));
+	EXPECT_EQ(Marked(), Labels{});
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(lists->labels, (Labels{"up"}));
+}
+
+TEST_F(InspectorPrefabListTest, AddedElementRevertsAway) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	lists->labels.push_back("east");
+	Show(lists->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"labels", "Element 3"}));
+	ASSERT_TRUE(RevertMarked(1));
+	EXPECT_EQ(lists->labels, (Labels{"north", "south", "west"}));
+	EXPECT_EQ(Marked(), Labels{});
+}
+
+TEST_F(InspectorPrefabListTest, AddedLevelRevertsWhole) {
+	Handle<LODGroup> group = Place<LODGroup>([](LODGroup& authored) { authored.AddLevel(0.6f); });
+	group->AddLevel(0.2f);
+	Show(group->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"levels", "Element 1", "screenRelativeHeight", "fadeTransitionWidth", "objects"}));
+	EXPECT_FALSE(RevertMarked(2));
+	EXPECT_EQ(group->GetLevelCount(), 2u);
+	Show(group->GetOwner());
+	ASSERT_TRUE(RevertMarked(1));
+	EXPECT_EQ(group->GetLevelCount(), 1u);
+	EXPECT_EQ(Marked(), Labels{});
+}
+
+TEST_F(InspectorPrefabListTest, CameraPassRowMarked) {
+	Handle<Camera> camera = Place<Camera>();
+	camera->SetPass(0, {});
+	Show(camera->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"passes", "passes 0"}));
+	ASSERT_TRUE(RevertMarked(1));
+	EXPECT_EQ(camera->GetPassCount(), 0u);
+	EXPECT_EQ(Marked(), Labels{});
+}
+
+TEST_F(InspectorPrefabListTest, NestedFieldRevertsAlone) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	lists->frame.offset.x = 9.0f;
+	lists->frame.cell = Vec2I{1, 2};
+	Show(lists->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"frame", "offset", "cell"}));
+	ASSERT_TRUE(RevertMarked(1));
+	EXPECT_EQ(lists->frame.offset, (Vec3{1.25f, 2.5f, 3.75f}));
+	EXPECT_EQ(lists->frame.cell, (Vec2I{1, 2}));
+	ASSERT_EQ(Marked(), (Labels{"frame", "cell"}));
+	ASSERT_TRUE(RevertMarked(0));
+	EXPECT_EQ(lists->frame.cell, (Vec2I{14, 16}));
+	EXPECT_EQ(Marked(), Labels{});
+}
+
+TEST_F(InspectorPrefabListTest, ComponentMenuRevertsLists) {
+	Handle<InspListComponent> lists = Place<InspListComponent>();
+	lists->counts = {31, 47, 5};
+	lists->labels[0] = "up";
+	lists->frame.weights.clear();
+	Show(lists->GetOwner());
+	UI::ElementHandle entry = OpenKebabEntry(*_context, _built.root, "Revert Modified Component");
+	ASSERT_TRUE(_context->IsAlive(entry));
+	ClickInspectorElement(*_context, entry);
+	EXPECT_EQ(lists->counts, (Vector<i32>{31, 47}));
+	EXPECT_EQ(lists->labels[0], "north");
+	EXPECT_EQ(lists->frame.weights, (Vector<f32>{0.625f}));
+	EXPECT_EQ(Marked(), Labels{});
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(lists->counts.size(), 3u);
+	EXPECT_EQ(lists->labels[0], "up");
+	EXPECT_TRUE(lists->frame.weights.empty());
+	EXPECT_FALSE(UndoSystem::CanUndo());
+}
+
+TEST_F(InspectorPrefabListTest, MaterialSlotMarkedAndReverted) {
+	Handle<MaterialAsset> stock = MakeMaterial("Stock");
+	Handle<MaterialAsset> swapped = MakeMaterial("Swapped");
+	ASSERT_TRUE(stock.IsValid() && swapped.IsValid());
+	Handle<MeshRenderer> renderer = Place<MeshRenderer>([stock](MeshRenderer& authored) { authored.SetMaterial(0, stock); });
+	ASSERT_EQ(renderer->GetMaterial(0).GetInstanceId(), stock.GetInstanceId());
+	renderer->SetMaterial(0, swapped);
+	Show(renderer->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"Material 0"}));
+	ASSERT_TRUE(RevertMarked(0));
+	EXPECT_EQ(renderer->GetMaterial(0).GetInstanceId(), stock.GetInstanceId());
+	EXPECT_EQ(Marked(), Labels{});
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(renderer->GetMaterial(0).GetInstanceId(), swapped.GetInstanceId());
+}
+
+TEST_F(InspectorPrefabListTest, FirstMaterialRevertsToEmptyList) {
+	Handle<MaterialAsset> assigned = MakeMaterial("Assigned");
+	Handle<MeshRenderer> renderer = Place<MeshRenderer>();
+	renderer->SetMaterial(0, assigned);
+	Show(renderer->GetOwner());
+	ASSERT_EQ(Marked(), (Labels{"Material 0"}));
+	ASSERT_TRUE(RevertMarked(0));
+	EXPECT_EQ(renderer->GetMaterialCount(), 0u);
+	EXPECT_EQ(Marked(), Labels{});
 }
 
 namespace {

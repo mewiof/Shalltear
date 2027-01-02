@@ -11,6 +11,7 @@
 
 #include "Shalltear/Editor/EditTarget.h"
 #include "Shalltear/Editor/EditorCommands.h"
+#include "Shalltear/Editor/EditorSceneOps.h"
 #include "Shalltear/Editor/EditorSelection.h"
 #include "Shalltear/Editor/EditorTheme.h"
 #include "Shalltear/Editor/PanelManager.h"
@@ -619,6 +620,12 @@ namespace {
 		}
 
 		instance = world.scene->FindObjectByName("Unit");
+		const EditTarget holder(ScriptOn(instance, "KindHolder"));
+		EXPECT_TRUE(EditorSceneOps::RevertToPrefab(holder, "numbers"_hash, {}, "Revert"));
+		EXPECT_EQ(Part(Kinds(host), "numbers"), "[1,2,3]");
+		EXPECT_TRUE(UndoSystem::Undo());
+		ExpectChanged(Kinds(host), "Unit");
+
 		ASSERT_TRUE(SceneSystem::Instantiate(instance).IsValid());
 		const std::vector<str> rows = Frame(host);
 		ExpectChanged(Row(rows, "kinds", 0), "Unit");

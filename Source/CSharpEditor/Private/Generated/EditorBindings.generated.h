@@ -3,7 +3,7 @@
 
 #include "ScriptBridge.h"
 
-#define SLT_EDITOR_LAYOUT_HASH 0x05150c01c448c577ull
+#define SLT_EDITOR_LAYOUT_HASH 0xb99c912edbd5d41eull
 
 typedef struct SltEditorBindings {
 	int32_t (*actionFnGetIsSet)(const uint64_t* arguments, uint64_t* results);
@@ -1606,6 +1606,8 @@ typedef struct SltEditorBindings {
 	int32_t (*editorSceneOpsResetToDefault)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorSceneOpsResetFieldsToDefaults)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorSceneOpsResetComponentToDefaults)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*editorSceneOpsRevertToPrefab)(const uint64_t* arguments, uint64_t* results);
+	int32_t (*editorSceneOpsRevertComponentToPrefab)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorSceneOpsEulerForDisplay)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorSceneOpsEditorSceneOpsPreservedRowSurveyDelete)(const uint64_t* arguments, uint64_t* results);
 	int32_t (*editorSceneOpsEditorSceneOpsPreservedRowSurveyNew)(const uint64_t* arguments, uint64_t* results);

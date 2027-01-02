@@ -131,6 +131,9 @@ namespace Shalltear {
 								   std::string_view label);
 		static u32 ResetFieldsToDefaults(EditTarget target, std::span<const StringHash> fields, std::string_view label);
 		static u32 ResetComponentToDefaults(EditTarget component);
+		static bool RevertToPrefab(EditTarget target, StringHash field, std::span<const ValueStep> steps,
+								   std::string_view label);
+		static u32 RevertComponentToPrefab(EditTarget component);
 
 		static Vec3 EulerForDisplay(const Quat& rotation);
 	};

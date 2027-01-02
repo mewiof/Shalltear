@@ -7,6 +7,11 @@
 #include "Shalltear/Core/Math/AnimationCurve.h"
 #include "Shalltear/Core/Scene.h"
 
+#include "Shalltear/Editor/EditTarget.h"
+#include "Shalltear/Editor/EditorSceneOps.h"
+#include "Shalltear/Editor/EditorSelection.h"
+#include "Shalltear/Editor/UndoSystem.h"
+
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -313,6 +318,35 @@ namespace {
 		Guid _first;
 		Guid _second;
 		Guid _third;
+	};
+
+	using Step = EditorSceneOps::ValueStep;
+
+	class PrefabListRevertFixture : public PrefabListFixture {
+	protected:
+		Handle<SceneObject> _unit;
+		Lists _lists;
+
+		void SetUp() override {
+			PrefabListFixture::SetUp();
+			EditorSceneOps::Initialize();
+			EditorSelection::Initialize();
+			UndoSystem::Initialize();
+			_unit = SceneSystem::Instantiate(MakePrefab(), _scene);
+			_lists = ListsOf(_unit);
+			ASSERT_TRUE(_lists.IsValid());
+		}
+
+		void TearDown() override {
+			UndoSystem::Terminate();
+			EditorSelection::Terminate();
+			EditorSceneOps::Terminate();
+			PrefabListFixture::TearDown();
+		}
+
+		bool Revert(const char* field, std::initializer_list<Step> steps = {}) {
+			return EditorSceneOps::RevertToPrefab(EditTarget(_lists), StringHash(field), {steps.begin(), steps.size()}, "Revert");
+		}
 	};
 
 } // namespace
@@ -685,4 +719,129 @@ TEST_F(PrefabListFixture, RevertRestoresLists) {
 	ASSERT_TRUE(SceneSystem::RevertInstanceOverrides(unit, rows));
 	SceneSystem::EndFrame();
 	ExpectOriginal(unit);
+}
+
+TEST_F(PrefabListRevertFixture, ElementRevertKeepsNeighbors) {
+	_lists->numbers = {10, 20, 3};
+	EXPECT_TRUE(Revert("numbers", {{1, {}}}));
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{10, 2, 3}));
+	EXPECT_FALSE(Revert("numbers", {{1, {}}}));
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{10, 20, 3}));
+	EXPECT_TRUE(UndoSystem::Redo());
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{10, 2, 3}));
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_FALSE(UndoSystem::CanUndo());
+}
+
+TEST_F(PrefabListRevertFixture, StructElementRevert) {
+	_lists->waves[0].delay = 5.0f;
+	_lists->waves[1].name = "changed";
+	_lists->waves[1].mood = Mood::Tired;
+	_lists->waves[1].spawn = _unit->FindChildByName("Turret");
+	_lists->waves[1].counts = {1, 2};
+	EXPECT_TRUE(Revert("waves", {{1, {}}, {-1, "mood"}}));
+	EXPECT_EQ(_lists->waves[1].mood, Mood::Angry);
+	EXPECT_EQ(_lists->waves[1].name, "changed");
+	EXPECT_TRUE(Revert("waves", {{1, {}}}));
+	EXPECT_EQ(_lists->waves[1].name, "two");
+	EXPECT_FALSE(_lists->waves[1].spawn.IsValid());
+	EXPECT_TRUE(_lists->waves[1].counts.empty());
+	EXPECT_FLOAT_EQ(_lists->waves[0].delay, 5.0f);
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(_lists->waves[1].spawn.GetInstanceId(), ChildId(_unit, "Turret"));
+	EXPECT_EQ(_lists->waves[1].counts, (Vector<i32>{1, 2}));
+}
+
+TEST_F(PrefabListRevertFixture, WholeListReverts) {
+	_lists->waves.erase(_lists->waves.begin());
+	_lists->waves[0].delay = 9.0f;
+	_lists->aims.clear();
+	EXPECT_TRUE(Revert("waves"));
+	ASSERT_EQ(_lists->waves.size(), 2u);
+	EXPECT_EQ(_lists->waves[0].name, "one");
+	EXPECT_EQ(_lists->waves[0].spawn.GetInstanceId(), ChildId(_unit, "Body"));
+	EXPECT_EQ(_lists->waves[0].counts, (Vector<i32>{4, 5}));
+	EXPECT_EQ(_lists->waves[1].name, "two");
+	EXPECT_FLOAT_EQ(_lists->waves[1].delay, 2.0f);
+	EXPECT_TRUE(Revert("aims"));
+	ExpectOriginal(_unit);
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_TRUE(_lists->aims.empty());
+	ASSERT_EQ(_lists->waves.size(), 1u);
+	EXPECT_FLOAT_EQ(_lists->waves[0].delay, 9.0f);
+}
+
+TEST_F(PrefabListRevertFixture, AddedElementReverts) {
+	_lists->numbers = {1, 2, 3, 40, 50};
+	EXPECT_TRUE(Revert("numbers", {{3, {}}}));
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{1, 2, 3, 0, 50}));
+	EXPECT_TRUE(Revert("numbers", {{4, {}}}));
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{1, 2, 3, 0}));
+	EXPECT_TRUE(Revert("numbers", {{3, {}}}));
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{1, 2, 3}));
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_TRUE(UndoSystem::Undo());
+	EXPECT_EQ(_lists->numbers, (Vector<i32>{1, 2, 3, 40, 50}));
+}
+
+TEST_F(PrefabListRevertFixture, AddedElementFieldsHaveNoPrefabValue) {
+	_lists->waves.resize(3);
+	_lists->waves[2].name = "added";
+	_lists->waves[2].spawn = _unit->FindChildByName("Body");
+	_lists->waves[2].counts = {1};
+	EXPECT_FALSE(Revert("waves", {{2, {}}, {-1, "name"}}));
+	EXPECT_FALSE(Revert("waves", {{2, {}}, {-1, "spawn"}}));
+	EXPECT_FALSE(Revert("waves", {{2, {}}, {-1, "counts"}}));
+	EXPECT_FALSE(Revert("waves", {{2, {}}, {-1, "counts"}, {0, {}}}));
+	EXPECT_FALSE(Revert("waves", {{7, {}}}));
+	EXPECT_FALSE(Revert("gone"));
+	EXPECT_FALSE(Revert("numbers"));
+	EXPECT_FALSE(UndoSystem::CanUndo());
+	EXPECT_EQ(_lists->waves[2].name, "added");
+	EXPECT_TRUE(_lists->waves[2].spawn.IsValid());
+	EXPECT_TRUE(Revert("waves", {{2, {}}}));
+	EXPECT_EQ(_lists->waves.size(), 2u);
+}
+
+TEST_F(PrefabListRevertFixture, CurveReverts) {
+	const Vector<Keyframe> original = _lists->curve.keys;
+	_lists->curve.keys[0].time = 0.25f;
+	_lists->curve.keys[1].value = 4.0f;
+	EXPECT_TRUE(Revert("curve", {{-1, "keys"}, {1, {}}, {-1, "value"}}));
+	EXPECT_FLOAT_EQ(_lists->curve.keys[1].value, 1.0f);
+	EXPECT_FLOAT_EQ(_lists->curve.keys[0].time, 0.25f);
+	_lists->curve.keys.push_back(Keyframe{2.0f, 3.0f});
+	EXPECT_TRUE(Revert("curve"));
+	EXPECT_EQ(_lists->curve.keys, original);
+}
+
+TEST_F(PrefabListRevertFixture, ComponentRevertCoversLists) {
+	Change(_unit);
+	EXPECT_EQ(EditorSceneOps::RevertComponentToPrefab(EditTarget(_lists)), 9u);
+	ExpectOriginal(_unit);
+	EXPECT_TRUE(UndoSystem::Undo());
+	ExpectChanged(_unit);
+	EXPECT_FALSE(UndoSystem::CanUndo());
+	EXPECT_TRUE(UndoSystem::Redo());
+	EXPECT_EQ(EditorSceneOps::RevertComponentToPrefab(EditTarget(_lists)), 0u);
+}
+
+TEST_F(PrefabListRevertFixture, VariantAssetListReverts) {
+	Change(_unit);
+	const Guid variant = SceneSystem::SavePrefabVariant(_unit, Path("project://variant.prefab"));
+	ASSERT_TRUE(variant.IsValid());
+	Lists shown = ListsOf(EditorSceneOps::GetPrefabPreviewRoot(variant));
+	ASSERT_TRUE(shown.IsValid());
+	const EditTarget target = EditTarget::PrefabRow(variant, shown->GetPrefabKey());
+	EXPECT_TRUE(EditorSceneOps::RevertToPrefab(target, StringHash("numbers"), {}, "Revert"));
+	EXPECT_TRUE(EditorSceneOps::RevertToPrefab(target, StringHash("waves"), std::initializer_list<Step>{{2, {}}}, "Revert"));
+	EditorSceneOps::FlushPrefabPreview();
+	EditorSceneOps::ReleasePrefabPreview();
+	Lists fresh = ListsOf(SceneSystem::Instantiate(variant, _scene));
+	EXPECT_EQ(fresh->numbers, (Vector<i32>{1, 2, 3}));
+	EXPECT_EQ(fresh->waves.size(), 2u);
+	EXPECT_EQ(fresh->names, (Vector<str>{"a", "b", "c"}));
 }

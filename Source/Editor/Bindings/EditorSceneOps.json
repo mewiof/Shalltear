@@ -539,6 +539,25 @@
 			"csharp": { "member": "ResetComponentToDefaults", "kind": "method" }
 		},
 		{
+			"id": "RevertToPrefab",
+			"cpp": "::Shalltear::EditorSceneOps::RevertToPrefab(*target, field, steps, label)",
+			"returns": "bool",
+			"params": [
+				{ "name": "target", "type": "EditTarget" },
+				{ "name": "field", "type": "StringHash" },
+				{ "name": "steps", "type": "list<EditorSceneOpsValueStep>" },
+				{ "name": "label", "type": "string" }
+			],
+			"csharp": { "member": "RevertToPrefab", "kind": "method" }
+		},
+		{
+			"id": "RevertComponentToPrefab",
+			"cpp": "::Shalltear::EditorSceneOps::RevertComponentToPrefab(*component)",
+			"returns": "u32",
+			"params": [{ "name": "component", "type": "EditTarget" }],
+			"csharp": { "member": "RevertComponentToPrefab", "kind": "method" }
+		},
+		{
 			"id": "EulerForDisplay",
 			"cpp": "::Shalltear::EditorSceneOps::EulerForDisplay(rotation)",
 			"returns": "Vec3",

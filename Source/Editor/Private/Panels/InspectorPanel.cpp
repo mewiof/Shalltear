@@ -731,28 +731,16 @@ namespace Shalltear {
 			return body;
 		}
 
-		void RevertProperty(EditTarget target, StringHash field, Variant base, u64 baseHandleId, bool isHandle) {
-			Object* live = target.Resolve();
-			if (!live) {
-				return;
+		u64 MixKey(u64 key, u64 value) {
+			constexpr u64 PRIME = 0x00000100000001b3ull;
+			for (u32 shift = 0; shift < 64; shift += 8) {
+				key ^= (value >> shift) & 0xFF;
+				key *= PRIME;
 			}
-			if (isHandle) {
-				const FieldInfo* info = RefOn(target, field).Resolve();
-				if (!info) {
-					return;
-				}
-				u64 before = ReadRawBits(target, *info);
-				if (before != baseHandleId) {
-					UndoSystem::Push(MakeUnique<SetRawFieldCommand>(target, field, before, baseHandleId, sizeof(u64), "Revert"));
-				}
-				return;
-			}
-			Variant current;
-			if (!GetField(live, live->GetType(), field, &current)) {
-				return;
-			}
-			UndoSystem::Push(MakeUnique<PropertySetCommand>(target, field, std::move(current), std::move(base), "Revert"));
+			return key;
 		}
+
+		constexpr u64 PLACE_SEED = 0xcbf29ce484222325ull;
 
 		u64 UndoStamp() {
 			return (static_cast<u64>(UndoSystem::GetUndoDepth()) << 32) ^ static_cast<u64>(UndoSystem::GetRedoDepth());
@@ -1073,6 +1061,7 @@ namespace Shalltear {
 		_drawnObject = {};
 		_overridesRoot = {};
 		_overrides = PrefabInstanceDiff{};
+		_overridePlaces.clear();
 		_drawnMarks = 0;
 
 		_preview.Rebuild(context, ShownAsset(),
@@ -1649,7 +1638,7 @@ namespace Shalltear {
 				revertModified.label = "Revert Modified Component";
 				revertModified.separatorBefore = true;
 				revertModified.onSelect = [this, componentHandle, componentTarget]() {
-					RevertComponentOverrides(componentTarget, componentHandle.GetInstanceId());
+					EditorSceneOps::RevertComponentToPrefab(componentTarget);
 				};
 				items.push_back(revertModified);
 			}
@@ -1702,25 +1691,46 @@ namespace Shalltear {
 		EditorSceneOps::PrefabOverridesFor(object, _overrides, &_overridesRoot);
 		_drawnMarks = MarkSetHash(_overrides);
 		_undoStamp = UndoStamp();
+
+		_overridePlaces.clear();
+		HashMap<u64, u32> prefabLengths{GetMemoryResource(MemTag::Editor)};
+		for (const PrefabInstanceDiff::Property& property : _overrides.properties) {
+			u64 key = MixKey(PLACE_SEED, property.target.GetInstanceId());
+			bool inPrefab = true;
+			for (StringHash segment : property.fieldPath) {
+				auto length = prefabLengths.find(key);
+				const bool added = length != prefabLengths.end() && segment.GetValue() >= length->second;
+				key = MixKey(key, segment.GetValue());
+				_overridePlaces[key] = inPrefab;
+				inPrefab = inPrefab && !added;
+			}
+			if (const u32* length = property.base.TryGet<u32>()) {
+				prefabLengths[key] = *length;
+			}
+		}
 	}
 
-	InspectorPanel::RowOverride InspectorPanel::OverrideMarkFor(EditTarget target, StringHash field) const {
+	InspectorPanel::RowOverride InspectorPanel::OverrideMarkFor(EditTarget target, StringHash field,
+																std::span<const EditorSceneOps::ValueStep> steps) const {
 		RowOverride mark;
-		Object* object = target.Resolve();
+		Object* object = _overridePlaces.empty() ? nullptr : target.Resolve();
 		if (!object) {
 			return mark;
 		}
-		u64 objectId = object->GetInstanceId();
-		for (const PrefabInstanceDiff::Property& property : _overrides.properties) {
-			if (property.target.GetInstanceId() != objectId || property.fieldPath.empty() || property.fieldPath[0] != field) {
-				continue;
-			}
-			mark.overridden = true;
-			if (property.fieldPath.size() == 1 && (property.isHandle || !property.base.IsEmpty())) {
-				mark.onRevert = [target, field, base = property.base, baseId = property.baseHandleId, isHandle = property.isHandle]() {
-					RevertProperty(target, field, base, baseId, isHandle);
-				};
-			}
+		u64 key = MixKey(MixKey(PLACE_SEED, object->GetInstanceId()), field.GetValue());
+		for (const EditorSceneOps::ValueStep& step : steps) {
+			key = MixKey(key, step.element >= 0 ? static_cast<u64>(step.element) : step.field.GetValue());
+		}
+		auto place = _overridePlaces.find(key);
+		if (place == _overridePlaces.end()) {
+			return mark;
+		}
+		mark.overridden = true;
+		if (place->second) {
+			Vector<EditorSceneOps::ValueStep> path{steps.begin(), steps.end(), GetMemoryResource(MemTag::Editor)};
+			mark.onRevert = [target, field, path = std::move(path)]() {
+				EditorSceneOps::RevertToPrefab(target, field, path, "Revert");
+			};
 		}
 		return mark;
 	}
@@ -1743,32 +1753,14 @@ namespace Shalltear {
 		return false;
 	}
 
-	void InspectorPanel::RevertComponentOverrides(EditTarget component, u64 componentId) {
-		UndoSystem::BeginGroup("Revert Component");
-		for (const PrefabInstanceDiff::Property& property : _overrides.properties) {
-			if (property.target.GetInstanceId() != componentId || property.fieldPath.size() != 1) {
-				continue;
-			}
-			if (!property.isHandle && property.base.IsEmpty()) {
-				continue;
-			}
-			RevertProperty(component, property.fieldPath[0], property.base, property.baseHandleId, property.isHandle);
-		}
-		UndoSystem::EndGroup();
-	}
-
 	u64 InspectorPanel::MarkSetHash(const PrefabInstanceDiff& diff) {
-		u64 hash = 0xcbf29ce484222325ull;
-		auto mix = [&hash](u64 value) {
-			constexpr u64 PRIME = 0x00000100000001b3ull;
-			for (u32 shift = 0; shift < 64; shift += 8) {
-				hash ^= (value >> shift) & 0xFF;
-				hash *= PRIME;
-			}
-		};
+		u64 hash = PLACE_SEED;
+		auto mix = [&hash](u64 value) { hash = MixKey(hash, value); };
 		for (const PrefabInstanceDiff::Property& property : diff.properties) {
 			mix(property.target.GetInstanceId());
-			mix(property.fieldPath.empty() ? 0 : property.fieldPath[0].GetValue());
+			for (StringHash segment : property.fieldPath) {
+				mix(segment.GetValue());
+			}
 		}
 		for (const Handle<Component>& added : diff.addedComponents) {
 			mix(added.GetInstanceId());
@@ -1985,7 +1977,8 @@ namespace Shalltear {
 			value.target = target;
 			value.field = fieldName;
 			value.steps.push_back({static_cast<i32>(element), {}});
-			UI::ElementHandle row = MakeRow(context, parent, rowLabel, nullptr, nullptr, &value);
+			const RowOverride mark = OverrideMarkFor(target, fieldName, value.steps);
+			UI::ElementHandle row = MakeRow(context, parent, rowLabel, &mark, nullptr, &value);
 			BuildHandleRow(context, row, target, fieldName,
 						   pointee ? pointee->name : StringHash{}, rowLabel, static_cast<i32>(element));
 
@@ -2194,12 +2187,13 @@ namespace Shalltear {
 		const bool structField = (field.flags & FieldFlagSubobject) != 0 && field.fieldType;
 		const RowValue value = ValueAt(sub);
 		const RowValue* resettable = (field.flags & FieldFlagReadOnly) == 0 ? &value : nullptr;
+		const RowOverride mark = OverrideMarkFor(value.target, value.field, value.steps);
 		if (list || structField) {
 			const u64 key = NestedFoldKey(sub);
 			RowFold fold;
 			fold.collapsed = IsSectionCollapsed(key);
 			fold.onToggle = [this, key]() { ToggleSection(key); };
-			UI::ElementHandle header = MakeRow(context, parent, label, nullptr, &fold, resettable);
+			UI::ElementHandle header = MakeRow(context, parent, label, &mark, &fold, resettable);
 			if (hasTooltip) {
 				context.SetTooltip(header, tooltip->value.As<str>());
 			}
@@ -2211,7 +2205,7 @@ namespace Shalltear {
 			return;
 		}
 
-		UI::ElementHandle row = MakeRow(context, parent, label, nullptr, nullptr, resettable);
+		UI::ElementHandle row = MakeRow(context, parent, label, &mark, nullptr, resettable);
 		if (hasTooltip) {
 			context.SetTooltip(row, tooltip->value.As<str>());
 		}
@@ -2391,6 +2385,7 @@ namespace Shalltear {
 			element.steps.push_back(step);
 			const str elementLabel = std::format("Element {}", index);
 			const RowValue value = ValueAt(element);
+			const RowOverride mark = OverrideMarkFor(value.target, value.field, value.steps);
 
 			UI::ElementHandle row;
 			bool expanded = false;
@@ -2399,16 +2394,16 @@ namespace Shalltear {
 				RowFold fold;
 				fold.collapsed = IsSectionCollapsed(key);
 				fold.onToggle = [this, key]() { ToggleSection(key); };
-				row = MakeRow(context, body, elementLabel, nullptr, &fold, &value);
+				row = MakeRow(context, body, elementLabel, &mark, &fold, &value);
 				expanded = !fold.collapsed;
 			} else if (handles) {
-				row = MakeRow(context, body, elementLabel, nullptr, nullptr, &value);
+				row = MakeRow(context, body, elementLabel, &mark, nullptr, &value);
 				HandleSlot slot;
 				slot.target = path.target;
 				slot.nested = MakeShared<NestedPath>(element);
 				BuildHandleSlotRow(context, row, std::move(slot), pointee ? pointee->name : StringHash{}, elementLabel);
 			} else {
-				row = MakeRow(context, body, elementLabel, nullptr, nullptr, &value);
+				row = MakeRow(context, body, elementLabel, &mark, nullptr, &value);
 				BuildNestedElementRow(context, row, MakeShared<NestedPath>(element), listField, container.elementType, elementLabel);
 			}
 
@@ -2462,7 +2457,8 @@ namespace Shalltear {
 		if (elementIndex >= 0) {
 			value.steps.push_back({elementIndex, {}});
 		}
-		return MakeRow(context, parent, label, nullptr, nullptr, &value);
+		const RowOverride mark = OverrideMarkFor(value.target, value.field, value.steps);
+		return MakeRow(context, parent, label, &mark, nullptr, &value);
 	}
 
 	void InspectorPanel::BuildNumberElementRow(UI::Context& context, UI::ElementHandle row, EditTarget incoming,

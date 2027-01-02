@@ -1485,19 +1485,29 @@ namespace Shalltear {
 			size_t element = 0;
 		};
 
-		bool LocateValue(Object& object, StringHash field, std::span<const EditorSceneOps::ValueStep> steps,
-						 bool grow, ValuePlace& out) {
+		// like PropertyOverrideOp::fieldPath
+		using ValuePath = Vector<StringHash>;
+
+		ValuePath PathTo(StringHash field, std::span<const EditorSceneOps::ValueStep> steps) {
+			ValuePath path{GetMemoryResource(MemTag::Editor)};
+			path.push_back(field);
+			for (const EditorSceneOps::ValueStep& step : steps) {
+				path.push_back(step.element >= 0 ? StringHash(static_cast<u64>(step.element)) : step.field);
+			}
+			return path;
+		}
+
+		bool LocateValue(Object& object, std::span<const StringHash> path, bool grow, ValuePlace& out) {
 			void* at = &object;
 			const TypeInfo* type = object.GetType();
 			const ContainerInfo* container = nullptr;
-			for (size_t i = 0; i <= steps.size(); ++i) {
-				const bool last = i == steps.size();
-				const i32 element = i == 0 ? -1 : steps[i - 1].element;
-				if (element >= 0) {
-					if (!container || !container->sizeFn || !container->atFn) {
+			for (size_t i = 0; i < path.size(); ++i) {
+				const bool last = i + 1 == path.size();
+				if (container) {
+					if (!container->sizeFn || !container->atFn) {
 						return false;
 					}
-					const size_t index = static_cast<size_t>(element);
+					const size_t index = static_cast<size_t>(path[i].GetValue());
 					if (index >= container->sizeFn(at)) {
 						if (!grow || !container->resizeFn) {
 							return false;
@@ -1513,8 +1523,7 @@ namespace Shalltear {
 					container = nullptr;
 					continue;
 				}
-				const StringHash name = i == 0 ? field : steps[i - 1].field;
-				const FieldInfo* member = container || !type ? nullptr : FindField(type, name);
+				const FieldInfo* member = type ? FindField(type, path[i]) : nullptr;
 				if (!member || !member->addrFn || (member->flags & FieldFlagTransient) != 0) {
 					return false;
 				}
@@ -1576,11 +1585,12 @@ namespace Shalltear {
 			std::memcpy(dest, source, container.elementSize);
 		}
 
-		bool ResetAgainst(Object& live, Object& fresh, EditTarget target, StringHash field,
-						  std::span<const EditorSceneOps::ValueStep> steps, std::string_view label, bool write) {
+		bool ResetAgainst(Object& live, Object& fresh, EditTarget target, std::span<const StringHash> path,
+						  std::string_view label, bool write) {
+			const StringHash field = path[0];
 			ValuePlace current;
 			ValuePlace wanted;
-			if (!LocateValue(live, field, steps, false, current) || !LocateValue(fresh, field, steps, true, wanted)) {
+			if (!LocateValue(live, path, false, current) || !LocateValue(fresh, path, true, wanted)) {
 				return false;
 			}
 			const str currentState = PlaceState(current);
@@ -1591,7 +1601,7 @@ namespace Shalltear {
 			if (!write) {
 				return true;
 			}
-			if (steps.empty()) {
+			if (path.size() == 1) {
 				Variant before;
 				Variant after;
 				if (GetField(&live, live.GetType(), field, &before) && GetField(&fresh, live.GetType(), field, &after)) {
@@ -1617,14 +1627,14 @@ namespace Shalltear {
 	bool EditorSceneOps::DiffersFromDefault(EditTarget target, StringHash field, std::span<const ValueStep> steps) {
 		Object* live = target.Resolve();
 		DefaultInstance fresh(live ? live->GetType() : nullptr);
-		return live && fresh.Get() && ResetAgainst(*live, *fresh.Get(), target, field, steps, {}, false);
+		return live && fresh.Get() && ResetAgainst(*live, *fresh.Get(), target, PathTo(field, steps), {}, false);
 	}
 
 	bool EditorSceneOps::ResetToDefault(EditTarget target, StringHash field, std::span<const ValueStep> steps,
 										std::string_view label) {
 		Object* live = target.Resolve();
 		DefaultInstance fresh(live ? live->GetType() : nullptr);
-		return live && fresh.Get() && ResetAgainst(*live, *fresh.Get(), target, field, steps, label, true);
+		return live && fresh.Get() && ResetAgainst(*live, *fresh.Get(), target, PathTo(field, steps), label, true);
 	}
 
 	u32 EditorSceneOps::ResetFieldsToDefaults(EditTarget target, std::span<const StringHash> fields, std::string_view label) {
@@ -1637,7 +1647,7 @@ namespace Shalltear {
 		UndoSystem::BeginGroup(label);
 		for (StringHash field : fields) {
 			Object* current = target.Resolve();
-			if (current && ResetAgainst(*current, *fresh.Get(), target, field, {}, label, true)) {
+			if (current && ResetAgainst(*current, *fresh.Get(), target, {&field, 1}, label, true)) {
 				++moved;
 			}
 		}
@@ -1666,6 +1676,151 @@ namespace Shalltear {
 		const TypeInfo* type = live->GetType();
 		const str label = str("Reset ") + (type->displayName ? type->displayName : "Component");
 		return ResetFieldsToDefaults(component, fields, label);
+	}
+
+	namespace {
+
+		bool PrefabOverridesOn(Object& object, PrefabInstanceDiff& out) {
+			SceneObject* row = nullptr;
+			if (TypeRegistry::IsDerivedFrom(object.GetType(), SceneObject::GetReflectType())) {
+				row = static_cast<SceneObject*>(&object);
+			} else if (TypeRegistry::IsDerivedFrom(object.GetType(), Component::GetReflectType())) {
+				row = static_cast<Component&>(object).GetOwner().Get();
+			}
+			return row && EditorSceneOps::PrefabOverridesFor(Handle<SceneObject>(row), out);
+		}
+
+		bool IsUnder(std::span<const StringHash> path, std::span<const StringHash> place) {
+			return path.size() >= place.size() && std::equal(place.begin(), place.end(), path.begin());
+		}
+
+		size_t AddedElementDepth(const PrefabInstanceDiff& overrides, u64 object, std::span<const StringHash> place) {
+			for (const PrefabInstanceDiff::Property& property : overrides.properties) {
+				const size_t depth = property.fieldPath.size();
+				const u32* length = property.base.TryGet<u32>();
+				if (length && property.target.GetInstanceId() == object && depth < place.size() &&
+					IsUnder(place, property.fieldPath) && place[depth].GetValue() >= *length) {
+					return depth + 1;
+				}
+			}
+			return 0;
+		}
+
+		void WritePrefabValue(const ValuePlace& place, const PrefabInstanceDiff::Property& property) {
+			FieldInfo element{};
+			const FieldInfo* field = place.member;
+			void* holder = place.holder;
+			if (place.container) {
+				element.fieldType = place.container->elementType;
+				element.size = place.container->elementSize;
+				element.flags = place.container->elementFlags;
+				element.addrFn = +[](void* at) { return at; };
+				field = &element;
+				holder = place.container->atFn(place.holder, place.element);
+			}
+			void* at = field->addrFn(holder);
+			if (property.isHandle) {
+				std::memcpy(at, &property.baseHandleId, sizeof(u64));
+			} else if ((field->flags & FieldFlagContainer) == 0) {
+				SetFieldValue(field, holder, &property.base);
+			} else if (const u32* length = property.base.TryGet<u32>(); length && field->container && field->container->resizeFn) {
+				field->container->resizeFn(at, *length);
+			}
+		}
+
+		bool RevertPlace(Object& live, EditTarget target, const PrefabInstanceDiff& overrides,
+						 std::span<const StringHash> place, std::string_view label) {
+			const u64 object = live.GetInstanceId();
+			const StringHash field = place[0];
+			ValuePlace at;
+			if (!LocateValue(live, place, false, at)) {
+				return false;
+			}
+
+			const size_t added = AddedElementDepth(overrides, object, place);
+			if (added != 0 && added < place.size()) {
+				return false;
+			}
+			if (added != 0 && at.element + 1 < at.container->sizeFn(at.holder)) {
+				DefaultInstance fresh(live.GetType());
+				return fresh.Get() && ResetAgainst(live, *fresh.Get(), target, place, label, true);
+			}
+
+			Vector<const PrefabInstanceDiff::Property*> under{GetMemoryResource(MemTag::Editor)};
+			for (const PrefabInstanceDiff::Property& property : overrides.properties) {
+				if (property.target.GetInstanceId() == object && IsUnder(property.fieldPath, place)) {
+					under.push_back(&property);
+				}
+			}
+			if (under.empty()) {
+				return false;
+			}
+			if (under.size() == 1 && under[0]->fieldPath.size() == 1 && (at.member->flags & FieldFlagContainer) == 0) {
+				const PrefabInstanceDiff::Property& property = *under[0];
+				Variant before;
+				if (property.isHandle) {
+					u64 current = 0;
+					std::memcpy(&current, at.member->addrFn(&live), sizeof(u64));
+					if (current == property.baseHandleId) {
+						return false;
+					}
+					UndoSystem::Push(MakeUnique<SetRawFieldCommand>(target, field, current, property.baseHandleId, sizeof(u64), label));
+				} else if (GetField(&live, live.GetType(), field, &before)) {
+					UndoSystem::Push(MakeUnique<PropertySetCommand>(target, field, std::move(before), property.base, label));
+				}
+				return true;
+			}
+
+			str before = CaptureFieldState(live, field);
+			if (added != 0) {
+				at.container->resizeFn(at.holder, at.element);
+			} else {
+				for (const PrefabInstanceDiff::Property* property : under) {
+					ValuePlace value;
+					if (LocateValue(live, property->fieldPath, false, value)) {
+						WritePrefabValue(value, *property);
+					}
+				}
+			}
+			target.NotifyWritten();
+			str after = CaptureFieldState(live, field);
+			if (before.empty() || after == before) {
+				return false;
+			}
+			UndoSystem::Push(MakeUnique<SetFieldStateCommand>(target, field, std::move(before), std::move(after), label));
+			return true;
+		}
+
+	} // anonymous namespace
+
+	bool EditorSceneOps::RevertToPrefab(EditTarget target, StringHash field, std::span<const ValueStep> steps,
+										std::string_view label) {
+		Object* live = target.Resolve();
+		PrefabInstanceDiff overrides;
+		return live && PrefabOverridesOn(*live, overrides) && RevertPlace(*live, target, overrides, PathTo(field, steps), label);
+	}
+
+	u32 EditorSceneOps::RevertComponentToPrefab(EditTarget component) {
+		Object* live = component.Resolve();
+		PrefabInstanceDiff overrides;
+		if (!live || !PrefabOverridesOn(*live, overrides)) {
+			return 0;
+		}
+		const u64 object = live->GetInstanceId();
+		StringHash reverted{};
+		u32 moved = 0;
+		UndoSystem::BeginGroup("Revert Component");
+		for (const PrefabInstanceDiff::Property& property : overrides.properties) {
+			if (property.target.GetInstanceId() != object || property.fieldPath[0] == reverted) {
+				continue;
+			}
+			reverted = property.fieldPath[0];
+			if (RevertPlace(*live, component, overrides, {&reverted, 1}, "Revert")) {
+				++moved;
+			}
+		}
+		UndoSystem::EndGroup();
+		return moved;
 	}
 
 	Vec3 EditorSceneOps::EulerForDisplay(const Quat& rotation) {

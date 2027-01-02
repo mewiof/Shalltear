@@ -594,6 +594,27 @@ namespace Shalltear::CSharpImpl::Generated {
 			return status;
 		}
 
+		int32_t EditorSceneOpsRevertToPrefab(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::EditTarget* const target = reinterpret_cast<::Shalltear::EditTarget*>(static_cast<uintptr_t>(arguments[0]));
+				const ::Shalltear::StringHash field = Slots::Struct<::Shalltear::StringHash>(arguments[1]);
+				const std::span<const ::Shalltear::EditorSceneOps::ValueStep> steps(reinterpret_cast<const ::Shalltear::EditorSceneOps::ValueStep*>(static_cast<uintptr_t>(arguments[2])), static_cast<size_t>(arguments[3]));
+				const std::string_view label = Slots::View(arguments + 4);
+				results[0] = (::Shalltear::EditorSceneOps::RevertToPrefab(*target, field, steps, label)) ? 1 : 0;
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
+		int32_t EditorSceneOpsRevertComponentToPrefab(const uint64_t* arguments, uint64_t* results) noexcept {
+			const int32_t status = ScriptRuntime::Guard([&] {
+				::Shalltear::EditTarget* const component = reinterpret_cast<::Shalltear::EditTarget*>(static_cast<uintptr_t>(arguments[0]));
+				results[0] = static_cast<uint64_t>((static_cast<uint32_t>(::Shalltear::EditorSceneOps::RevertComponentToPrefab(*component))));
+			});
+			ManagedTypes::FlushDirty();
+			return status;
+		}
+
 		int32_t EditorSceneOpsEulerForDisplay(const uint64_t* arguments, uint64_t* results) noexcept {
 			const int32_t status = ScriptRuntime::Guard([&] {
 				const ::Shalltear::Quat rotation = Slots::Read<::Shalltear::Quat>(arguments);
@@ -680,6 +701,8 @@ namespace Shalltear::CSharpImpl::Generated {
 		table.editorSceneOpsResetToDefault = &EditorSceneOpsResetToDefault;
 		table.editorSceneOpsResetFieldsToDefaults = &EditorSceneOpsResetFieldsToDefaults;
 		table.editorSceneOpsResetComponentToDefaults = &EditorSceneOpsResetComponentToDefaults;
+		table.editorSceneOpsRevertToPrefab = &EditorSceneOpsRevertToPrefab;
+		table.editorSceneOpsRevertComponentToPrefab = &EditorSceneOpsRevertComponentToPrefab;
 		table.editorSceneOpsEulerForDisplay = &EditorSceneOpsEulerForDisplay;
 		table.editorSceneOpsEditorSceneOpsPreservedRowSurveyDelete = &EditorSceneOpsEditorSceneOpsPreservedRowSurveyDelete;
 		table.editorSceneOpsEditorSceneOpsPreservedRowSurveyNew = &EditorSceneOpsEditorSceneOpsPreservedRowSurveyNew;

@@ -1610,6 +1610,8 @@ internal unsafe struct SltEditorBindings {
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsResetToDefault;
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsResetFieldsToDefaults;
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsResetComponentToDefaults;
+	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsRevertToPrefab;
+	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsRevertComponentToPrefab;
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsEulerForDisplay;
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsEditorSceneOpsPreservedRowSurveyDelete;
 	public delegate* unmanaged<ulong*, ulong*, int> editorSceneOpsEditorSceneOpsPreservedRowSurveyNew;
@@ -3544,7 +3546,7 @@ internal unsafe struct SltEditorBindings {
 /// <summary>Called by generated code.</summary>
 [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
 public static unsafe partial class EditorBindings {
-	internal const ulong LAYOUT_HASH = 0x05150c01c448c577;
+	internal const ulong LAYOUT_HASH = 0xb99c912edbd5d41e;
 
 	internal static SltEditorBindings table;
 

@@ -904,6 +904,44 @@ public static unsafe partial class EditorSceneOps {
 		return (uint)slots[1];
 	}
 
+	[System.Runtime.CompilerServices.SkipLocalsInit]
+	public static bool RevertToPrefab(EditTarget target, in StringHash field, ReadOnlySpan<EditorSceneOpsValueStep> steps, string label) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("EditorSceneOps.RevertToPrefab");
+		}
+		ArgumentNullException.ThrowIfNull(target);
+		StringHash fieldCopy = field;
+		using UTF8Scratch labelText = new(label, stackalloc byte[UTF8Scratch.STACK_BYTES]);
+		ulong* slots = stackalloc ulong[7];
+		slots[0] = target.Pointer;
+		slots[1] = (ulong)&fieldCopy;
+		slots[4] = (ulong)labelText.Text.ptr;
+		slots[5] = (ulong)labelText.Text.length;
+		fixed (EditorSceneOpsValueStep* stepsData = steps) {
+			slots[2] = (ulong)stepsData;
+			slots[3] = (ulong)steps.Length;
+			int status = EditorBindings.table.editorSceneOpsRevertToPrefab(slots, slots + 6);
+			if (status != Bridge.OK) {
+				throw Bridge.Failure(status, "EditorSceneOps.RevertToPrefab");
+			}
+			return slots[6] != 0;
+		}
+	}
+
+	public static uint RevertComponentToPrefab(EditTarget component) {
+		if (Bridge.OffMainThread) {
+			Bridge.ThrowOffMainThread("EditorSceneOps.RevertComponentToPrefab");
+		}
+		ArgumentNullException.ThrowIfNull(component);
+		ulong* slots = stackalloc ulong[2];
+		slots[0] = component.Pointer;
+		int status = EditorBindings.table.editorSceneOpsRevertComponentToPrefab(slots, slots + 1);
+		if (status != Bridge.OK) {
+			throw Bridge.Failure(status, "EditorSceneOps.RevertComponentToPrefab");
+		}
+		return (uint)slots[1];
+	}
+
 	public static Vec3 EulerForDisplay(Quat rotation) {
 		if (Bridge.OffMainThread) {
 			Bridge.ThrowOffMainThread("EditorSceneOps.EulerForDisplay");

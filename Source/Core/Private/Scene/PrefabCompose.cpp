@@ -1570,14 +1570,18 @@ namespace Shalltear {
 			}
 		}
 
-		SceneObject* FindInstanceObject(const PrefabInstanceRecord& record, const PrefabTargetPath& path) {
+		Object* FindInstancePart(const PrefabInstanceRecord& record, const PrefabTargetPath& path, StringHash type) {
 			const u64 key = FoldPath(0, path);
-			const auto type = record.keyTypes.find(key);
-			if (type == record.keyTypes.end() || type->second != SceneObject::GetReflectType()->name.GetValue()) {
+			const auto known = record.keyTypes.find(key);
+			if (known == record.keyTypes.end() || known->second != type.GetValue()) {
 				return nullptr;
 			}
 			const auto live = record.correspondence.find(key);
-			return live != record.correspondence.end() ? static_cast<SceneObject*>(live->second) : nullptr;
+			return live != record.correspondence.end() ? live->second : nullptr;
+		}
+
+		SceneObject* FindInstanceObject(const PrefabInstanceRecord& record, const PrefabTargetPath& path) {
+			return static_cast<SceneObject*>(FindInstancePart(record, path, SceneObject::GetReflectType()->name));
 		}
 
 		PrefabInstanceRecord* ComposeInstanceRow(const SceneDocumentRow& row, Scene& scene, SceneObject* parent,
@@ -1647,7 +1651,7 @@ namespace Shalltear {
 				if (Object* target = fileOp.value.liveTarget.Get()) {
 					if (!HandleResolver::ToGuid(target->GetInstanceId(), &fileOp.value.handleGuid,
 												&fileOp.value.handlePointee)) {
-						SLT_LOG_WARN("Scene", "an override on '{}' points at something this file can't reference (another scene's row, or a row inside a prefab instance). Writing null",
+						SLT_LOG_WARN("Scene", "an override on '{}' points at an object that isn't in a scene. Writing null",
 									 instanceRoot->name);
 						fileOp.value.handleGuid = Guid{};
 					}

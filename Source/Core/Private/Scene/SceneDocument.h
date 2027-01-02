@@ -66,6 +66,13 @@ namespace Shalltear {
 		OverrideLayer overrides;
 	};
 
+	struct SceneDocumentPart {
+		u64 id = 0;
+		u64 instance = 0;
+		StringHash type;
+		PrefabTargetPath path;
+	};
+
 	struct SceneDocument {
 		u16 formatVersion = 1;
 		u64 engineHash = 0;
@@ -79,6 +86,7 @@ namespace Shalltear {
 
 		std::vector<SceneDocumentRow> rows;
 		std::vector<SceneDocumentComponentRow> looseComponents;
+		std::vector<SceneDocumentPart> parts;
 
 		str sourceText;
 		LinearAllocator* arena = nullptr;
@@ -178,6 +186,7 @@ namespace Shalltear {
 		PrefabInstanceRecord* ComposeInstanceRow(const SceneDocumentRow& row, Scene& scene, SceneObject* parent,
 												 i32 insertIndex, std::vector<SerializerInternal::HandleFixupJob>& fixups);
 
+		Object* FindInstancePart(const PrefabInstanceRecord& record, const PrefabTargetPath& path, StringHash type);
 		SceneObject* FindInstanceObject(const PrefabInstanceRecord& record, const PrefabTargetPath& path);
 
 		u64 EmitInstanceRow(SceneDocument& document, const RowMap& map, const PrefabInstanceRecord& record, u64 parentRowId);
@@ -187,6 +196,11 @@ namespace Shalltear {
 		bool WriteOverrideLayerBinary(SerializerInternal::BinaryWriter& writer, const OverrideLayer& layer, const SceneDocument& document,
 									  bool reencode);
 		bool ParseOverrideLayerBinary(SerializerInternal::BinaryReader& reader, OverrideLayer& out, SceneDocument& document);
+
+		JSONValue WritePartsJSON(SceneDocument& document);
+		void ParsePartsJSON(const JSONValue& json, SceneDocument& document);
+		void WritePartsBinary(SerializerInternal::BinaryWriter& writer, const SceneDocument& document);
+		bool ParsePartsBinary(SerializerInternal::BinaryReader& reader, SceneDocument& document);
 
 	} // namespace SceneInternal
 

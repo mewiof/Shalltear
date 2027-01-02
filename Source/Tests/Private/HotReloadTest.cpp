@@ -572,6 +572,37 @@ TEST_F(HotReloadFixture, ModuleReclaimsSavedRows) {
 	EXPECT_EQ(Get<i32>(preserved, StringHash("counter")), before + 1);
 }
 
+TEST_F(HotReloadFixture, LateModuleFindsPrefabParts) {
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+	Handle<SceneObject> hand = SceneSystem::CreateObject("Hand", _scene, unit);
+	Handle<HrHostComponent> host = hand->AddComponent<HrHostComponent>();
+	ASSERT_TRUE(SceneSystem::SavePrefab(unit, Path("project://hr_unit.prefab")).IsValid());
+	Handle<Component> mover = AddBehavior(SceneSystem::CreateObject("Alpha", _scene));
+	Set<Handle<SceneObject>>(mover, StringHash("target"), unit);
+	Set<Handle<Component>>(mover, StringHash("buddy"), Handle<Component>(host.Get()));
+	Handle<Component> second = AddBehavior(SceneSystem::CreateObject("Beta", _scene));
+	Set<Handle<SceneObject>>(second, StringHash("target"), hand);
+	ASSERT_TRUE(SceneSystem::SaveScene(_scene, Path("project://linked.scene")));
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	ASSERT_TRUE(ModuleSystem::Unload(_module));
+
+	_scene = SceneSystem::LoadScene(Path("project://linked.scene"));
+	ASSERT_TRUE(_scene.IsValid());
+	mover = _scene->FindObjectByName("Alpha")->GetComponentAt(0);
+	second = _scene->FindObjectByName("Beta")->GetComponentAt(0);
+	ASSERT_EQ(mover->GetType(), UnresolvedComponent::GetReflectType());
+	_module = ModuleSystem::Load(Path(V1_DLL));
+	ASSERT_TRUE(ModuleSystem::IsLoaded(_module));
+
+	unit = _scene->FindObjectByName("Unit");
+	hand = _scene->FindObjectByName("Hand");
+	ASSERT_TRUE(unit.IsValid() && hand.IsValid());
+	EXPECT_EQ(Get<Handle<SceneObject>>(mover, StringHash("target")).Get(), unit.Get());
+	EXPECT_EQ(Get<Handle<Component>>(mover, StringHash("buddy")).Get(), hand->GetComponentAt(0).Get());
+	EXPECT_EQ(Get<Handle<SceneObject>>(second, StringHash("target")).Get(), hand.Get());
+}
+
 namespace {
 
 	class SceneWarningCapture : public ILogSink {

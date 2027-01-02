@@ -1374,6 +1374,33 @@ TEST_F(DocumentCookFixture, CookedSceneKeepsNestedInstances) {
 	EXPECT_FLOAT_EQ(instance->GetChild(1)->GetComponent<AcStatsComponent>()->health, 8.0f);
 }
 
+TEST_F(DocumentCookFixture, CookedSceneKeepsLinksToInstances) {
+	Handle<Scene> scene = SceneSystem::CreateScene("Level1");
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", scene);
+	SceneSystem::CreateObject("Hand", scene, unit)->AddComponent<AcStatsComponent>();
+	ASSERT_TRUE(SceneSystem::SavePrefab(unit, Path("project://Assets/Unit.prefab")).IsValid());
+	Handle<AcRefComponent> refs = SceneSystem::CreateObject("Camera", scene)->AddComponent<AcRefComponent>();
+	refs->target = unit;
+	refs->stats = unit->FindChildByName("Hand")->GetComponent<AcStatsComponent>();
+	ASSERT_TRUE(SceneSystem::SaveScene(scene, Path("project://Assets/Level1.scene"), false));
+	AssetDatabase::ScanProjectDirectory();
+	Asset* loaded = AssetDatabase::LoadAssetByGuid(AssetDatabase::LookupGuid(Path("project://Assets/Level1.scene")));
+	ASSERT_NE(loaded, nullptr);
+	SceneAsset restored;
+	Buffer payload;
+	ASSERT_TRUE(CookThrough(*loaded, restored, payload));
+	AssetDatabase::UnloadAsset(loaded);
+	ASSERT_TRUE(FileSystem::WriteFile(Absolute("project://Assets/Cooked.scene"), payload));
+
+	Handle<Scene> reloaded = SceneSystem::LoadScene(Path("project://Assets/Cooked.scene"));
+	ASSERT_TRUE(reloaded.IsValid());
+	refs = reloaded->FindObjectByName("Camera")->GetComponent<AcRefComponent>();
+	unit = reloaded->FindObjectByName("Unit");
+	ASSERT_TRUE(unit.IsValid());
+	EXPECT_EQ(refs->target.GetInstanceId(), unit.GetInstanceId());
+	EXPECT_EQ(refs->stats.GetInstanceId(), unit->FindChildByName("Hand")->GetComponent<AcStatsComponent>().GetInstanceId());
+}
+
 TEST_F(DocumentCookFixture, CookedSceneCarriesViewportRectOverride) {
 	Handle<Scene> scene = SceneSystem::CreateScene("Level1");
 	Handle<SceneObject> rig = SceneSystem::CreateObject("Rig", scene);

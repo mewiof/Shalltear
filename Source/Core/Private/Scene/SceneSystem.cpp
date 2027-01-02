@@ -397,40 +397,57 @@ namespace Shalltear {
 
 		namespace {
 
+			struct FoundRow {
+				PrefabInstanceRecord* record = nullptr;
+				HashMap<u64, Object*>::iterator place;
+			};
+
 			// 2 instances of a prefab have the same damn keys
-			bool DropRow(PrefabInstanceRecord* record, u64 key, const Object& row) {
+			bool FindRowIn(PrefabInstanceRecord* record, u64 key, const Object& row, FoundRow& out) {
 				if (!record) {
 					return false;
 				}
-				const auto known = record->correspondence.find(key);
-				if (known == record->correspondence.end() || known->second != &row) {
+				const auto place = record->correspondence.find(key);
+				if (place == record->correspondence.end() || place->second != &row) {
 					return false;
 				}
-				record->correspondence.erase(known);
-				record->keyPaths.erase(key);
-				record->keyTypes.erase(key);
+				out = {record, place};
 				return true;
 			}
 
-			void PurgeRow(SceneObject& holder, u64 key, const Object& row) {
+			FoundRow FindRow(SceneObject& holder, u64 key, const Object& row) {
+				FoundRow found;
 				if (key == 0) {
-					return;
+					return found;
 				}
 				for (SceneObject* node = &holder; node; node = SceneInternalAccess::ParentOf(*node)) {
-					if (DropRow(FindInstanceRecord(*node), key, row)) {
-						return;
+					if (FindRowIn(FindInstanceRecord(*node), key, row, found)) {
+						return found;
 					}
 				}
 				if (Scene* scene = SceneInternalAccess::SceneOf(holder)) {
 					for (PrefabInstanceRecord* record : SceneInternalAccess::InstancesOf(*scene)) {
-						if (DropRow(record, key, row)) {
-							return;
+						if (FindRowIn(record, key, row, found)) {
+							return found;
 						}
 					}
+				}
+				return found;
+			}
+
+			void PurgeRow(SceneObject& holder, u64 key, const Object& row) {
+				if (const FoundRow found = FindRow(holder, key, row); found.record) {
+					found.record->correspondence.erase(found.place);
+					found.record->keyPaths.erase(key);
+					found.record->keyTypes.erase(key);
 				}
 			}
 
 		} // anonymous namespace
+
+		PrefabInstanceRecord* FindPartRecord(SceneObject& holder, u64 key, const Object& part) {
+			return FindRow(holder, key, part).record;
+		}
 
 		void PurgeFinalizedFromRecord(SceneObject& node) {
 			PurgeRow(node, SceneInternalAccess::PrefabKeyOf(node), node);

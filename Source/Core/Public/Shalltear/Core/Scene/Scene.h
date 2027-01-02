@@ -55,6 +55,11 @@ namespace Shalltear {
 
 		Scene();
 
+		struct LinkedPart {
+			u64 rowId = 0;
+			u64 instanceId = 0;
+		};
+
 		Vector<SceneObject*> _roots{GetMemoryResource(MemTag::Scene)};
 		Vector<SceneObject*> _objects{GetMemoryResource(MemTag::Scene)};
 		Vector<Behavior*> _tickLists[3]{
@@ -62,6 +67,8 @@ namespace Shalltear {
 			Vector<Behavior*>{GetMemoryResource(MemTag::Scene)},
 			Vector<Behavior*>{GetMemoryResource(MemTag::Scene)}};
 		Vector<PrefabInstanceRecord*> _instances{GetMemoryResource(MemTag::Scene)};
+		// row ids should survive saves (preserved rows use them)
+		Vector<LinkedPart> _linkedParts{GetMemoryResource(MemTag::Scene)};
 		Vector<Handle<Asset>> _retainedAssets{GetMemoryResource(MemTag::Scene)};
 		u64 _nextLocalId = 1;
 		u32 _objectHoles = 0;

@@ -24,6 +24,7 @@ namespace Shalltear {
 
 	struct SceneInternalAccess {
 		using Slot = SceneObject::ComponentSlot;
+		using LinkedPart = Scene::LinkedPart;
 
 		static SceneObject* NewSceneObject() {
 			void* memory = Allocate(sizeof(SceneObject), MemTag::Scene, alignof(SceneObject));
@@ -72,6 +73,7 @@ namespace Shalltear {
 		static Vector<PrefabInstanceRecord*>& InstancesOf(Scene& s) { return s._instances; }
 		static Vector<Handle<Asset>>& RetainedAssetsOf(Scene& s) { return s._retainedAssets; }
 		static u64& NextLocalIdOf(Scene& s) { return s._nextLocalId; }
+		static Vector<LinkedPart>& LinkedPartsOf(Scene& s) { return s._linkedParts; }
 		static Guid& SourceGuidOf(Scene& s) { return s._sourceGuid; }
 		static Handle<SceneAsset>& SourceAssetOf(Scene& s) { return s._sourceAsset; }
 
@@ -219,6 +221,8 @@ namespace Shalltear {
 		void DestroySceneNow(Scene& scene); // roots must already be finalized
 
 		PrefabInstanceRecord* FindInstanceRecord(SceneObject& instanceRoot);
+		// holder = part or its owner
+		PrefabInstanceRecord* FindPartRecord(SceneObject& holder, u64 key, const Object& part);
 
 		void ReleaseInstanceRecord(Scene& scene, u32 recordIndex1Based);
 

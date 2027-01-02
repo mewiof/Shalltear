@@ -127,6 +127,15 @@ namespace Shalltear::SceneInternal {
 					}
 				},
 				&walk);
+
+			for (const PrefabInstanceRecord* record : SceneInternalAccess::InstancesOf(scene)) {
+				if (record && record->sceneRowId != 0) {
+					out[record->sceneRowId] = record->root.GetInstanceId();
+				}
+			}
+			for (const auto& part : SceneInternalAccess::LinkedPartsOf(scene)) {
+				out[part.rowId] = part.instanceId;
+			}
 		}
 
 	} // anonymous namespace

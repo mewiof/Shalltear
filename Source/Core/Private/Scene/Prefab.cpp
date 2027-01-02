@@ -708,6 +708,62 @@ namespace Shalltear {
 			return reader.Seek(blockStart + blockLength) && ok;
 		}
 
+		JSONValue WritePartsJSON(SceneDocument& document) {
+			JSONValue value = JSONValue::MakeArray();
+			for (const SceneDocumentPart& part : document.parts) {
+				JSONValue partValue = JSONValue::MakeObject();
+				partValue.AddMember("id", JSONValue::MakeNumber(static_cast<f64>(part.id)));
+				partValue.AddMember("instance", JSONValue::MakeNumber(static_cast<f64>(part.instance)));
+				document.pool.push_back(HexOf(part.type.GetValue()));
+				partValue.AddMember("type", JSONValue::MakeString(document.pool.back()));
+				partValue.AddMember("target", WritePathJSON(part.path, document.pool));
+				value.Push(std::move(partValue));
+			}
+			return value;
+		}
+
+		void ParsePartsJSON(const JSONValue& json, SceneDocument& document) {
+			for (size_t i = 0; i < json.Size(); ++i) {
+				const JSONValue& partValue = json[i];
+				SceneDocumentPart part;
+				part.id = static_cast<u64>(partValue["id"].AsNumber());
+				part.instance = static_cast<u64>(partValue["instance"].AsNumber());
+				u64 typeHash = 0;
+				if (part.id == 0 || !HexTo(partValue["type"].AsString(), typeHash) || !ParsePathJSON(partValue["target"], part.path)) {
+					SLT_LOG_WARN("Scene", "document: malformed part {} skipped", i);
+					continue;
+				}
+				part.type = StringHash(typeHash);
+				document.parts.push_back(std::move(part));
+			}
+		}
+
+		void WritePartsBinary(SI::BinaryWriter& writer, const SceneDocument& document) {
+			writer.WriteU32(static_cast<u32>(document.parts.size()));
+			for (const SceneDocumentPart& part : document.parts) {
+				writer.WriteU64(part.id);
+				writer.WriteU64(part.instance);
+				writer.WriteU64(part.type.GetValue());
+				WritePathBinary(writer, part.path);
+			}
+		}
+
+		bool ParsePartsBinary(SI::BinaryReader& reader, SceneDocument& document) {
+			u32 count = 0;
+			bool ok = reader.ReadU32(count);
+			for (u32 i = 0; ok && i < count; ++i) {
+				SceneDocumentPart part;
+				u64 typeHash = 0;
+				ok = reader.ReadU64(part.id) && reader.ReadU64(part.instance) && reader.ReadU64(typeHash) &&
+					 ParsePathBinary(reader, part.path);
+				if (ok) {
+					part.type = StringHash(typeHash);
+					document.parts.push_back(std::move(part));
+				}
+			}
+			return ok;
+		}
+
 	} // namespace SceneInternal
 
 	PrefabAsset::PrefabAsset() = default;

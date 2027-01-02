@@ -111,22 +111,95 @@ namespace Shalltear {
 
 	namespace {
 
-		bool SaveScopeToGuid(void* user, u64 instanceId, Guid* outGuid, StringHash* outPointeeType) {
-			const RowMap* map = static_cast<const RowMap*>(user);
-			auto it = map->objects.find(instanceId);
-			if (it != map->objects.end()) {
-				*outGuid = Guid{it->second.id, SLT_LOCAL_SENTINEL};
-				*outPointeeType = StringHash(it->second.type);
+		class SaveScope {
+		public:
+			SaveScope(const RowMap& rows, Scene& scene, SceneDocument& document)
+				: _rows(rows), _scene(scene), _document(document), _known(SceneInternalAccess::LinkedPartsOf(scene)) {
+				std::erase_if(_known, [](const auto& part) { return !ObjectRegistry::Resolve(part.instanceId); });
+				for (const auto& part : _known) {
+					_rowIds[part.instanceId] = part.rowId;
+				}
+			}
+
+			static bool ToGuid(void* user, u64 instanceId, Guid* outGuid, StringHash* outPointeeType) {
+				SaveScope& self = *static_cast<SaveScope*>(user);
+				if (const auto row = self._rows.objects.find(instanceId); row != self._rows.objects.end()) {
+					*outGuid = Guid{row->second.id, SLT_LOCAL_SENTINEL};
+					*outPointeeType = StringHash(row->second.type);
+					return true;
+				}
+				if (!GetState().ownerById.contains(instanceId)) {
+					return false;
+				}
+				const SceneDocumentPart* part = self.Link(instanceId);
+				if (!part) {
+					SLT_LOG_WARN("Scene", "serialized handle to a scene object outside this document. Writing null");
+				}
+				*outGuid = part ? Guid{part->id, SLT_LOCAL_SENTINEL} : Guid{};
+				*outPointeeType = part ? part->type : StringHash();
 				return true;
 			}
-			if (GetState().ownerById.find(instanceId) != GetState().ownerById.end()) {
-				SLT_LOG_WARN("Scene", "serialized handle to a scene object outside this document. Writing null");
-				*outGuid = Guid{};
-				*outPointeeType = StringHash();
+
+			void LinkKnownParts() {
+				for (size_t i = 0; i < _known.size(); ++i) {
+					Link(_known[i].instanceId);
+				}
+			}
+		private:
+			const SceneDocumentPart* Link(u64 instanceId) {
+				if (const auto place = _places.find(instanceId); place != _places.end()) {
+					return &_document.parts[place->second];
+				}
+				SceneDocumentPart part;
+				if (!Describe(instanceId, part)) {
+					return nullptr;
+				}
+				u64& rowId = _rowIds[instanceId];
+				if (rowId == 0) {
+					rowId = SceneInternalAccess::NextLocalIdOf(_scene)++;
+					_known.push_back({rowId, instanceId});
+				}
+				part.id = rowId;
+				_places[instanceId] = _document.parts.size();
+				_document.parts.push_back(std::move(part));
+				return &_document.parts.back();
+			}
+
+			bool Describe(u64 instanceId, SceneDocumentPart& out) const {
+				Object* object = ObjectRegistry::Resolve(instanceId);
+				SceneObject* holder = nullptr;
+				u64 key = 0;
+				if (object && object->GetType() == SceneObject::GetReflectType()) {
+					holder = static_cast<SceneObject*>(object);
+					key = holder->IsPendingDestroy() ? 0 : SceneInternalAccess::PrefabKeyOf(*holder);
+				} else if (object) {
+					Component& component = static_cast<Component&>(*object);
+					holder = SceneInternalAccess::OwnerOf(component);
+					key = component.IsPendingDestroy() ? 0 : SceneInternalAccess::PrefabKeyOf(component);
+				}
+				const PrefabInstanceRecord* record = holder ? FindPartRecord(*holder, key, *object) : nullptr;
+				if (!record || !_rows.instanceRoots.contains(record->root.GetInstanceId())) {
+					return false;
+				}
+				const auto path = record->keyPaths.find(key);
+				const auto type = record->keyTypes.find(key);
+				if (path == record->keyPaths.end() || type == record->keyTypes.end()) {
+					return false;
+				}
+				out.instance = record->sceneRowId;
+				out.type = StringHash(type->second);
+				out.path = path->second;
 				return true;
 			}
-			return false;
-		}
+
+			const RowMap& _rows;
+			Scene& _scene;
+			SceneDocument& _document;
+			Vector<SceneInternalAccess::LinkedPart>& _known;
+			// by instance id
+			std::unordered_map<u64, u64> _rowIds;
+			std::unordered_map<u64, u64> _places;
+		};
 
 		struct LoadScopeCtx {
 			std::unordered_map<u64, u64> map;
@@ -396,6 +469,7 @@ namespace Shalltear {
 						SLT_LOG_WARN("Scene", "document: malformed row {} skipped", i);
 					}
 				}
+				ParsePartsJSON(root["parts"], *document);
 				return document;
 			}
 
@@ -492,6 +566,9 @@ namespace Shalltear {
 						ok = false;
 					}
 				}
+				if (ok && reader.Remaining() > 0) {
+					ok = ParsePartsBinary(reader, *document);
+				}
 
 				if (!ok) {
 					Delete(document);
@@ -567,6 +644,9 @@ namespace Shalltear {
 				objects.Push(std::move(rowValue));
 			}
 			root.AddMember("objects", std::move(objects));
+			if (!document.parts.empty()) {
+				root.AddMember("parts", WritePartsJSON(const_cast<SceneDocument&>(document)));
+			}
 
 			return JSONSerialize(root, true);
 		}
@@ -744,6 +824,9 @@ namespace Shalltear {
 				}
 				writer.EndPatch(rowPatch);
 			}
+			if (!document.parts.empty()) {
+				WritePartsBinary(writer, document);
+			}
 
 			Buffer buffer(writer.Size(), MemTag::Scene);
 			if (writer.Size() > 0) {
@@ -794,11 +877,13 @@ namespace Shalltear {
 					return id;
 				};
 				const bool inherited = SceneInternalAccess::PrefabKeyOf(node) != 0;
-				if (PrefabInstanceRecord* record = FindInstanceRecord(node)) {
-					map.instanceRoots[node.GetInstanceId()] = claim(record->sceneRowId);
-				} else if (!inherited) {
-					map.objects[node.GetInstanceId()] = {claim(SceneInternalAccess::LocalIdOf(node)),
-														 SceneObject::GetReflectType()->name.GetValue()};
+				PrefabInstanceRecord* record = FindInstanceRecord(node);
+				if (record || !inherited) {
+					const u64 rowId = claim(record ? record->sceneRowId : SceneInternalAccess::LocalIdOf(node));
+					map.objects[node.GetInstanceId()] = {rowId, SceneObject::GetReflectType()->name.GetValue()};
+					if (record) {
+						map.instanceRoots[node.GetInstanceId()] = rowId;
+					}
 				}
 				for (const auto& slot : SceneInternalAccess::ComponentsOf(node)) {
 					Component& component = *slot.ptr;
@@ -949,9 +1034,13 @@ namespace Shalltear {
 				MapSceneRows(*root, scene, map);
 			}
 
-			ScopedHandleResolver scope({&SaveScopeToGuid, nullptr, &map});
+			SaveScope links(map, scene, *document);
+			ScopedHandleResolver scope({&SaveScope::ToGuid, nullptr, &links});
 			for (SceneObject* root : SceneInternalAccess::RootsOf(scene)) {
 				EmitSubtree(*document, map, *root, 0);
+			}
+			if (document->preservedRows > 0) {
+				links.LinkKnownParts();
 			}
 			document->nextLocalId = SceneInternalAccess::NextLocalIdOf(scene);
 			ReportPreservedRows(*document, scene.name);
@@ -1205,6 +1294,7 @@ namespace Shalltear {
 			size_t linkCursor = 0;
 			size_t populateCursor = 0;
 
+			size_t LinkCount() const { return built.size() + document->parts.size(); }
 			size_t PopulateCount() const { return built.size() + addedComponents.size(); }
 		};
 
@@ -1228,19 +1318,22 @@ namespace Shalltear {
 
 		namespace {
 
-			template <typename T>
-			bool ClaimRowId(SceneIntegration& it, u64 rowId, T& target) {
-				if (rowId == 0 || it.loadCtx.map.contains(rowId)) {
-					if (rowId != 0) {
-						SLT_LOG_ERROR("Scene", "duplicate row id {} in scene '{}' (later row loads unsaved, references to {} resolve to the 1st)",
-									  rowId, it.scene->name, rowId);
-					}
-					SceneInternalAccess::LocalIdOf(target) = 0;
-					return false;
+			u64 MapRowId(SceneIntegration& it, u64 rowId, u64 instanceId) {
+				if (rowId == 0) {
+					return 0;
 				}
-				SceneInternalAccess::LocalIdOf(target) = it.isCopy ? 0 : rowId;
-				it.loadCtx.map[rowId] = target.GetInstanceId();
-				return true;
+				if (it.loadCtx.map.contains(rowId)) {
+					SLT_LOG_ERROR("Scene", "duplicate row id {} in scene '{}' (later row loads unsaved, references to {} resolve to the 1st)",
+								  rowId, it.scene->name, rowId);
+					return 0;
+				}
+				it.loadCtx.map[rowId] = instanceId;
+				return it.isCopy ? 0 : rowId;
+			}
+
+			template <typename T>
+			void ClaimRowId(SceneIntegration& it, u64 rowId, T& target) {
+				SceneInternalAccess::LocalIdOf(target) = MapRowId(it, rowId, target.GetInstanceId());
 			}
 
 			// an old file can repeat a row id
@@ -1348,8 +1441,8 @@ namespace Shalltear {
 				if (!record) {
 					return nullptr;
 				}
+				record->sceneRowId = MapRowId(it, row.id, record->root.GetInstanceId());
 				if (it.isCopy) {
-					record->sceneRowId = 0;
 					auto* source = static_cast<SceneObject*>(ObjectRegistry::Resolve(it.originals[row.id]));
 					for (const auto& [key, original] : FindInstanceRecord(*source)->correspondence) {
 						if (const auto copy = record->correspondence.find(key); copy != record->correspondence.end()) {
@@ -1384,8 +1477,32 @@ namespace Shalltear {
 				return record->root.Get();
 			}
 
+			void LinkPart(SceneIntegration& it, const SceneDocumentPart& part) {
+				const auto row = it.loadCtx.map.find(part.instance);
+				Object* root = row != it.loadCtx.map.end() ? ObjectRegistry::Resolve(row->second) : nullptr;
+				// a merged file can name any damn row
+				const PrefabInstanceRecord* record = root && root->GetType() == SceneObject::GetReflectType()
+														 ? FindInstanceRecord(static_cast<SceneObject&>(*root))
+														 : nullptr;
+				if (!record) {
+					return;
+				}
+				const Object* live = FindInstancePart(*record, part.path, part.type);
+				if (!live) {
+					SLT_LOG_WARN("Scene", "prefab instance '{}' has no part {} (links set to null)", record->root->name, part.path.leaf.localId);
+				}
+				const u64 instanceId = live ? live->GetInstanceId() : 0;
+				if (const u64 rowId = MapRowId(it, part.id, instanceId); rowId != 0 && live) {
+					SceneInternalAccess::LinkedPartsOf(*it.scene).push_back({rowId, instanceId});
+				}
+			}
+
 			void IntegrationLinkOne(SceneIntegration& it) {
 				const size_t place = it.linkCursor++;
+				if (place >= it.built.size()) {
+					LinkPart(it, it.document->parts[place - it.built.size()]);
+					return;
+				}
 				const SceneDocumentRow& row = *it.built[place].row;
 				if (IsAddedRow(it, row)) {
 					return;
@@ -1454,6 +1571,9 @@ namespace Shalltear {
 				for (const SceneDocumentComponentRow& componentRow : it.document->looseComponents) {
 					maxRowId = std::max(maxRowId, componentRow.id);
 				}
+				for (const SceneDocumentPart& part : it.document->parts) {
+					maxRowId = std::max(maxRowId, part.id);
+				}
 				u64& nextLocalId = SceneInternalAccess::NextLocalIdOf(*it.scene);
 				nextLocalId = std::max({nextLocalId, it.document->nextLocalId, maxRowId + 1});
 
@@ -1478,7 +1598,7 @@ namespace Shalltear {
 					}
 					break;
 				case SceneIntegration::Phase::Link:
-					if (integration.linkCursor < integration.built.size()) {
+					if (integration.linkCursor < integration.LinkCount()) {
 						IntegrationLinkOne(integration);
 					} else {
 						integration.phase = SceneIntegration::Phase::Populate;
@@ -1504,9 +1624,9 @@ namespace Shalltear {
 
 		f32 GetSceneIntegrationProgress(const SceneIntegration& integration) {
 			size_t rowCount = std::max<size_t>(integration.document->rows.size(), 1);
-			size_t builtCount = std::max<size_t>(integration.built.size(), 1);
+			size_t linkCount = std::max<size_t>(integration.LinkCount(), 1);
 			f32 construct = static_cast<f32>(integration.constructCursor) / static_cast<f32>(rowCount);
-			f32 link = static_cast<f32>(integration.linkCursor) / static_cast<f32>(builtCount);
+			f32 link = static_cast<f32>(integration.linkCursor) / static_cast<f32>(linkCount);
 			f32 populate = static_cast<f32>(integration.populateCursor) / static_cast<f32>(std::max<size_t>(integration.PopulateCount(), 1));
 			f32 progress = construct * 0.4f + link * 0.15f + populate * 0.4f;
 			if (integration.phase == SceneIntegration::Phase::Done) {

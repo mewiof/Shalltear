@@ -75,6 +75,23 @@ namespace {
 		return text;
 	}
 
+	struct PartLink {
+		const char* from;
+		const char* target;
+		const char* part;
+	};
+
+	constexpr PartLink PartLinks[] = {
+		{"Early", "Left", "Left"},
+		{"Late", "Right/Body", "Crate/Gear/Grip"},
+		{"Left", "Right", "Right/Turret"},
+		{"Left/Turret", "Left/Body", "Late"},
+		{"Left/Turret/Added", "Crate/Gear", "Left/Turret"},
+		{"Right/Body", "Left/Body", "Left/Turret/Added"},
+		{"Right/Turret", "Crate", "Left"},
+		{"Crate/Gear/Grip", "Early", "Right/Body"},
+	};
+
 	class PrefabNestingFixture : public ::testing::Test {
 	protected:
 		std::filesystem::path _root;
@@ -178,6 +195,38 @@ namespace {
 		}
 
 		Handle<SceneObject> Find(const char* name) { return _scene->FindObjectByName(name); }
+
+		Handle<SceneObject> Row(std::string_view path) {
+			const size_t slash = path.find('/');
+			Handle<SceneObject> root = _scene->FindObjectByName(path.substr(0, slash));
+			return slash == std::string_view::npos ? root : At(root, path.substr(slash + 1));
+		}
+
+		void MakeLinkedScene() {
+			Make("Early");
+			Handle<SceneObject> crate = Make("Crate");
+			Place(_gear, crate);
+			ASSERT_TRUE(SceneSystem::SavePrefab(crate, Path("project://Crate.prefab")).IsValid());
+			Place(_unit)->name = "Left";
+			Place(_unit)->name = "Right";
+			Make("Added", Row("Left/Turret"));
+			Make("Late");
+			for (const PartLink& link : PartLinks) {
+				PartAt(Row(link.from))->target = Row(link.target);
+				PartAt(Row(link.from))->part = Handle<Component>(PartAt(Row(link.part)).Get());
+			}
+		}
+
+		void ExpectPartLinks() {
+			for (const PartLink& link : PartLinks) {
+				SCOPED_TRACE(link.from);
+				Handle<NestingPart> from = PartAt(Row(link.from));
+				ASSERT_TRUE(from.IsValid() && Row(link.target).IsValid() && PartAt(Row(link.part)).IsValid());
+				EXPECT_EQ(from->target.GetInstanceId(), Row(link.target).GetInstanceId());
+				EXPECT_EQ(from->syncedTarget, Row(link.target).GetInstanceId());
+				EXPECT_EQ(from->part.GetInstanceId(), PartAt(Row(link.part)).GetInstanceId());
+			}
+		}
 
 		str Text(const char* path) { return FileSystem::ReadTextFile(FileSystem::Resolve(Path(path)), MemTag::Scene); }
 
@@ -444,6 +493,270 @@ TEST_F(PrefabNestingFixture, LoadedLinksSurvivePrefabChange) {
 		EXPECT_EQ(PartAt(Find("Unit"))->target.GetInstanceId(), Find("Plain").GetInstanceId());
 		EXPECT_EQ(PartAt(Find("Unit"), "Body")->part.GetInstanceId(), PartAt(Find("Plain")).GetInstanceId());
 	}
+}
+
+TEST_F(PrefabNestingFixture, LinksToInstancesSurviveReload) {
+	MakeLinkedScene();
+	DeviceLossTest::ScopedLog log;
+	for (bool binary : {false, true, false}) {
+		Reload(binary);
+		ExpectPartLinks();
+	}
+	SceneSystem::NotifyPrefabChanged(_unit);
+	SceneSystem::NotifyPrefabChanged(_gear);
+	ExpectPartLinks();
+	EXPECT_EQ(log.Delivered().CountAtLeast(LogLevel::Warn), 0u) << log.Delivered().Joined();
+}
+
+TEST_F(PrefabNestingFixture, PlaySnapshotKeepsLinksToInstances) {
+	MakeLinkedScene();
+	Buffer snapshot;
+	ASSERT_TRUE(SceneSystem::SaveSceneToMemory(_scene, snapshot));
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	_scene = SceneSystem::LoadSceneFromMemory(snapshot);
+	ASSERT_TRUE(_scene.IsValid());
+	ExpectPartLinks();
+}
+
+TEST_F(PrefabNestingFixture, AsyncLoadKeepsLinksToInstances) {
+	JobSystem::Initialize();
+	MakeLinkedScene();
+	Save();
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	Handle<SceneLoadOperation> load = BeginLoad();
+	f32 progress = load->GetProgress();
+	for (u32 frame = 0; frame < 1000 && !load->IsDone(); ++frame) {
+		SceneSystem::BeginFrame();
+		EXPECT_GE(load->GetProgress(), progress);
+		progress = load->GetProgress();
+	}
+	ASSERT_EQ(load->GetState(), SceneLoadState::Done);
+	_scene = load->GetScene();
+	ExpectPartLinks();
+	SceneSystem::CancelAsyncLoads();
+	JobSystem::Terminate();
+}
+
+TEST_F(PrefabNestingFixture, LinkedPartsKeepTheirRowIds) {
+	MakeLinkedScene();
+	Save();
+	const str first = Text("project://nesting.scene");
+	EXPECT_NE(first.find("\"parts\""), str::npos);
+	Save();
+	EXPECT_EQ(Text("project://nesting.scene"), first);
+	const size_t nextId = first.find("\"nextLocalId\": ");
+	ASSERT_NE(nextId, str::npos);
+	WriteText("project://nesting.scene", first.substr(0, nextId + 15) + "1" + first.substr(first.find(',', nextId)));
+	Load();
+	Save();
+	EXPECT_EQ(Text("project://nesting.scene"), first);
+
+	for (const PartLink& link : PartLinks) {
+		PartAt(Row(link.from))->target = {};
+		PartAt(Row(link.from))->part = {};
+	}
+	Save();
+	EXPECT_EQ(Text("project://nesting.scene").find("\"parts\""), str::npos);
+}
+
+TEST_F(PrefabNestingFixture, LinkToMovedPartSurvives) {
+	Handle<SceneObject> unit = Place(_unit);
+	Handle<SceneObject> body = At(unit, "Body");
+	PartAt(unit, "Turret")->target = body;
+	PartAt(Make("Plain"))->target = body;
+	PartAt(Find("Plain"))->part = Handle<Component>(PartAt(body).Get());
+	Handle<SceneObject> twin = Place(_unit);
+	twin->name = "Twin";
+	body->SetParent(twin);
+	Reload();
+	body = At(Find("Unit"), "Body");
+	ASSERT_TRUE(body.IsValid());
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), body.GetInstanceId());
+	EXPECT_EQ(PartAt(Find("Plain"))->part.GetInstanceId(), PartAt(body).GetInstanceId());
+}
+
+TEST_F(PrefabNestingFixture, LinkToLostPartIsNull) {
+	Handle<SceneObject> unit = Place(_unit);
+	for (const char* name : {"Plain", "Other"}) {
+		PartAt(Make(name))->target = At(unit, "Turret");
+		PartAt(Find(name))->part = Handle<Component>(PartAt(unit, "Body").Get());
+	}
+	Save();
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	_scene = SceneSystem::CreateScene("Edit");
+	Handle<SceneObject> edited = Place(_unit);
+	SceneSystem::Destroy(At(edited, "Turret"));
+	SceneSystem::EndFrame();
+	ASSERT_TRUE(SceneSystem::ApplyInstanceOverridesToBase(edited));
+
+	DeviceLossTest::ScopedLog log;
+	Load();
+	EXPECT_EQ(log.Delivered().CountAtLeast(LogLevel::Warn), 1u) << log.Delivered().Joined();
+	for (const char* name : {"Plain", "Other"}) {
+		EXPECT_EQ(PartAt(Find(name))->target.GetInstanceId(), 0u);
+		EXPECT_EQ(PartAt(Find(name))->part.GetInstanceId(), PartAt(Find("Unit"), "Body").GetInstanceId());
+	}
+}
+
+TEST_F(PrefabNestingFixture, LinkToRemovedPartIsNull) {
+	Handle<SceneObject> unit = Place(_unit);
+	PartAt(Make("Plain"))->target = At(unit, "Turret");
+	PartAt(Find("Plain"))->part = Handle<Component>(PartAt(unit, "Body").Get());
+	SceneSystem::Destroy(At(unit, "Turret"));
+	SceneSystem::Destroy(Handle<Component>(PartAt(unit, "Body").Get()));
+	Save();
+	EXPECT_EQ(Text("project://nesting.scene").find("\"parts\""), str::npos);
+	Load();
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), 0u);
+	EXPECT_EQ(PartAt(Find("Plain"))->part.GetInstanceId(), 0u);
+}
+
+TEST_F(PrefabNestingFixture, LinkToInstanceSurvivesNewRoot) {
+	Handle<SceneObject> plain = Make("Plain");
+	PartAt(plain)->target = Place(_unit);
+	Save();
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	ASSERT_EQ(SceneSystem::CreatePrefabVariant(_gear, Path("project://Unit.prefab")), _unit);
+	Load();
+	ASSERT_EQ(_scene->GetRootCount(), 2u);
+	EXPECT_EQ(Tree(_scene->GetRoot(1)), "Gear(Grip)");
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), _scene->GetRoot(1).GetInstanceId());
+}
+
+TEST_F(PrefabNestingFixture, InstanceWithRepeatedIdGetsNewId) {
+	Handle<SceneObject> plain = Make("Plain");
+	PartAt(Make("Other"))->target = plain;
+	PartAt(Find("Other"))->part = Handle<Component>(PartAt(Place(_unit), "Body").Get());
+	Save();
+	str text = Text("project://nesting.scene");
+	const str kind = ",\n\t\t\t\"kind\": \"instance\"";
+	const size_t end = text.find(kind);
+	ASSERT_NE(end, str::npos);
+	const size_t start = text.rfind(' ', end) + 1;
+	WriteText("project://nesting.scene", text.replace(start, end - start, std::format("{}", plain->GetLocalId())));
+	Load();
+	EXPECT_EQ(PartAt(Find("Other"))->target.GetInstanceId(), Find("Plain").GetInstanceId());
+	EXPECT_EQ(PartAt(Find("Other"))->part.GetInstanceId(), 0u);
+	PartAt(Find("Other"))->part = Handle<Component>(PartAt(Find("Unit"), "Body").Get());
+	Reload();
+	EXPECT_EQ(PartAt(Find("Other"))->target.GetInstanceId(), Find("Plain").GetInstanceId());
+	EXPECT_EQ(PartAt(Find("Other"))->part.GetInstanceId(), PartAt(Find("Unit"), "Body").GetInstanceId());
+}
+
+TEST_F(PrefabNestingFixture, LinkToReplacedPartIsNull) {
+	PartAt(Make("Plain"))->target = At(Place(_unit), "Body");
+	Save();
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	_scene = SceneSystem::CreateScene("Edit");
+	Handle<SceneObject> other = Make("Other");
+	other->AddComponent<NestingPart>();
+	ASSERT_EQ(SceneSystem::SavePrefab(other, Path("project://Unit.prefab")), _unit);
+	Load();
+	ASSERT_TRUE(Find("Other").IsValid());
+	EXPECT_EQ(Find("Other")->GetComponentCount(), 2u);
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), 0u);
+}
+
+TEST_F(PrefabNestingFixture, LinkToOtherSceneIsNull) {
+	Handle<SceneObject> plain = Make("Plain");
+	Handle<Scene> second = SceneSystem::CreateScene("Second");
+	Handle<SceneObject> unit = SceneSystem::Instantiate(_unit, second);
+	PartAt(plain)->target = unit;
+	PartAt(plain)->part = Handle<Component>(PartAt(unit, "Body").Get());
+	Reload();
+	EXPECT_EQ(Text("project://nesting.scene").find("\"parts\""), str::npos);
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), 0u);
+	EXPECT_EQ(PartAt(Find("Plain"))->part.GetInstanceId(), 0u);
+}
+
+TEST_F(PrefabNestingFixture, UnknownComponentsKeepLinksToParts) {
+	Handle<SceneObject> plain = Make("Plain");
+	Handle<SceneObject> unit = Place(_unit);
+	PartAt(plain)->target = unit;
+	PartAt(plain)->part = Handle<Component>(PartAt(unit, "Turret").Get());
+	const str known = std::format("{:016x}", StringHash("NestingPart").GetValue());
+	const str gone = std::format("{:016x}", StringHash("NestingGone").GetValue());
+	auto rename = [this](const str& from, const str& to) {
+		str text = Text("project://nesting.scene");
+		const size_t at = text.find(from);
+		ASSERT_NE(at, str::npos);
+		WriteText("project://nesting.scene", text.replace(at, from.size(), to));
+	};
+	Save();
+	rename(known, gone);
+	Load();
+	ASSERT_EQ(Find("Plain")->GetComponentAt(0)->GetType(), UnresolvedComponent::GetReflectType());
+	Make("Newer");
+	Save();
+	rename(gone, known);
+	Load();
+	EXPECT_EQ(PartAt(Find("Plain"))->target.GetInstanceId(), Find("Unit").GetInstanceId());
+	EXPECT_EQ(PartAt(Find("Plain"))->part.GetInstanceId(), PartAt(Find("Unit"), "Turret").GetInstanceId());
+}
+
+TEST_F(PrefabNestingFixture, DamagedPartsFailCleanly) {
+	MakeLinkedScene();
+	Save();
+	str text = Text("project://nesting.scene");
+	const str start = "\"parts\": [";
+	const size_t at = text.find(start);
+	ASSERT_NE(at, str::npos);
+	WriteText("project://nesting.scene", text.insert(at + start.size(), R"( 5, {}, {"id": 3}, {"id": 4, "instance": 1, "type": "x"}, )"));
+	Load();
+	ExpectPartLinks();
+
+	const str instance = "\"instance\": ";
+	for (const char* wrong : {"0", "1", "2", "999999"}) {
+		str broken = Text("project://nesting.scene");
+		for (size_t place = broken.find(instance, at); place != str::npos; place = broken.find(instance, place + 1)) {
+			const size_t value = place + instance.size();
+			broken.replace(value, broken.find(',', value) - value, wrong);
+		}
+		WriteText("project://broken.scene", broken);
+		Handle<Scene> loaded = SceneSystem::LoadScene(Path("project://broken.scene"));
+		ASSERT_TRUE(loaded.IsValid());
+		EXPECT_EQ(PartAt(loaded->FindObjectByName("Late"))->part.GetInstanceId(), 0u);
+		SceneSystem::UnloadScene(loaded);
+		SceneSystem::EndFrame();
+	}
+
+	Save(true);
+	const Path path = FileSystem::Resolve(Path("project://nesting.scene"));
+	const Buffer whole = FileSystem::ReadFile(path, MemTag::Scene);
+	for (size_t cut = 1; cut < 150; ++cut) {
+		Buffer part(whole.size - cut, MemTag::Scene);
+		std::memcpy(part.data, whole.data, part.size);
+		ASSERT_TRUE(FileSystem::WriteFile(path, part));
+		EXPECT_FALSE(SceneSystem::LoadScene(Path("project://nesting.scene")).IsValid()) << cut;
+	}
+}
+
+TEST_F(PrefabNestingFixture, SnapshotsForgetDestroyedParts) {
+	size_t bytes[2]{};
+	for (bool linked : {false, true}) {
+		Handle<SceneObject> plain = Make("Plain");
+		for (u32 round = 0; round < 200; ++round) {
+			Handle<SceneObject> unit = Place(_unit);
+			if (linked) {
+				PartAt(plain)->target = At(unit, "Body");
+			}
+			Buffer snapshot;
+			ASSERT_TRUE(SceneSystem::SaveSceneToMemory(_scene, snapshot));
+			SceneSystem::Destroy(unit);
+			SceneSystem::EndFrame();
+		}
+		const size_t before = MemoryManager::GetBytesForTag(MemTag::Scene);
+		SceneSystem::UnloadScene(_scene);
+		SceneSystem::EndFrame();
+		bytes[linked] = before - MemoryManager::GetBytesForTag(MemTag::Scene);
+		_scene = SceneSystem::CreateScene("Nesting");
+	}
+	EXPECT_LT(bytes[1], bytes[0] + 500);
 }
 
 TEST_F(PrefabNestingFixture, AdditionsGoWithTheirPlace) {

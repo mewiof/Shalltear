@@ -38,6 +38,7 @@ namespace Shalltear {
 
 	struct PropertyOverrideOp {
 		PrefabTargetPath target;
+		// element's index after a list (list at end = its u32 length)
 		Vector<StringHash> fieldPath{GetMemoryResource(MemTag::Scene)};
 		OverrideValue value;
 	};
@@ -130,7 +131,9 @@ namespace Shalltear {
 		struct Property {
 			Handle<Object> target;
 			PrefabTargetPath row;
+			// like PropertyOverrideOp::fieldPath
 			Vector<StringHash> fieldPath{GetMemoryResource(MemTag::Scene)};
+			// empty inside an element only the instance has
 			Variant base;
 			u64 baseHandleId = 0;
 			bool isHandle = false;

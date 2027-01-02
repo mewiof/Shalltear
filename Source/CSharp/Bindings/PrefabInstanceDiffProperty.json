@@ -44,7 +44,8 @@
 			"cpp": "self->fieldPath",
 			"returns": "list<StringHash>",
 			"params": [],
-			"csharp": { "member": "FieldPath", "kind": "getter" }
+			"csharp": { "member": "FieldPath", "kind": "getter" },
+			"doc": "Field names down to the value (after a list: index of its element, list at the end: its length)."
 		},
 		{
 			"id": "SetFieldPath",
@@ -59,6 +60,7 @@
 			"returns": "Variant",
 			"params": [],
 			"csharp": { "member": "Base", "kind": "getter" },
+			"doc": "Value in the prefab (empty inside an element only the instance has).",
 			"nullable": false
 		},
 		{

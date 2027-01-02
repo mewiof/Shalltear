@@ -59,6 +59,7 @@ public unsafe partial class PrefabInstanceDiffProperty {
 		}
 	}
 
+	/// <summary>Field names down to the value (after a list: index of its element, list at the end: its length).</summary>
 	public StringHash[] FieldPath {
 		get {
 			ulong* slots = stackalloc ulong[3];
@@ -83,6 +84,7 @@ public unsafe partial class PrefabInstanceDiffProperty {
 		}
 	}
 
+	/// <summary>Value in the prefab (empty inside an element only the instance has).</summary>
 	public Variant Base {
 		get {
 			ulong* slots = stackalloc ulong[2];

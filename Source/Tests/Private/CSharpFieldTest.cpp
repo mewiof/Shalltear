@@ -686,6 +686,10 @@ TEST_F(CSharpFieldTest, KindOverridesSurvivePrefabReload) {
 	RunScenario("KindOverridesSurvivePrefabReload");
 }
 
+TEST_F(CSharpFieldTest, ListOverridesSurvivePrefabReload) {
+	RunScenario("ListOverridesSurvivePrefabReload");
+}
+
 TEST_F(CSharpFieldTest, InspectorDrawsEveryKind) {
 	RunScenario("InspectorDrawsEveryKind");
 }

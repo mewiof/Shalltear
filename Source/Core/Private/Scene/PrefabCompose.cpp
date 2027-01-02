@@ -400,6 +400,74 @@ namespace Shalltear {
 			ctx.keyTypeInfos.erase(key);
 		}
 
+		const ContainerInfo* ListOf(const FieldInfo& field) {
+			const ContainerInfo* list = (field.flags & FieldFlagContainer) != 0 ? field.container : nullptr;
+			return list && list->sizeFn && list->resizeFn && list->atFn ? list : nullptr;
+		}
+
+		// instance = element's address
+		FieldInfo ElementField(const ContainerInfo& list, size_t index) {
+			FieldInfo field{};
+			field.name = StringHash(static_cast<u64>(index));
+			field.fieldType = list.elementType;
+			field.size = list.elementSize;
+			field.flags = list.elementFlags;
+			field.addrFn = +[](void* element) { return element; };
+			return field;
+		}
+
+		struct FieldPlace {
+			void* instance = nullptr;
+			const FieldInfo* field = nullptr;
+			FieldInfo element{};
+		};
+
+		enum class PathWalk : u8 {
+			Found,
+			PastEnd,
+			Unresolved,
+		};
+
+		PathWalk WalkFieldPath(void* instance, const TypeInfo* type, std::span<const StringHash> path, FieldPlace& out) {
+			out.instance = instance;
+			for (size_t segment = 0; segment < path.size(); ++segment) {
+				if (out.field) {
+					void* value = out.field->addrFn(out.instance);
+					if (const ContainerInfo* list = ListOf(*out.field)) {
+						const u64 index = path[segment].GetValue();
+						if (index >= list->sizeFn(value)) {
+							return PathWalk::PastEnd;
+						}
+						out.instance = list->atFn(value, static_cast<size_t>(index));
+						out.element = ElementField(*list, static_cast<size_t>(index));
+						out.field = &out.element;
+						continue;
+					}
+					if (!(out.field->flags & FieldFlagSubobject)) {
+						return PathWalk::Unresolved;
+					}
+					out.instance = value;
+					type = out.field->fieldType;
+				}
+				out.field = FindField(type, path[segment]);
+				if (!out.field || !out.field->addrFn) {
+					return PathWalk::Unresolved;
+				}
+			}
+			return out.field ? PathWalk::Found : PathWalk::Unresolved;
+		}
+
+		constexpr size_t MAX_UNBACKED_ELEMENTS = 1u << 16;
+
+		// a corrupt length should not eat all the damn memory
+		bool SetListLength(const ContainerInfo& list, void* value, const Variant& length, size_t opCount) {
+			if (!length.Is<u32>() || length.As<u32>() > std::max(MAX_UNBACKED_ELEMENTS, list.sizeFn(value) + opCount)) {
+				return false;
+			}
+			list.resizeFn(value, length.As<u32>());
+			return true;
+		}
+
 		void ApplyLayer(ComposeContext& ctx, ChainDomain& domain, const OverrideLayer& layer,
 						const SceneDocument* declaringDoc, const Guid& declaringFile,
 						std::vector<DomainStackEntry>& domains, const std::vector<PrefabFileRef>& hops,
@@ -573,7 +641,24 @@ namespace Shalltear {
 				}
 			}
 
-			for (const PropertyOverrideOp& op : layer.properties) {
+			// list lengths before elements
+			std::vector<u64> order(layer.properties.size());
+			for (size_t i = 0; i < order.size(); ++i) {
+				order[i] = (static_cast<u64>(layer.properties[i].fieldPath.size()) << 32) | i;
+			}
+			std::sort(order.begin(), order.end());
+
+			Object* synced = nullptr;
+			const TypeInfo* syncedType = nullptr;
+			bool wrote = false;
+			auto finishSynced = [&]() {
+				if (wrote) {
+					SyncFieldsAfterWrite(synced, syncedType);
+				}
+				wrote = false;
+			};
+			for (u64 slot : order) {
+				const PropertyOverrideOp& op = layer.properties[static_cast<u32>(slot)];
 				auto [key, target] = resolveTarget(op.target);
 				if (!target || op.fieldPath.empty()) {
 					continue;
@@ -582,31 +667,34 @@ namespace Shalltear {
 				if (typeIt == ctx.keyTypeInfos.end()) {
 					continue;
 				}
-				void* instance = target;
-				const TypeInfo* type = typeIt->second;
-				const FieldInfo* field = nullptr;
-				bool walkOk = true;
-				SyncFieldsBeforeRead(target, typeIt->second);
-				for (size_t segment = 0; segment < op.fieldPath.size(); ++segment) {
-					field = FindField(type, op.fieldPath[segment]);
-					if (!field || !field->addrFn) {
-						walkOk = false;
-						break;
-					}
-					if (segment + 1 < op.fieldPath.size()) {
-						if (!(field->flags & FieldFlagSubobject)) {
-							walkOk = false;
-							break;
-						}
-						instance = field->addrFn(instance);
-						type = field->fieldType;
-					}
+				if (target != synced) {
+					finishSynced();
+					synced = target;
+					syncedType = typeIt->second;
+					SyncFieldsBeforeRead(synced, syncedType);
 				}
-				if (!walkOk || !field) {
+				FieldPlace place;
+				const PathWalk walk = WalkFieldPath(target, syncedType, op.fieldPath, place);
+				if (walk == PathWalk::PastEnd) {
+					continue;
+				}
+				if (walk == PathWalk::Unresolved) {
 					SLT_LOG_WARN("Scene", "property op: field path unresolved. Skipped");
 					continue;
 				}
-				void* fieldPtr = field->addrFn(instance);
+				const FieldInfo* field = place.field;
+				void* fieldPtr = field->addrFn(place.instance);
+				const ContainerInfo* list = ListOf(*field);
+				const bool fits = list ? SetListLength(*list, fieldPtr, op.value.direct, order.size())
+									   : !op.value.isHandle || (field->flags & FieldFlagHandle) != 0;
+				if (!fits) {
+					SLT_LOG_WARN("Scene", "property op: value doesn't fit its field. Skipped");
+					continue;
+				}
+				wrote = true;
+				if (list) {
+					continue;
+				}
 				if (op.value.isHandle) {
 					u64 resolved = 0;
 					const Guid& guid = op.value.handleGuid;
@@ -625,10 +713,10 @@ namespace Shalltear {
 					}
 					*reinterpret_cast<u64*>(fieldPtr) = resolved;
 				} else {
-					SetFieldValue(field, instance, &op.value.direct);
+					SetFieldValue(field, place.instance, &op.value.direct);
 				}
-				SyncFieldsAfterWrite(target, typeIt->second);
 			}
+			finishSynced();
 		}
 
 		SceneObject* ComposeChain(ComposeContext& ctx, const Guid& prefabGuid,
@@ -790,110 +878,87 @@ namespace Shalltear {
 			return record;
 		}
 
-		struct DiffSink {
-			PrefabInstanceDiff* out = nullptr;
-			Object* liveObject = nullptr;
-		};
-
-		void EmitPropertyOp(OverrideLayer& layer, const PrefabTargetPath& target,
-							const std::vector<StringHash>& fieldPath, const FieldInfo* field,
-							const void* liveInstance, bool isHandleValue, const Guid& handleGuid, StringHash handlePointee,
-							u64 liveTargetId,
-							const void* stagingInstance, u64 baseHandleId, const DiffSink* sink) {
-			PropertyOverrideOp op;
-			op.target = target;
-			for (StringHash segment : fieldPath) {
-				op.fieldPath.push_back(segment);
-			}
-			op.fieldPath.push_back(field->name);
-			if (isHandleValue) {
-				op.value.isHandle = true;
-				op.value.handleGuid = handleGuid;
-				op.value.handlePointee = handlePointee;
-				op.value.liveTarget = Handle<Object>(ObjectRegistry::Resolve(liveTargetId));
-			} else {
-				Variant boxed;
-				GetFieldValue(field, liveInstance, &boxed);
-				op.value.direct = std::move(boxed);
-			}
-			if (sink && sink->out) {
-				PrefabInstanceDiff::Property property;
-				property.target = Handle<Object>(sink->liveObject);
-				property.row = target;
-				for (StringHash segment : op.fieldPath) {
-					property.fieldPath.push_back(segment);
-				}
-				property.isHandle = isHandleValue;
-				if (isHandleValue) {
-					property.baseHandleId = baseHandleId;
-				} else {
-					GetFieldValue(field, stagingInstance, &property.base);
-				}
-				sink->out->properties.push_back(std::move(property));
-			}
-			layer.properties.push_back(std::move(op));
-		}
-
 		struct DiffMaps {
 			const std::unordered_map<u64, u64>* liveIdToKey;
 			const std::unordered_map<u64, u64>* stagingIdToKey;
 			const HashMap<u64, Object*>* liveByKey;
 		};
 
-		void DiffInstanceFields(const void* live, const void* staging, const TypeInfo* type,
-								const PrefabTargetPath& target, std::vector<StringHash>& fieldPath,
-								const DiffMaps& maps, OverrideLayer& out, const DiffSink* sink) {
-			std::vector<const FieldInfo*> fields;
-			SI::CollectSerializedFields(type, fields);
-			for (const FieldInfo* field : fields) {
-				if (!field->addrFn) {
-					continue;
+		// null live/staging = list element only the other has
+		struct RowDiffer {
+			const PrefabTargetPath& target;
+			const DiffMaps& maps;
+			OverrideLayer& layer;
+			PrefabInstanceDiff* sink = nullptr;
+			Object* liveObject = nullptr;
+			std::vector<StringHash> fieldPath;
+
+			static void Box(const FieldInfo& field, const void* holder, Variant& out) {
+				if (const ContainerInfo* list = ListOf(field)) {
+					out = static_cast<u32>(list->sizeFn(field.addrFn(const_cast<void*>(holder))));
+				} else {
+					GetFieldValue(&field, holder, &out);
 				}
-				const void* livePtr = field->addrFn(const_cast<void*>(live));
-				const void* stagingPtr = field->addrFn(const_cast<void*>(staging));
-				switch (SI::CategorizeField(field)) {
-				case SI::FieldCategory::Handle: {
-					u64 liveId = *reinterpret_cast<const u64*>(livePtr);
-					u64 stagingId = *reinterpret_cast<const u64*>(stagingPtr);
-					auto liveKeyIt = maps.liveIdToKey->find(liveId);
-					auto stagingKeyIt = maps.stagingIdToKey->find(stagingId);
-					bool liveKeyed = liveKeyIt != maps.liveIdToKey->end();
-					bool stagingKeyed = stagingKeyIt != maps.stagingIdToKey->end();
-					bool equal;
-					if (liveKeyed && stagingKeyed) {
-						equal = liveKeyIt->second == stagingKeyIt->second;
-					} else if (!liveKeyed && !stagingKeyed) {
-						equal = liveId == stagingId;
-					} else {
-						equal = false;
+			}
+
+			void Emit(const FieldInfo& field, const void* live, const void* staging, OverrideValue value = {}, u64 baseHandleId = 0) {
+				const bool isHandle = value.isHandle;
+				fieldPath.push_back(field.name);
+				if (live && !isHandle) {
+					Box(field, live, value.direct);
+				}
+				if (live && (isHandle || !value.direct.IsEmpty())) {
+					PropertyOverrideOp op;
+					op.target = target;
+					op.fieldPath.assign(fieldPath.begin(), fieldPath.end());
+					op.value = std::move(value);
+					layer.properties.push_back(std::move(op));
+				}
+				if (sink) {
+					PrefabInstanceDiff::Property property;
+					property.target = Handle<Object>(liveObject);
+					property.row = target;
+					property.fieldPath.assign(fieldPath.begin(), fieldPath.end());
+					property.isHandle = isHandle;
+					property.baseHandleId = baseHandleId;
+					if (staging && !isHandle) {
+						Box(field, staging, property.base);
 					}
-					if (!equal) {
-						Guid guid{};
-						StringHash pointee{};
-						u64 liveTargetId = 0;
-						if (liveKeyed) {
-							guid = Guid{liveKeyIt->second, SLT_PREFAB_KEY_SENTINEL};
-						} else if (liveId != 0 && !HandleResolver::ToGuid(liveId, &guid, &pointee)) {
-							guid = Guid{};
-							liveTargetId = liveId;
-						}
-						u64 baseHandleId = stagingId;
-						if (stagingKeyed && sink && sink->out) {
-							auto counterpart = maps.liveByKey->find(stagingKeyIt->second);
-							baseHandleId = counterpart != maps.liveByKey->end() ? counterpart->second->GetInstanceId() : 0;
-						}
-						EmitPropertyOp(out, target, fieldPath, field, live, true, guid, pointee, liveTargetId, staging, baseHandleId, sink);
+					sink->properties.push_back(std::move(property));
+				}
+				fieldPath.pop_back();
+			}
+
+			void DiffType(const TypeInfo* type, const void* live, const void* staging) {
+				std::vector<const FieldInfo*> fields;
+				SI::CollectSerializedFields(type, fields);
+				DiffFields(fields, live, staging);
+			}
+
+			void DiffFields(const std::vector<const FieldInfo*>& fields, const void* live, const void* staging) {
+				for (const FieldInfo* field : fields) {
+					if (field->addrFn) {
+						DiffField(*field, live, staging);
 					}
+				}
+			}
+
+			void DiffField(const FieldInfo& field, const void* live, const void* staging) {
+				const void* livePtr = live ? field.addrFn(const_cast<void*>(live)) : nullptr;
+				const void* stagingPtr = staging ? field.addrFn(const_cast<void*>(staging)) : nullptr;
+				const bool both = live && staging;
+				switch (SI::CategorizeField(&field)) {
+				case SI::FieldCategory::Handle:
+					DiffHandle(field, live, staging);
 					break;
-				}
 				case SI::FieldCategory::Subobject:
-					fieldPath.push_back(field->name);
-					DiffInstanceFields(livePtr, stagingPtr, field->fieldType, target, fieldPath, maps, out, sink);
+					fieldPath.push_back(field.name);
+					DiffType(field.fieldType, livePtr, stagingPtr);
 					fieldPath.pop_back();
 					break;
 				case SI::FieldCategory::Str:
-					if (*reinterpret_cast<const str*>(livePtr) != *reinterpret_cast<const str*>(stagingPtr)) {
-						EmitPropertyOp(out, target, fieldPath, field, live, false, Guid{}, StringHash(), 0, staging, 0, sink);
+					if (!both || *reinterpret_cast<const str*>(livePtr) != *reinterpret_cast<const str*>(stagingPtr)) {
+						Emit(field, live, staging);
 					}
 					break;
 				case SI::FieldCategory::Enum:
@@ -901,15 +966,82 @@ namespace Shalltear {
 				case SI::FieldCategory::MathPrim:
 				case SI::FieldCategory::Prim:
 				case SI::FieldCategory::Trivial:
-					if (std::memcmp(livePtr, stagingPtr, field->size) != 0) {
-						EmitPropertyOp(out, target, fieldPath, field, live, false, Guid{}, StringHash(), 0, staging, 0, sink);
+					if (!both || std::memcmp(livePtr, stagingPtr, field.size) != 0) {
+						Emit(field, live, staging);
+					}
+					break;
+				case SI::FieldCategory::Container:
+					if (const ContainerInfo* list = ListOf(field)) {
+						DiffList(field, *list, live, staging);
 					}
 					break;
 				default:
 					break;
 				}
 			}
-		}
+
+			void DiffHandle(const FieldInfo& field, const void* live, const void* staging) {
+				const u64 liveId = live ? *reinterpret_cast<const u64*>(field.addrFn(const_cast<void*>(live))) : 0;
+				const u64 stagingId = staging ? *reinterpret_cast<const u64*>(field.addrFn(const_cast<void*>(staging))) : 0;
+				auto liveKeyIt = maps.liveIdToKey->find(liveId);
+				auto stagingKeyIt = maps.stagingIdToKey->find(stagingId);
+				const bool liveKeyed = liveKeyIt != maps.liveIdToKey->end();
+				const bool stagingKeyed = stagingKeyIt != maps.stagingIdToKey->end();
+				if (live && staging && liveKeyed == stagingKeyed &&
+					(liveKeyed ? liveKeyIt->second == stagingKeyIt->second : liveId == stagingId)) {
+					return;
+				}
+
+				OverrideValue value;
+				value.isHandle = true;
+				if (liveKeyed) {
+					value.handleGuid = Guid{liveKeyIt->second, SLT_PREFAB_KEY_SENTINEL};
+				} else if (liveId != 0 && !HandleResolver::ToGuid(liveId, &value.handleGuid, &value.handlePointee)) {
+					value.handleGuid = Guid{};
+					value.liveTarget = Handle<Object>(ObjectRegistry::Resolve(liveId));
+				}
+				u64 baseHandleId = stagingId;
+				if (stagingKeyed && sink) {
+					auto counterpart = maps.liveByKey->find(stagingKeyIt->second);
+					baseHandleId = counterpart != maps.liveByKey->end() ? counterpart->second->GetInstanceId() : 0;
+				}
+				Emit(field, live, staging, std::move(value), baseHandleId);
+			}
+
+			void DiffList(const FieldInfo& field, const ContainerInfo& list, const void* live, const void* staging) {
+				void* liveList = live ? field.addrFn(const_cast<void*>(live)) : nullptr;
+				void* stagingList = staging ? field.addrFn(const_cast<void*>(staging)) : nullptr;
+				const size_t liveCount = liveList ? list.sizeFn(liveList) : 0;
+				const size_t stagingCount = stagingList ? list.sizeFn(stagingList) : 0;
+				if (!liveList || !stagingList || liveCount != stagingCount) {
+					Emit(field, live, staging);
+				}
+
+				const bool structs = (list.elementFlags & FieldFlagSubobject) != 0;
+				std::vector<const FieldInfo*> members;
+				if (structs) {
+					SI::CollectSerializedFields(list.elementType, members);
+				}
+				fieldPath.push_back(field.name);
+				const size_t count = sink ? std::max(liveCount, stagingCount) : liveCount;
+				for (size_t i = 0; i < count; ++i) {
+					const void* liveElement = i < liveCount ? list.atFn(liveList, i) : nullptr;
+					const void* stagingElement = i < stagingCount ? list.atFn(stagingList, i) : nullptr;
+					if (liveElement && stagingElement && std::memcmp(liveElement, stagingElement, list.elementSize) == 0) {
+						continue;
+					}
+					const FieldInfo element = ElementField(list, i);
+					if (!structs) {
+						DiffField(element, liveElement, stagingElement);
+						continue;
+					}
+					fieldPath.push_back(element.name);
+					DiffFields(members, liveElement, stagingElement);
+					fieldPath.pop_back();
+				}
+				fieldPath.pop_back();
+			}
+		};
 
 		Object* LiveCounterpartOf(const ComposeContext& stagingCtx, const PrefabInstanceRecord& record, Object* stagingObject) {
 			if (!stagingObject) {
@@ -1028,11 +1160,9 @@ namespace Shalltear {
 					continue;
 				}
 				const TypeInfo* type = stagingCtx.keyTypeInfos[key];
-				std::vector<StringHash> fieldPath;
-				DiffSink rowSink{sink, liveObject};
 				SyncFieldsBeforeRead(liveObject, type);
 				SyncFieldsBeforeRead(stagingObject, type);
-				DiffInstanceFields(liveObject, stagingObject, type, path, fieldPath, maps, fresh, sink ? &rowSink : nullptr);
+				RowDiffer{path, maps, fresh, sink, liveObject, {}}.DiffType(type, liveObject, stagingObject);
 			}
 
 			struct AdditionScanner {
@@ -1719,6 +1849,46 @@ namespace Shalltear {
 		return guid;
 	}
 
+	namespace {
+
+		u64 FoldSegment(u64 key, StringHash segment) {
+			return FoldRef(key, Guid{segment.GetValue(), 0}, 0);
+		}
+
+		u64 PropertyKey(const PropertyOverrideOp& op) {
+			u64 key = FoldPath(0, op.target);
+			for (StringHash segment : op.fieldPath) {
+				key = FoldSegment(key, segment);
+			}
+			return key;
+		}
+
+		// u32 at list's path = new length
+		void DropCutElements(Vector<PropertyOverrideOp>& properties, const Vector<PropertyOverrideOp>& applied) {
+			std::unordered_map<u64, u64> lengths;
+			for (const PropertyOverrideOp& op : applied) {
+				if (const u32* length = op.value.direct.TryGet<u32>()) {
+					lengths[PropertyKey(op)] = *length;
+				}
+			}
+			if (lengths.empty()) {
+				return;
+			}
+			std::erase_if(properties, [&lengths](const PropertyOverrideOp& op) {
+				u64 key = FoldPath(0, op.target);
+				for (size_t i = 0; i + 1 < op.fieldPath.size(); ++i) {
+					key = FoldSegment(key, op.fieldPath[i]);
+					auto length = lengths.find(key);
+					if (length != lengths.end() && op.fieldPath[i + 1].GetValue() >= length->second) {
+						return true;
+					}
+				}
+				return false;
+			});
+		}
+
+	} // anonymous namespace
+
 	static bool MergeRecordIntoLeaf(PrefabInstanceRecord* record, SceneDocument* leafDoc) {
 		PrefabAsset* leaf = record->asset;
 
@@ -1737,32 +1907,20 @@ namespace Shalltear {
 		OverrideLayer& target = leafDoc->prefabOverrides;
 		leafDoc->isPrefab = true;
 
+		DropCutElements(target.properties, applied.properties);
+		std::unordered_map<u64, u64> slots;
+		for (size_t i = 0; i < target.properties.size(); ++i) {
+			slots[PropertyKey(target.properties[i])] = i;
+		}
 		for (const PropertyOverrideOp& op : applied.properties) {
-			auto sameOp = [&](const PropertyOverrideOp& existing) {
-				if (!(existing.target.leaf == op.target.leaf) || existing.target.hops.size() != op.target.hops.size() ||
-					existing.fieldPath.size() != op.fieldPath.size()) {
-					return false;
-				}
-				for (size_t i = 0; i < existing.target.hops.size(); ++i) {
-					if (!(existing.target.hops[i] == op.target.hops[i])) {
-						return false;
-					}
-				}
-				for (size_t i = 0; i < existing.fieldPath.size(); ++i) {
-					if (existing.fieldPath[i] != op.fieldPath[i]) {
-						return false;
-					}
-				}
-				return true;
-			};
-			auto it = std::find_if(target.properties.begin(), target.properties.end(), sameOp);
-			size_t slot = static_cast<size_t>(it - target.properties.begin());
-			if (it != target.properties.end()) {
-				*it = op;
+			const u64 key = PropertyKey(op);
+			if (slots.contains(key)) {
+				target.properties[slots[key]] = op;
 			} else {
+				slots[key] = target.properties.size();
 				target.properties.push_back(op);
 			}
-			PropertyOverrideOp& promoted = target.properties[slot];
+			PropertyOverrideOp& promoted = target.properties[slots[key]];
 			if (promoted.value.liveTarget.GetInstanceId() != 0) {
 				SLT_LOG_WARN("Scene", "an override pointing at a scene object can't be applied to a prefab (field written null in '{}')",
 							 leaf ? leaf->virtualPath : str("<prefab>"));

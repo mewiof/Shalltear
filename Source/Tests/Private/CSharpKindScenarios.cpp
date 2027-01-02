@@ -240,19 +240,29 @@ namespace {
 		EXPECT_EQ(Part(row, "history"), "[1/0/one/0/Idle/0,2/0/two/0/Idle/0]");
 	}
 
-	void ChangeEveryKind(const FieldHost& host, World& world, Handle<Component>& outHolder) {
-		Handle<SceneObject> object = SceneSystem::CreateObject("Host", world.scene);
+	void AddHolder(const World& world, const char* name, Handle<Component>& outHolder) {
+		Handle<SceneObject> object = SceneSystem::CreateObject(name, world.scene);
 		ASSERT_TRUE(object->AddComponent(Script("Carrier")).IsValid());
 		outHolder = object->AddComponent(Script("KindHolder"));
 		ASSERT_TRUE(outHolder.IsValid());
+	}
+
+	void ChangeHolder(const FieldHost& host, Handle<Component> holder, const char* name) {
 		FileSystem::WriteTextFile(FileSystem::Resolve(Path("project://loot.txt")), "gold");
 		Asset* text = AssetDatabase::LoadAsset(Path("project://loot.txt"));
 		ASSERT_NE(text, nullptr);
-		UndoSystem::Push(MakeUnique<SetRawFieldCommand>(EditTarget{outHolder}, "text"_hash, 0, text->GetInstanceId(), 8));
-		Write(outHolder, "step", 1);
+		UndoSystem::Push(MakeUnique<SetRawFieldCommand>(EditTarget{holder}, "text"_hash, 0, text->GetInstanceId(), 8));
+		Write(holder, "step", 1);
 		const str row = Kinds(host);
-		ExpectChanged(row, "Host");
+		ExpectChanged(row, name);
 		EXPECT_EQ(Part(row, "loadouts"), "[axe/7/[]/0/0/null/0/Idle/0/null,null]");
+	}
+
+	void ChangeEveryKind(const FieldHost& host, World& world, Handle<Component>& outHolder) {
+		AddHolder(world, "Host", outHolder);
+		if (!::testing::Test::HasFatalFailure()) {
+			ChangeHolder(host, outHolder, "Host");
+		}
 	}
 
 	void KindsSurviveSaveAndLoad(const FieldHost& host) {
@@ -580,6 +590,43 @@ namespace {
 		EXPECT_EQ(Part(row, "pace"), "Walk");
 		EXPECT_EQ(Part(row, "target"), "null");
 		EXPECT_EQ(Part(row, "stats"), STATS_BASE);
+	}
+
+	void ListOverridesSurvivePrefabReload(const FieldHost& host) {
+		World world;
+		Handle<Component> authored;
+		AddHolder(world, "Unit", authored);
+		if (::testing::Test::HasFatalFailure()) {
+			return;
+		}
+		Handle<SceneObject> source = authored->GetOwner();
+		const Guid prefab = SceneSystem::SavePrefab(source, Path("project://lists.prefab"));
+		ASSERT_TRUE(prefab.IsValid());
+		SceneSystem::Destroy(source);
+		SceneSystem::EndFrame();
+		Handle<SceneObject> instance = SceneSystem::Instantiate(prefab, world.scene);
+		ASSERT_TRUE(instance.IsValid());
+		const str original = Kinds(host);
+		ChangeHolder(host, ScriptOn(instance, "KindHolder"), "Unit");
+
+		for (const bool binary : {false, true}) {
+			ASSERT_TRUE(SceneSystem::SaveScene(world.scene, Path("project://lists-instance.scene"), binary)) << binary;
+			SceneSystem::UnloadScene(world.scene);
+			SceneSystem::EndFrame();
+			world.scene = SceneSystem::LoadScene(Path("project://lists-instance.scene"));
+			ASSERT_TRUE(world.scene.IsValid()) << binary;
+			ExpectChanged(Kinds(host), "Unit");
+		}
+
+		instance = world.scene->FindObjectByName("Unit");
+		ASSERT_TRUE(SceneSystem::Instantiate(instance).IsValid());
+		const std::vector<str> rows = Frame(host);
+		ExpectChanged(Row(rows, "kinds", 0), "Unit");
+		ExpectChanged(Row(rows, "kinds", 1), "Unit");
+
+		ASSERT_TRUE(SceneSystem::RevertInstanceOverrides(instance));
+		SceneSystem::EndFrame();
+		EXPECT_EQ(Row(Frame(host), "kinds", 0), original);
 	}
 
 	struct Inspected {
@@ -934,6 +981,7 @@ namespace {
 		{"WrongComponentTypePullsNull", &WrongComponentTypePullsNull},
 		{"ReferenceToDestroyedObjectReadsNull", &ReferenceToDestroyedObjectReadsNull},
 		{"KindOverridesSurvivePrefabReload", &KindOverridesSurvivePrefabReload},
+		{"ListOverridesSurvivePrefabReload", &ListOverridesSurvivePrefabReload},
 		{"InspectorDrawsEveryKind", &InspectorDrawsEveryKind},
 		{"EnumShowsConstantNames", &EnumShowsConstantNames},
 		{"ReferencesArePickedInInspector", &ReferencesArePickedInInspector},

@@ -414,6 +414,41 @@ TEST_F(FieldSyncTest, PrefabOverrideReachesAFieldWithoutAccessors) {
 	EXPECT_TRUE(loaded->calls.ends_with("rw")) << loaded->calls;
 }
 
+TEST_F(FieldSyncTest, PrefabOverridesSyncEachComponent) {
+	Handle<SceneObject> source;
+	Handle<SceneObject> body;
+	ASSERT_NE(AddProbe("Unit", &source), nullptr);
+	ASSERT_NE(AddProbe("Body", &body), nullptr);
+	body->SetParent(source);
+	const Guid prefab = SceneSystem::SavePrefab(source, Path("project://unit.prefab"));
+	ASSERT_TRUE(prefab.IsValid());
+	SceneSystem::Destroy(source);
+	SceneSystem::EndFrame();
+
+	ASSERT_TRUE(SceneSystem::Instantiate(prefab, _scene).IsValid());
+	FlushProbes();
+	for (const char* name : {"Unit", "Body"}) {
+		SyncProbe* live = ProbeOf(_scene, name);
+		ASSERT_NE(live, nullptr) << name;
+		live->mirror.speed = 42.0f;
+		live->mirror.count = 7;
+	}
+
+	ASSERT_TRUE(SceneSystem::SaveScene(_scene, Path("project://both.scene")));
+	SceneSystem::UnloadScene(_scene);
+	SceneSystem::EndFrame();
+	Handle<Scene> reloaded = SceneSystem::LoadScene(Path("project://both.scene"));
+	ASSERT_TRUE(reloaded.IsValid());
+	FlushProbes();
+	for (const char* name : {"Unit", "Body"}) {
+		SyncProbe* loaded = ProbeOf(reloaded, name);
+		ASSERT_NE(loaded, nullptr) << name;
+		EXPECT_FLOAT_EQ(loaded->mirror.speed, 42.0f) << name;
+		EXPECT_EQ(loaded->mirror.count, 7) << name;
+	}
+	EXPECT_EQ(ProbeOf(reloaded, "Unit")->calls, ProbeOf(reloaded, "Body")->calls);
+}
+
 TEST_F(FieldSyncTest, HandleFieldIsPulledAfterFixups) {
 	Handle<SceneObject> other = SceneSystem::CreateObject("Other", _scene);
 	SyncProbe* probe = AddProbe("Holder");

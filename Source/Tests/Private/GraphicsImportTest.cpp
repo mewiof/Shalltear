@@ -1260,6 +1260,40 @@ TEST_F(GraphicsImportFixture, ModelPrefabInstantiatesOneObjectPerNode) {
 	SceneSystem::Terminate();
 }
 
+TEST_F(GraphicsImportFixture, ModelInstanceKeepsChangedMaterial) {
+	ASSERT_TRUE(StageFixture("hierarchy.gltf"));
+
+	SceneSystem::Initialize();
+	{
+		const Guid model = ImportModel("project://hierarchy.gltf");
+		ASSERT_TRUE(model.IsValid());
+		Handle<Scene> scene = SceneSystem::CreateScene("ModelMaterials");
+		Handle<SceneObject> root = SceneSystem::Instantiate(model, scene);
+		ASSERT_TRUE(root.IsValid());
+		Handle<MeshRenderer> renderer = root->GetChild(0)->GetComponent<MeshRenderer>();
+		ASSERT_EQ(renderer->GetMaterialCount(), 2u);
+		ASSERT_NE(renderer->GetMaterial(0).GetInstanceId(), renderer->GetMaterial(1).GetInstanceId());
+		renderer->SetMaterial(1, renderer->GetMaterial(0));
+
+		const Path path("project://materials.scene");
+		ASSERT_TRUE(SceneSystem::SaveScene(scene, path));
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+		scene = SceneSystem::LoadScene(path);
+		ASSERT_TRUE(scene.IsValid());
+		root = scene->FindObjectByName("hierarchy");
+		ASSERT_TRUE(root.IsValid());
+		renderer = root->GetChild(0)->GetComponent<MeshRenderer>();
+		ASSERT_EQ(renderer->GetMaterialCount(), 2u);
+		EXPECT_TRUE(renderer->GetMaterial(0).IsValid());
+		EXPECT_EQ(renderer->GetMaterial(1).GetInstanceId(), renderer->GetMaterial(0).GetInstanceId());
+
+		SceneSystem::UnloadScene(scene);
+		SceneSystem::EndFrame();
+	}
+	SceneSystem::Terminate();
+}
+
 TEST_F(GraphicsImportFixture, ModelPrefabRefusesWriteBack) {
 	ASSERT_TRUE(StageFixture("hierarchy.gltf"));
 	std::filesystem::path modelFile = _root / "hierarchy.gltf";

@@ -9,6 +9,7 @@
 #include "Shalltear/Core/Asset/TextAsset.h"
 #include "Shalltear/Core/FileSystem.h"
 #include "Shalltear/Core/Graphics/MaterialAsset.h"
+#include "Shalltear/Core/Graphics/MeshRenderer.h"
 #include "Shalltear/Core/Graphics/ShaderAsset.h"
 #include "Shalltear/Core/Graphics/SpriteAsset.h"
 #include "Shalltear/Core/Graphics/TextureAsset.h"
@@ -517,6 +518,37 @@ TEST_F(CookClosureFixture, OverrideThatNamesAssetIsEdge) {
 	str error;
 	ASSERT_TRUE(CookOps::ComputeClosure(Roots({GuidOf("project://Assets/Level.scene")}), closure, error)) << error;
 
+	EXPECT_TRUE(Holds(closure, swappedGuid));
+}
+
+TEST_F(CookClosureFixture, OverriddenMaterialSlotIsEdge) {
+	StageText("Assets/Base.txt", "stands in for a shader");
+	Rescan();
+	const Guid shaderish = GuidOf("project://Assets/Base.txt");
+	StageText("Assets/Stock.mat", MaterialJSON(shaderish, Guid{}));
+	StageText("Assets/Swapped.mat", MaterialJSON(shaderish, Guid{}));
+	Rescan();
+	const Guid stockGuid = GuidOf("project://Assets/Stock.mat");
+	const Guid swappedGuid = GuidOf("project://Assets/Swapped.mat");
+
+	Handle<Scene> level = SceneSystem::CreateScene("Level");
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", level);
+	Asset* stock = AssetDatabase::LoadAssetByGuid(stockGuid);
+	Asset* swapped = AssetDatabase::LoadAssetByGuid(swappedGuid);
+	ASSERT_TRUE(stock && swapped);
+	unit->AddComponent<MeshRenderer>()->SetMaterial(0, Handle<MaterialAsset>(static_cast<MaterialAsset*>(stock)));
+	ASSERT_TRUE(EditorSceneOps::CreatePrefabFrom(unit, Path("project://Assets/Unit.prefab")).IsValid());
+	unit->GetComponent<MeshRenderer>()->SetMaterial(0, Handle<MaterialAsset>(static_cast<MaterialAsset*>(swapped)));
+	ASSERT_TRUE(SceneSystem::SaveScene(level, Path("project://Assets/Level.scene"), false));
+	AssetDatabase::UnloadAsset(stock);
+	AssetDatabase::UnloadAsset(swapped);
+	SceneSystem::UnloadScene(level);
+	SceneSystem::EndFrame();
+	Rescan();
+
+	CookOps::CookClosure closure;
+	str error;
+	ASSERT_TRUE(CookOps::ComputeClosure(Roots({GuidOf("project://Assets/Level.scene")}), closure, error)) << error;
 	EXPECT_TRUE(Holds(closure, swappedGuid));
 }
 

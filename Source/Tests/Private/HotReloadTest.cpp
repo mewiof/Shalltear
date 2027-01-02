@@ -572,6 +572,50 @@ TEST_F(HotReloadFixture, ModuleReclaimsSavedRows) {
 	EXPECT_EQ(Get<i32>(preserved, StringHash("counter")), before + 1);
 }
 
+TEST_F(HotReloadFixture, MovedPrefabPartSurvivesReload) {
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+	AddBehavior(SceneSystem::CreateObject("Hand", _scene, unit));
+	const Guid prefab = SceneSystem::SavePrefab(unit, Path("project://hr_unit.prefab"));
+	ASSERT_TRUE(prefab.IsValid());
+	Handle<SceneObject> twin = SceneSystem::Instantiate(prefab, _scene);
+	Handle<Component> moved = unit->FindChildByName("Hand")->GetComponentAt(0);
+	Handle<Component> other = twin->FindChildByName("Hand")->GetComponentAt(0);
+	Set<i32>(moved, StringHash("counter"), 9);
+	Set<i32>(other, StringHash("counter"), 3);
+	moved->GetOwner()->SetParent(twin);
+
+	for (const char* binary : {V1_DLL, GONE_DLL, V1_DLL}) {
+		Path path{binary};
+		ASSERT_TRUE(ModuleSystem::Reload(_module, &path));
+	}
+	EXPECT_EQ(Get<i32>(moved, StringHash("counter")), 9);
+	EXPECT_EQ(Get<i32>(other, StringHash("counter")), 3);
+	for (Handle<SceneObject> instance : {twin, unit}) {
+		PrefabInstanceDiff diff;
+		ASSERT_TRUE(SceneSystem::DiffPrefabInstance(instance, diff));
+		ASSERT_FALSE(diff.properties.empty());
+		for (const PrefabInstanceDiff::Property& property : diff.properties) {
+			ASSERT_EQ(property.target.GetInstanceId(), (instance == twin ? other : moved).GetInstanceId());
+		}
+	}
+}
+
+TEST_F(HotReloadFixture, PartDestroyedInReloadIsRemoved) {
+	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
+	AddBehavior(SceneSystem::CreateObject("Hand", _scene, unit));
+	ASSERT_TRUE(SceneSystem::SavePrefab(unit, Path("project://hr_unit.prefab")).IsValid());
+	Set<str>(unit->FindChildByName("Hand")->GetComponentAt(0), StringHash("label"), "destroy-owner-on-disable");
+	Path v1{V1_DLL};
+	for (u32 pass = 0; pass < 2; ++pass) {
+		ASSERT_TRUE(ModuleSystem::Reload(_module, &v1));
+	}
+	EXPECT_EQ(unit->GetChildCount(), 0u);
+	PrefabInstanceDiff diff;
+	ASSERT_TRUE(SceneSystem::DiffPrefabInstance(unit, diff));
+	EXPECT_EQ(diff.removedObjects.size(), 1u);
+	EXPECT_TRUE(diff.properties.empty());
+}
+
 TEST_F(HotReloadFixture, LateModuleFindsPrefabParts) {
 	Handle<SceneObject> unit = SceneSystem::CreateObject("Unit", _scene);
 	Handle<SceneObject> hand = SceneSystem::CreateObject("Hand", _scene, unit);

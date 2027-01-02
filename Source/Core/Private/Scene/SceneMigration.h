@@ -20,6 +20,7 @@ namespace Shalltear::SceneInternal {
 		u64 typeNameHash = 0;
 		u64 localId = 0;
 		u64 prefabKey = 0;
+		u64 prefabRootId = 0;
 		u32 slotIndex = 0;
 		bool restored = false;
 		std::vector<u8> blob;

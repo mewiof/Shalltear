@@ -50,16 +50,9 @@ namespace Shalltear::SceneInternal {
 			return true;
 		}
 
-		PrefabInstanceRecord* FindEnclosingRecord(SceneObject& owner) {
-			for (SceneObject* ancestor = &owner; ancestor;
-				 ancestor = SceneInternalAccess::ParentOf(*ancestor)) {
-				u32 index = SceneInternalAccess::PrefabRecordOf(*ancestor);
-				Scene* scene = SceneInternalAccess::SceneOf(*ancestor);
-				if (index != 0 && scene && index <= SceneInternalAccess::InstancesOf(*scene).size()) {
-					return SceneInternalAccess::InstancesOf(*scene)[index - 1];
-				}
-			}
-			return nullptr;
+		PrefabInstanceRecord* RecordOf(const MigrationEnvelope& envelope) {
+			Object* root = envelope.prefabRootId != 0 ? ObjectRegistry::Resolve(envelope.prefabRootId) : nullptr;
+			return root ? FindInstanceRecord(static_cast<SceneObject&>(*root)) : nullptr;
 		}
 
 		void ScrubModuleVariantsFromRecords(Scene& scene, const void* moduleImage) {
@@ -246,6 +239,7 @@ namespace Shalltear::SceneInternal {
 					const u64 componentId = candidate.preserved->GetInstanceId();
 					const u64 localId = SceneInternalAccess::LocalIdOf(*candidate.preserved);
 					const u64 prefabKey = SceneInternalAccess::PrefabKeyOf(*candidate.preserved);
+					PrefabInstanceRecord* record = FindPartRecord(*candidate.owner, prefabKey, *candidate.preserved);
 
 					auto& slots = SceneInternalAccess::ComponentsOf(*candidate.owner);
 					auto it = std::find_if(slots.begin(), slots.end(),
@@ -270,10 +264,8 @@ namespace Shalltear::SceneInternal {
 					AttachComponentRawAt(*candidate.owner, candidate.type, *component, slotIndex);
 					ApplyPreservedBlob(blob, blobIsBinary, component, candidate.type, fixups);
 
-					if (prefabKey != 0) {
-						if (PrefabInstanceRecord* record = FindEnclosingRecord(*candidate.owner)) {
-							record->correspondence[prefabKey] = component;
-						}
+					if (record) {
+						record->correspondence[prefabKey] = component;
 					}
 					rebuilt.push_back(component);
 				}
@@ -340,6 +332,9 @@ namespace Shalltear::SceneInternal {
 						envelope.typeNameHash = slot.type->name.GetValue();
 						envelope.localId = SceneInternalAccess::LocalIdOf(component);
 						envelope.prefabKey = SceneInternalAccess::PrefabKeyOf(component);
+						if (const PrefabInstanceRecord* record = FindPartRecord(object, envelope.prefabKey, component)) {
+							envelope.prefabRootId = record->root.GetInstanceId();
+						}
 						envelope.slotIndex = slotIndex;
 						w->snapshot->envelopes.push_back(std::move(envelope));
 					}
@@ -400,10 +395,8 @@ namespace Shalltear::SceneInternal {
 			}
 			SceneObject* owner = SceneInternalAccess::OwnerOf(*component);
 
-			if (envelope.prefabKey != 0 && owner) {
-				if (PrefabInstanceRecord* record = FindEnclosingRecord(*owner)) {
-					record->correspondence.erase(envelope.prefabKey);
-				}
+			if (PrefabInstanceRecord* record = RecordOf(envelope)) {
+				record->correspondence.erase(envelope.prefabKey);
 			}
 
 			if (owner) {
@@ -482,10 +475,8 @@ namespace Shalltear::SceneInternal {
 					}
 				}
 
-				if (envelope.prefabKey != 0) {
-					if (PrefabInstanceRecord* record = FindEnclosingRecord(*owner)) {
-						record->correspondence[envelope.prefabKey] = component;
-					}
+				if (PrefabInstanceRecord* record = RecordOf(envelope)) {
+					record->correspondence[envelope.prefabKey] = component;
 				}
 
 				envelope.restored = true;
